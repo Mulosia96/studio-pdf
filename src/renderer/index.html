@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; worker-src 'self' blob: file:; connect-src 'self' data: blob: file:; font-src 'self' data: file:;" />
+    <title>Studio PDF</title>
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="topbar">
+        <div class="brand-lockup">
+          <div class="brand-mark" aria-hidden="true">P</div>
+          <div>
+            <div class="brand-name">Studio PDF</div>
+            <div class="brand-caption">Il tuo spazio documenti</div>
+          </div>
+        </div>
+        <div id="documentTitle" class="document-title">Nessun documento aperto</div>
+        <div class="topbar-actions">
+          <button id="openButton" class="button button-quiet" type="button">Apri PDF</button>
+          <button id="addButton" class="button button-quiet" type="button" disabled>Aggiungi PDF</button>
+          <button id="exportButton" class="button button-primary" type="button" disabled>Esporta copia</button>
+        </div>
+      </header>
+
+      <main id="emptyState" class="empty-state">
+        <div class="empty-orbit" aria-hidden="true">
+          <div class="empty-page"><span></span><span></span><span></span><b>PDF</b></div>
+        </div>
+        <div class="eyebrow">LAVORO LOCALE, SENZA ACCOUNT</div>
+        <h1>Porta a termine il lavoro sul tuo PDF.</h1>
+        <p>Leggi, unisci, riordina e aggiungi note o una firma semplice. I file restano sul tuo computer finché non scegli di esportare una copia.</p>
+        <div class="empty-actions">
+          <button id="emptyOpenButton" class="button button-primary button-large" type="button">Apri un PDF</button>
+          <button id="demoButton" class="button button-quiet button-large" type="button">Prova con un PDF demo</button>
+          <span>oppure trascina qui un documento</span>
+        </div>
+        <div class="empty-features">
+          <div><span class="feature-dot dot-blue"></span><span>Unisci e riordina pagine</span></div>
+          <div><span class="feature-dot dot-green"></span><span>Aggiungi note e firma</span></div>
+          <div><span class="feature-dot dot-gold"></span><span>Esporta una copia locale</span></div>
+        </div>
+      </main>
+
+      <section id="workspace" class="workspace is-hidden" aria-label="Area di lavoro PDF">
+        <aside class="page-sidebar" aria-label="Pagine del documento">
+          <div class="sidebar-heading">
+            <div>
+              <div class="sidebar-title">Pagine</div>
+              <div id="pageCount" class="sidebar-subtitle">0 pagine</div>
+            </div>
+            <button id="addPageFilesButton" class="icon-button" type="button" aria-label="Aggiungi PDF" title="Aggiungi PDF">+</button>
+          </div>
+          <div id="pageList" class="page-list"></div>
+          <div class="sidebar-tip"><span class="tip-icon">↕</span> Trascina le miniature per riordinare</div>
+        </aside>
+
+        <section class="document-area" aria-label="Visualizzatore">
+          <div class="document-toolbar">
+            <div class="toolbar-group">
+              <button id="previousPageButton" class="icon-button" type="button" aria-label="Pagina precedente" title="Pagina precedente" disabled>‹</button>
+              <div class="page-indicator"><span id="currentPageNumber">0</span><span class="page-divider">/</span><span id="totalPages">0</span></div>
+              <button id="nextPageButton" class="icon-button" type="button" aria-label="Pagina successiva" title="Pagina successiva" disabled>›</button>
+            </div>
+            <div class="toolbar-group toolbar-center">
+              <button id="zoomOutButton" class="icon-button" type="button" aria-label="Riduci zoom" title="Riduci zoom" disabled>−</button>
+              <span id="zoomLabel" class="zoom-label">100%</span>
+              <button id="zoomInButton" class="icon-button" type="button" aria-label="Aumenta zoom" title="Aumenta zoom" disabled>+</button>
+              <button id="fitButton" class="button button-compact" type="button" disabled>Adatta</button>
+            </div>
+            <div class="toolbar-group toolbar-right">
+              <button id="rotateButton" class="icon-button" type="button" aria-label="Ruota pagina" title="Ruota pagina" disabled>⟳</button>
+              <button id="deletePageButton" class="icon-button icon-danger" type="button" aria-label="Elimina pagina" title="Elimina pagina" disabled>⌫</button>
+            </div>
+          </div>
+          <div id="canvasViewport" class="canvas-viewport">
+            <div id="documentStage" class="document-stage">
+              <div id="pageFrame" class="page-frame">
+                <canvas id="pdfCanvas" aria-label="Pagina PDF"></canvas>
+                <div id="annotationLayer" class="annotation-layer"></div>
+                <div id="pageLoading" class="page-loading is-hidden">Caricamento pagina...</div>
+              </div>
+            </div>
+          </div>
+          <div id="dropHint" class="drop-hint is-hidden">Rilascia i PDF per aggiungerli al documento</div>
+        </section>
+
+        <aside class="tools-panel" aria-label="Strumenti PDF">
+          <div class="tools-header">
+            <div class="eyebrow">STRUMENTI</div>
+            <h2>Completa il lavoro</h2>
+            <p>Le modifiche vengono applicate alla copia esportata.</p>
+          </div>
+          <div class="quick-actions">
+            <button id="searchToolButton" class="action-card" type="button" disabled>
+              <span class="action-icon action-search">⌕</span><span><b>Cerca nel PDF</b><small>Trova testo nelle pagine</small></span><span class="action-chevron">›</span>
+            </button>
+            <button id="noteToolButton" class="action-card" type="button" disabled>
+              <span class="action-icon action-note">✎</span><span><b>Aggiungi una nota</b><small>Clicca sulla pagina, scrivi e salva</small></span><span class="action-chevron">›</span>
+            </button>
+            <button id="editTextToolButton" class="action-card" type="button" disabled>
+              <span class="action-icon action-text">T</span><span><b>Modifica testo</b><small>Seleziona una riga o inserisci testo</small></span><span class="action-chevron">›</span>
+            </button>
+            <button id="insertImageToolButton" class="action-card" type="button" disabled>
+              <span class="action-icon action-image">▧</span><span><b>Inserisci immagine</b><small>Aggiungi, sposta o ridimensiona</small></span><span class="action-chevron">›</span>
+            </button>
+            <button id="signToolButton" class="action-card" type="button" disabled>
+              <span class="action-icon action-sign">✓</span><span><b>Firma digitata</b><small>Clicca sulla pagina e inserisci il nome</small></span><span class="action-chevron">›</span>
+            </button>
+            <button id="organizeToolButton" class="action-card" type="button" disabled>
+              <span class="action-icon action-organize">▤</span><span><b>Organizza pagine</b><small>Riordina, ruota o rimuovi</small></span><span class="action-chevron">›</span>
+            </button>
+          </div>
+
+          <div id="searchPanel" class="tool-panel-section is-hidden">
+            <div class="section-heading"><b>Ricerca</b><button class="text-button close-panel" type="button" data-panel="searchPanel">Chiudi</button></div>
+            <form id="searchForm" class="search-form">
+              <input id="searchInput" type="search" placeholder="Cerca una parola" autocomplete="off" />
+              <button class="button button-primary button-compact" type="submit">Trova</button>
+            </form>
+            <div id="searchSummary" class="helper-text">Cerca in tutto il documento.</div>
+            <div id="searchResults" class="search-results"></div>
+          </div>
+
+          <div id="annotationPanel" class="tool-panel-section is-hidden">
+            <div class="section-heading"><b id="annotationHeading">Nuova nota</b><button class="text-button close-panel" type="button" data-panel="annotationPanel">Chiudi</button></div>
+            <p id="annotationHelp" class="helper-text">Scegli un punto sulla pagina dove inserire la nota.</p>
+            <label class="field-label" for="annotationText">Testo</label>
+            <textarea id="annotationText" rows="3" placeholder="Scrivi una nota breve" disabled></textarea>
+            <div class="annotation-actions"><button id="cancelAnnotationButton" class="button button-quiet button-compact" type="button">Annulla</button><button id="placeAnnotationButton" class="button button-primary button-compact" type="button" disabled>Aggiungi</button></div>
+          </div>
+
+          <div class="security-note"><span class="security-icon">◈</span><div><b>File sul dispositivo</b><p>La beta elabora i PDF in locale. Ogni esportazione crea una copia nel percorso che scegli.</p></div></div>
+          <div id="documentStatus" class="document-status is-hidden"><span class="status-dot"></span><span id="statusText">Documento pronto</span></div>
+        </aside>
+      </section>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+      <input id="dropInput" class="visually-hidden" type="file" accept="application/pdf,.pdf" multiple />
+      <input id="imageInput" class="visually-hidden" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" />
+    </div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

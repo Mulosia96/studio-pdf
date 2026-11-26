@@ -1,0 +1,1061 @@
+import * as pdfjsLib from 'pdfjs-dist'
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
+import { degrees, PDFDocument, rgb, StandardFonts } from 'pdf-lib'
+import demoPdfUrl from '../../../examples/Documento_demo.pdf?url'
+import './style.css'
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+
+const $ = (selector) => document.querySelector(selector)
+const els = {
+  emptyState: $('#emptyState'), workspace: $('#workspace'),
+  openButton: $('#openButton'), emptyOpenButton: $('#emptyOpenButton'), addButton: $('#addButton'),
+  addPageFilesButton: $('#addPageFilesButton'), exportButton: $('#exportButton'), dropInput: $('#dropInput'),
+  imageInput: $('#imageInput'),
+  documentTitle: $('#documentTitle'), pageCount: $('#pageCount'), pageList: $('#pageList'),
+  canvasViewport: $('#canvasViewport'), pageFrame: $('#pageFrame'), canvas: $('#pdfCanvas'),
+  annotationLayer: $('#annotationLayer'), pageLoading: $('#pageLoading'), dropHint: $('#dropHint'),
+  currentPageNumber: $('#currentPageNumber'), totalPages: $('#totalPages'), zoomLabel: $('#zoomLabel'),
+  previousPageButton: $('#previousPageButton'), nextPageButton: $('#nextPageButton'),
+  zoomOutButton: $('#zoomOutButton'), zoomInButton: $('#zoomInButton'), fitButton: $('#fitButton'),
+  rotateButton: $('#rotateButton'), deletePageButton: $('#deletePageButton'),
+  searchToolButton: $('#searchToolButton'), noteToolButton: $('#noteToolButton'),
+  editTextToolButton: $('#editTextToolButton'), insertImageToolButton: $('#insertImageToolButton'),
+  signToolButton: $('#signToolButton'), organizeToolButton: $('#organizeToolButton'),
+  searchPanel: $('#searchPanel'), searchForm: $('#searchForm'), searchInput: $('#searchInput'),
+  searchSummary: $('#searchSummary'), searchResults: $('#searchResults'),
+  annotationPanel: $('#annotationPanel'), annotationHeading: $('#annotationHeading'),
+  annotationHelp: $('#annotationHelp'), annotationText: $('#annotationText'),
+  placeAnnotationButton: $('#placeAnnotationButton'), cancelAnnotationButton: $('#cancelAnnotationButton'),
+  documentStatus: $('#documentStatus'), statusText: $('#statusText'), toast: $('#toast')
+}
+
+const state = {
+  sources: [],
+  pageOrder: [],
+  annotations: new Map(),
+  textEdits: new Map(),
+  images: new Map(),
+  activeIndex: 0,
+  zoom: 1,
+  fitScale: 1,
+  tool: null,
+  pendingPoint: null,
+  pendingTextEdit: null,
+  editingAnnotation: null,
+  pendingImage: null,
+  viewport: null,
+  dragIndex: null,
+  toastTimer: null,
+  renderToken: 0,
+  thumbObserver: null,
+  fileDialogReplace: false
+}
+
+function pageKey(item) {
+  return `${item.sourceIndex}:${item.pageNumber}`
+}
+
+function setStatus(message) {
+  els.statusText.textContent = message
+  els.documentStatus.classList.remove('is-hidden')
+}
+
+function showToast(message, duration = 3200) {
+  window.clearTimeout(state.toastTimer)
+  els.toast.textContent = message
+  els.toast.classList.add('is-visible')
+  state.toastTimer = window.setTimeout(() => els.toast.classList.remove('is-visible'), duration)
+}
+
+function setButtonsEnabled(enabled) {
+  for (const element of [
+    els.addButton, els.addPageFilesButton, els.exportButton,
+    els.previousPageButton, els.nextPageButton, els.zoomOutButton,
+    els.zoomInButton, els.fitButton, els.rotateButton, els.deletePageButton,
+    els.searchToolButton, els.noteToolButton, els.editTextToolButton, els.insertImageToolButton,
+    els.signToolButton, els.organizeToolButton
+  ]) element.disabled = !enabled
+}
+
+function updateDocumentChrome() {
+  const hasPages = state.pageOrder.length > 0
+  els.emptyState.classList.toggle('is-hidden', hasPages)
+  els.workspace.classList.toggle('is-hidden', !hasPages)
+  setButtonsEnabled(hasPages)
+  if (!hasPages) {
+    els.documentTitle.textContent = 'Nessun documento aperto'
+    return
+  }
+
+  const sourcesLabel = state.sources.length === 1 ? state.sources[0].name : `${state.sources.length} PDF uniti`
+  els.documentTitle.textContent = sourcesLabel
+  els.pageCount.textContent = `${state.pageOrder.length} ${state.pageOrder.length === 1 ? 'pagina' : 'pagine'}`
+  els.currentPageNumber.textContent = String(state.activeIndex + 1)
+  els.totalPages.textContent = String(state.pageOrder.length)
+  els.previousPageButton.disabled = state.activeIndex <= 0
+  els.nextPageButton.disabled = state.activeIndex >= state.pageOrder.length - 1
+  els.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`
+  els.rotateButton.disabled = !hasPages
+  els.deletePageButton.disabled = !hasPages
+  setStatus('Modifica una copia, poi esporta il risultato')
+}
+
+function resetDocument() {
+  if (state.thumbObserver) state.thumbObserver.disconnect()
+  for (const source of state.sources) {
+    try { source.loadingTask?.destroy() } catch { /* document already released */ }
+  }
+  state.sources = []
+  state.pageOrder = []
+  state.annotations.clear()
+  state.textEdits.clear()
+  for (const images of state.images.values()) {
+    for (const image of images) URL.revokeObjectURL(image.previewUrl)
+  }
+  state.images.clear()
+  state.activeIndex = 0
+  state.tool = null
+  state.pendingPoint = null
+  state.pendingTextEdit = null
+  state.pendingImage = null
+  state.viewport = null
+  els.annotationLayer.replaceChildren()
+  els.pageList.replaceChildren()
+  closePanels()
+  updateDocumentChrome()
+}
+
+async function sourceFromBytes(name, bytes) {
+  const originalBytes = new Uint8Array(bytes)
+  const loadingTask = pdfjsLib.getDocument({ data: originalBytes.slice() })
+  const pdf = await loadingTask.promise
+  return { name, bytes: originalBytes, pdf, loadingTask, textCache: new Map(), textItemsCache: new Map() }
+}
+
+async function openDemoPdf() {
+  try {
+    const response = await fetch(demoPdfUrl)
+    if (!response.ok) throw new Error('Il file dimostrativo non è disponibile.')
+    await addFiles([{ name: 'Documento_demo.pdf', bytes: new Uint8Array(await response.arrayBuffer()) }], true)
+  } catch (error) {
+    console.error(error)
+    showToast(`Impossibile aprire il PDF dimostrativo: ${error.message}`)
+  }
+}
+
+async function addFiles(files, replace = false) {
+  if (replace) resetDocument()
+  let added = 0
+  let failed = 0
+  for (const file of files) {
+    if (file.error) {
+      failed += 1
+      continue
+    }
+    try {
+      const source = await sourceFromBytes(file.name, file.bytes)
+      const sourceIndex = state.sources.length
+      state.sources.push(source)
+      for (let pageNumber = 1; pageNumber <= source.pdf.numPages; pageNumber += 1) {
+        state.pageOrder.push({
+          id: `${sourceIndex}-${pageNumber}-${crypto.randomUUID()}`,
+          sourceIndex,
+          pageNumber,
+          rotation: 0
+        })
+      }
+      added += 1
+    } catch (error) {
+      failed += 1
+      console.error('Unable to open PDF', file.name, error)
+    }
+  }
+
+  if (added === 0) {
+    updateDocumentChrome()
+    showToast(failed ? 'Non è stato possibile aprire i PDF selezionati.' : 'Nessun PDF selezionato.')
+    return
+  }
+
+  if (replace) state.activeIndex = 0
+  renderPageList()
+  updateDocumentChrome()
+  await renderCurrentPage()
+  if (failed) showToast(`${added} PDF aperti. Alcuni file non erano leggibili.`)
+}
+
+async function chooseFiles(replace) {
+  try {
+    if (window.pdfApp?.openPdfFiles) {
+      const result = await window.pdfApp.openPdfFiles()
+      if (result.canceled) return
+      await addFiles(result.files, replace)
+      return
+    }
+
+    state.fileDialogReplace = replace
+    els.dropInput.click()
+  } catch (error) {
+    console.error(error)
+    showToast(`Impossibile aprire i PDF: ${error.message}`)
+  }
+}
+
+function pagePdfJs(item) {
+  return state.sources[item.sourceIndex].pdf
+}
+
+function getBasePageView(item) {
+  return pagePdfJs(item).getPage(item.pageNumber)
+}
+
+function pdfRectToViewport(rect) {
+  const first = state.viewport.convertToViewportPoint(rect.x, rect.y)
+  const second = state.viewport.convertToViewportPoint(rect.x + rect.width, rect.y + rect.height)
+  return {
+    left: Math.min(first[0], second[0]),
+    top: Math.min(first[1], second[1]),
+    width: Math.max(1, Math.abs(second[0] - first[0])),
+    height: Math.max(1, Math.abs(second[1] - first[1]))
+  }
+}
+
+function viewportRectToPdf(rect) {
+  const first = state.viewport.convertToPdfPoint(rect.left, rect.top)
+  const second = state.viewport.convertToPdfPoint(rect.left + rect.width, rect.top + rect.height)
+  return {
+    x: Math.min(first[0], second[0]),
+    y: Math.min(first[1], second[1]),
+    width: Math.max(1, Math.abs(second[0] - first[0])),
+    height: Math.max(1, Math.abs(second[1] - first[1]))
+  }
+}
+
+function renderAnnotations(item) {
+  els.annotationLayer.replaceChildren()
+
+  const annotations = state.annotations.get(pageKey(item)) || []
+  for (const annotation of annotations) {
+    const marker = document.createElement('button')
+    marker.type = 'button'
+    marker.className = `note-marker${annotation.kind === 'signature' ? ' is-signature' : ''}`
+    marker.textContent = annotation.text
+    marker.title = 'Clicca per modificare questa annotazione'
+    const point = state.viewport.convertToViewportPoint(annotation.x, annotation.y)
+    marker.style.left = `${point[0]}px`
+    marker.style.top = `${point[1]}px`
+    marker.addEventListener('click', (event) => {
+      event.stopPropagation()
+      editAnnotation(annotation)
+    })
+    els.annotationLayer.append(marker)
+  }
+
+  const textEdits = state.textEdits.get(pageKey(item)) || []
+  for (const edit of textEdits) {
+    const marker = document.createElement('button')
+    marker.type = 'button'
+    marker.className = `text-edit-marker${edit.replacesText ? ' is-replacement' : ''}`
+    marker.textContent = edit.text
+    marker.title = 'Clicca per modificare questo testo'
+    const bounds = pdfRectToViewport(edit)
+    Object.assign(marker.style, {
+      left: `${bounds.left}px`, top: `${bounds.top}px`,
+      width: `${bounds.width}px`, height: `${bounds.height}px`,
+      fontSize: `${Math.max(9, edit.fontSize * state.viewport.scale)}px`
+    })
+    marker.addEventListener('click', (event) => {
+      event.stopPropagation()
+      openTextEditor(edit)
+    })
+    els.annotationLayer.append(marker)
+  }
+
+  const images = state.images.get(pageKey(item)) || []
+  for (const image of images) {
+    const wrapper = document.createElement('div')
+    wrapper.className = 'image-edit-overlay'
+    const bounds = pdfRectToViewport(image)
+    Object.assign(wrapper.style, {
+      left: `${bounds.left}px`, top: `${bounds.top}px`,
+      width: `${bounds.width}px`, height: `${bounds.height}px`
+    })
+    const preview = document.createElement('img')
+    preview.src = image.previewUrl
+    preview.alt = image.name || 'Immagine inserita'
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.className = 'image-remove-button'
+    remove.setAttribute('aria-label', 'Rimuovi immagine')
+    remove.textContent = '×'
+    const resize = document.createElement('span')
+    resize.className = 'image-resize-handle'
+    resize.setAttribute('aria-hidden', 'true')
+    wrapper.append(preview, remove, resize)
+    installImageControls(wrapper, image, item)
+    els.annotationLayer.append(wrapper)
+  }
+}
+
+function viewportScaleFor(page) {
+  const base = page.getViewport({ scale: 1 })
+  const available = Math.max(260, els.canvasViewport.clientWidth - 84)
+  state.fitScale = Math.min(1.35, available / base.width)
+  return state.fitScale * state.zoom
+}
+
+async function renderCurrentPage() {
+  if (!state.pageOrder.length) return
+  const token = ++state.renderToken
+  const item = state.pageOrder[state.activeIndex]
+  els.pageLoading.classList.remove('is-hidden')
+  try {
+    const page = await getBasePageView(item)
+    if (token !== state.renderToken) return
+    const scale = viewportScaleFor(page)
+    const rotation = (page.rotate + item.rotation) % 360
+    const viewport = page.getViewport({ scale, rotation })
+    state.viewport = viewport
+    const outputScale = Math.max(1, window.devicePixelRatio || 1)
+    const context = els.canvas.getContext('2d', { alpha: false })
+    els.canvas.width = Math.floor(viewport.width * outputScale)
+    els.canvas.height = Math.floor(viewport.height * outputScale)
+    els.canvas.style.width = `${Math.floor(viewport.width)}px`
+    els.canvas.style.height = `${Math.floor(viewport.height)}px`
+    els.pageFrame.style.width = `${Math.floor(viewport.width)}px`
+    els.pageFrame.style.height = `${Math.floor(viewport.height)}px`
+    els.annotationLayer.style.width = `${Math.floor(viewport.width)}px`
+    els.annotationLayer.style.height = `${Math.floor(viewport.height)}px`
+    const transform = outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null
+    await page.render({ canvasContext: context, viewport, transform, background: 'rgb(255,255,255)' }).promise
+    if (token !== state.renderToken) return
+    renderAnnotations(item)
+    updateDocumentChrome()
+  } catch (error) {
+    console.error(error)
+    showToast('Questa pagina non può essere visualizzata correttamente.')
+  } finally {
+    if (token === state.renderToken) els.pageLoading.classList.add('is-hidden')
+  }
+}
+
+function renderPageList() {
+  if (state.thumbObserver) state.thumbObserver.disconnect()
+  state.thumbObserver = new IntersectionObserver((entries, observer) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue
+      const index = Number(entry.target.dataset.index)
+      observer.unobserve(entry.target)
+      renderThumbnail(index, entry.target.querySelector('canvas'))
+    }
+  }, { root: els.pageList, rootMargin: '120px 0px' })
+
+  els.pageList.replaceChildren()
+  state.pageOrder.forEach((item, index) => {
+    const card = document.createElement('button')
+    card.type = 'button'
+    card.className = `page-card${index === state.activeIndex ? ' is-active' : ''}`
+    card.draggable = true
+    card.dataset.index = String(index)
+    card.setAttribute('aria-label', `Pagina ${index + 1}`)
+
+    const preview = document.createElement('div')
+    preview.className = 'thumbnail-wrap'
+    const canvas = document.createElement('canvas')
+    preview.append(canvas)
+
+    const text = document.createElement('span')
+    text.className = 'page-card-text'
+    const number = document.createElement('b')
+    number.textContent = `Pagina ${index + 1}`
+    const sourceName = document.createElement('small')
+    sourceName.textContent = state.sources[item.sourceIndex].name
+    text.append(number, sourceName)
+    card.append(preview, text)
+
+    card.addEventListener('click', () => selectPage(index))
+    card.addEventListener('dragstart', (event) => {
+      state.dragIndex = index
+      card.classList.add('is-dragging')
+      event.dataTransfer.effectAllowed = 'move'
+      event.dataTransfer.setData('text/plain', String(index))
+    })
+    card.addEventListener('dragend', () => card.classList.remove('is-dragging'))
+    card.addEventListener('dragover', (event) => event.preventDefault())
+    card.addEventListener('drop', (event) => {
+      event.preventDefault()
+      const from = Number(event.dataTransfer.getData('text/plain'))
+      movePage(from, index)
+    })
+    els.pageList.append(card)
+    state.thumbObserver.observe(card)
+  })
+}
+
+async function renderThumbnail(index, canvas) {
+  if (!canvas || !state.pageOrder[index]) return
+  try {
+    const item = state.pageOrder[index]
+    const page = await getBasePageView(item)
+    const base = page.getViewport({ scale: 1, rotation: (page.rotate + item.rotation) % 360 })
+    const scale = Math.min(40 / base.width, 50 / base.height)
+    const viewport = page.getViewport({ scale, rotation: (page.rotate + item.rotation) % 360 })
+    canvas.width = Math.ceil(viewport.width)
+    canvas.height = Math.ceil(viewport.height)
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise
+  } catch {
+    // Keep the paper placeholder if a thumbnail cannot be rendered.
+  }
+}
+
+async function selectPage(index) {
+  if (index < 0 || index >= state.pageOrder.length) return
+  state.activeIndex = index
+  els.pageList.querySelectorAll('.page-card').forEach((card, cardIndex) => {
+    card.classList.toggle('is-active', cardIndex === index)
+  })
+  updateDocumentChrome()
+  await renderCurrentPage()
+}
+
+function movePage(from, to) {
+  if (from === to || from < 0 || to < 0 || from >= state.pageOrder.length || to >= state.pageOrder.length) return
+  const [page] = state.pageOrder.splice(from, 1)
+  state.pageOrder.splice(to, 0, page)
+  if (state.activeIndex === from) state.activeIndex = to
+  else if (from < state.activeIndex && to >= state.activeIndex) state.activeIndex -= 1
+  else if (from > state.activeIndex && to <= state.activeIndex) state.activeIndex += 1
+  renderPageList()
+  updateDocumentChrome()
+  renderCurrentPage()
+}
+
+function rotateCurrentPage() {
+  const item = state.pageOrder[state.activeIndex]
+  if (!item) return
+  item.rotation = (item.rotation + 90) % 360
+  renderPageList()
+  renderCurrentPage()
+}
+
+function deleteCurrentPage() {
+  const item = state.pageOrder[state.activeIndex]
+  if (!item) return
+  if (!window.confirm(`Rimuovere la pagina ${state.activeIndex + 1} dalla copia esportata?`)) return
+  state.pageOrder.splice(state.activeIndex, 1)
+  const key = pageKey(item)
+  state.annotations.delete(key)
+  state.textEdits.delete(key)
+  for (const image of state.images.get(key) || []) URL.revokeObjectURL(image.previewUrl)
+  state.images.delete(key)
+  state.activeIndex = Math.max(0, Math.min(state.activeIndex, state.pageOrder.length - 1))
+  renderPageList()
+  updateDocumentChrome()
+  if (state.pageOrder.length) renderCurrentPage()
+  else resetDocument()
+}
+
+function closePanels() {
+  for (const panel of [els.searchPanel, els.annotationPanel]) panel.classList.add('is-hidden')
+  for (const button of [els.searchToolButton, els.noteToolButton, els.editTextToolButton, els.signToolButton]) {
+    button.classList.remove('is-selected')
+  }
+  els.canvas.closest('.document-area')?.classList.remove('is-placement-mode')
+  if (state.pendingImage?.previewUrl) URL.revokeObjectURL(state.pendingImage.previewUrl)
+  state.tool = null
+  state.pendingPoint = null
+  state.pendingTextEdit = null
+  state.editingAnnotation = null
+  state.pendingImage = null
+  els.annotationText.value = ''
+  els.annotationText.disabled = true
+  els.placeAnnotationButton.disabled = true
+  els.placeAnnotationButton.textContent = 'Aggiungi'
+}
+
+function openPanel(panel) {
+  closePanels()
+  panel.classList.remove('is-hidden')
+}
+
+function activateAnnotationTool(kind) {
+  openPanel(els.annotationPanel)
+  state.tool = kind
+  els.canvas.closest('.document-area')?.classList.add('is-placement-mode')
+  els.noteToolButton.classList.toggle('is-selected', kind === 'note')
+  els.signToolButton.classList.toggle('is-selected', kind === 'signature')
+  els.annotationHeading.textContent = kind === 'signature' ? 'Firma semplice' : 'Nuova nota'
+  els.annotationHelp.textContent = kind === 'signature'
+    ? 'Clicca sul punto della pagina in cui vuoi firmare, poi inserisci il nome.'
+    : 'Clicca sul punto della pagina in cui vuoi aggiungere la nota.'
+  els.annotationText.placeholder = kind === 'signature' ? 'Nome da inserire come firma' : 'Scrivi una nota breve'
+  els.annotationText.disabled = true
+  els.placeAnnotationButton.disabled = true
+}
+
+function activateTextTool() {
+  openPanel(els.annotationPanel)
+  state.tool = 'text'
+  els.editTextToolButton.classList.add('is-selected')
+  els.canvas.closest('.document-area')?.classList.add('is-placement-mode')
+  els.annotationHeading.textContent = 'Modifica testo'
+  els.annotationHelp.textContent = 'Clicca una riga di testo nel PDF per sostituirla. Clicca uno spazio vuoto per inserire testo.'
+  els.annotationText.placeholder = 'Testo da inserire nel PDF'
+  els.annotationText.disabled = true
+  els.placeAnnotationButton.disabled = true
+  els.placeAnnotationButton.textContent = 'Salva testo'
+}
+
+function openTextEditor(edit) {
+  openPanel(els.annotationPanel)
+  state.tool = 'text'
+  state.pendingTextEdit = edit
+  els.editTextToolButton.classList.add('is-selected')
+  els.annotationHeading.textContent = edit.replacesText ? 'Sostituisci testo' : 'Modifica testo inserito'
+  els.annotationHelp.textContent = edit.replacesText
+    ? `Testo selezionato: “${edit.originalText.slice(0, 70)}”. La modifica copre la riga originale nella copia esportata.`
+    : 'Modifica il testo e salva per aggiornare la copia PDF.'
+  els.annotationText.placeholder = 'Testo nuovo'
+  els.annotationText.value = edit.text
+  els.annotationText.disabled = false
+  els.annotationText.focus()
+  els.placeAnnotationButton.disabled = false
+  els.placeAnnotationButton.textContent = 'Salva testo'
+}
+
+function editAnnotation(annotation) {
+  openPanel(els.annotationPanel)
+  state.tool = annotation.kind
+  state.editingAnnotation = annotation
+  els.annotationHeading.textContent = annotation.kind === 'signature' ? 'Modifica firma' : 'Modifica nota'
+  els.annotationHelp.textContent = 'Aggiorna il testo e salva la modifica.'
+  els.annotationText.placeholder = annotation.kind === 'signature' ? 'Nome da inserire come firma' : 'Scrivi una nota breve'
+  els.annotationText.value = annotation.text
+  els.annotationText.disabled = false
+  els.annotationText.focus()
+  els.placeAnnotationButton.disabled = false
+  els.placeAnnotationButton.textContent = 'Salva'
+}
+
+async function textItemAtPoint(item, x, y) {
+  const source = state.sources[item.sourceIndex]
+  let textItems = source.textItemsCache.get(item.pageNumber)
+  if (!textItems) {
+    const page = await source.pdf.getPage(item.pageNumber)
+    const content = await page.getTextContent()
+    textItems = content.items
+    source.textItemsCache.set(item.pageNumber, textItems)
+  }
+
+  let closest = null
+  let closestArea = Infinity
+  for (let itemIndex = 0; itemIndex < textItems.length; itemIndex += 1) {
+    const text = textItems[itemIndex]
+    if (!text.str?.trim() || !text.width) continue
+    const height = Math.max(1, text.height || Math.hypot(text.transform[2], text.transform[3]))
+    const bounds = pdfRectToViewport({
+      x: text.transform[4], y: text.transform[5] - height,
+      width: text.width, height
+    })
+    const padX = Math.max(3, 4 * state.viewport.scale)
+    const padY = Math.max(3, 3 * state.viewport.scale)
+    if (x < bounds.left - padX || x > bounds.left + bounds.width + padX
+      || y < bounds.top - padY || y > bounds.top + bounds.height + padY) continue
+    const area = bounds.width * bounds.height
+    if (area < closestArea) {
+      closestArea = area
+      closest = {
+        id: `text-${item.sourceIndex}-${item.pageNumber}-${itemIndex}`,
+        itemIndex, originalText: text.str, text: text.str,
+        x: text.transform[4], y: text.transform[5] - height,
+        width: Math.max(text.width, height), height,
+        fontSize: Math.max(6, Math.hypot(text.transform[2], text.transform[3]) * 0.8),
+        replacesText: true
+      }
+    }
+  }
+  return closest
+}
+
+function openTextEditorAtPoint(event) {
+  const bounds = els.canvas.getBoundingClientRect()
+  const x = event.clientX - bounds.left
+  const y = event.clientY - bounds.top
+  const item = state.pageOrder[state.activeIndex]
+  textItemAtPoint(item, x, y).then((hit) => {
+    const existing = state.textEdits.get(pageKey(item)) || []
+    const edit = hit
+      ? existing.find((candidate) => candidate.itemIndex === hit.itemIndex) || hit
+      : null
+    if (edit) {
+      openTextEditor(edit)
+      return
+    }
+
+    const point = state.viewport.convertToPdfPoint(x, y)
+    const pageBounds = pagePdfJs(item).view
+    const fontSize = Math.max(9, Math.min(22, pageBounds[2] * 0.024))
+    const width = Math.max(80, Math.min(pageBounds[2] - point[0] - 8, pageBounds[2] * 0.42))
+    openTextEditor({
+      id: crypto.randomUUID(), originalText: '', text: '', itemIndex: null,
+      x: point[0], y: point[1] - fontSize * 0.4,
+      width, height: fontSize * 1.45, fontSize, replacesText: false
+    })
+    els.annotationHeading.textContent = 'Inserisci testo'
+    els.annotationHelp.textContent = 'Scrivi il testo da aggiungere in questo punto della pagina.'
+  }).catch((error) => {
+    console.error(error)
+    showToast('Non è stato possibile selezionare il testo in questa pagina.')
+  })
+}
+
+function addPendingImageAtPoint(event) {
+  if (!state.pendingImage) return
+  const bounds = els.canvas.getBoundingClientRect()
+  const point = state.viewport.convertToPdfPoint(event.clientX - bounds.left, event.clientY - bounds.top)
+  const item = state.pageOrder[state.activeIndex]
+  const view = pagePdfJs(item).view
+  const pageWidth = view[2] - view[0]
+  const pageHeight = view[3] - view[1]
+  const rotatedQuarterTurn = [90, 270].includes(((state.viewport.rotation % 360) + 360) % 360)
+  const pdfAspectRatio = rotatedQuarterTurn
+    ? 1 / state.pendingImage.aspectRatio
+    : state.pendingImage.aspectRatio
+  const maxWidth = Math.min(pageWidth * 0.42, 260)
+  const maxHeight = Math.min(pageHeight * 0.42, 260)
+  let width = maxWidth
+  let height = width / pdfAspectRatio
+  if (height > maxHeight) {
+    height = maxHeight
+    width = height * pdfAspectRatio
+  }
+  const image = {
+    ...state.pendingImage, id: crypto.randomUUID(),
+    x: Math.max(view[0], Math.min(view[2] - width, point[0] - width / 2)),
+    y: Math.max(view[1], Math.min(view[3] - height, point[1] - height / 2)),
+    width, height
+  }
+  const list = state.images.get(pageKey(item)) || []
+  list.push(image)
+  state.images.set(pageKey(item), list)
+  state.pendingImage = null
+  closePanels()
+  renderAnnotations(item)
+  showToast('Immagine inserita. Trascinala per spostarla o usa l’angolo per ridimensionarla.')
+}
+
+function installImageControls(wrapper, image, item) {
+  const removeButton = wrapper.querySelector('.image-remove-button')
+  removeButton.addEventListener('pointerdown', (event) => event.stopPropagation())
+  removeButton.addEventListener('click', (event) => {
+    event.stopPropagation()
+    const key = pageKey(item)
+    const images = state.images.get(key) || []
+    const index = images.findIndex((candidate) => candidate.id === image.id)
+    if (index < 0) return
+    const [removed] = images.splice(index, 1)
+    URL.revokeObjectURL(removed.previewUrl)
+    renderAnnotations(item)
+    showToast('Immagine rimossa dalla copia.')
+  })
+
+  wrapper.addEventListener('pointerdown', (event) => {
+    if (event.target === removeButton) return
+    event.preventDefault()
+    event.stopPropagation()
+    const layerBounds = els.annotationLayer.getBoundingClientRect()
+    const objectBounds = wrapper.getBoundingClientRect()
+    const start = {
+      pointerX: event.clientX, pointerY: event.clientY,
+      left: objectBounds.left - layerBounds.left, top: objectBounds.top - layerBounds.top,
+      width: objectBounds.width, height: objectBounds.height,
+      resize: event.target.classList.contains('image-resize-handle')
+    }
+    wrapper.setPointerCapture(event.pointerId)
+
+    const move = (moveEvent) => {
+      const dx = moveEvent.clientX - start.pointerX
+      const dy = moveEvent.clientY - start.pointerY
+      let next = { left: start.left + dx, top: start.top + dy, width: start.width, height: start.height }
+      if (start.resize) {
+        const byWidth = Math.abs(dx) >= Math.abs(dy) * image.aspectRatio
+        next.width = Math.max(36, byWidth ? start.width + dx : (start.height + dy) * image.aspectRatio)
+        next.height = next.width / image.aspectRatio
+      }
+      Object.assign(wrapper.style, {
+        left: `${next.left}px`, top: `${next.top}px`,
+        width: `${next.width}px`, height: `${next.height}px`
+      })
+      const rect = viewportRectToPdf(next)
+      const pageView = pagePdfJs(item).view
+      rect.width = Math.min(rect.width, pageView[2] - pageView[0])
+      rect.height = Math.min(rect.height, pageView[3] - pageView[1])
+      rect.x = Math.max(pageView[0], Math.min(pageView[2] - rect.width, rect.x))
+      rect.y = Math.max(pageView[1], Math.min(pageView[3] - rect.height, rect.y))
+      Object.assign(image, rect)
+      const clipped = pdfRectToViewport(image)
+      Object.assign(wrapper.style, {
+        left: `${clipped.left}px`, top: `${clipped.top}px`,
+        width: `${clipped.width}px`, height: `${clipped.height}px`
+      })
+    }
+    const finish = () => {
+      wrapper.removeEventListener('pointermove', move)
+      wrapper.removeEventListener('pointerup', finish)
+      wrapper.removeEventListener('pointercancel', finish)
+    }
+    wrapper.addEventListener('pointermove', move)
+    wrapper.addEventListener('pointerup', finish, { once: true })
+    wrapper.addEventListener('pointercancel', finish, { once: true })
+  })
+}
+
+async function prepareImage(file) {
+  const mimeType = file.type || (/\.jpe?g$/i.test(file.name) ? 'image/jpeg' : /\.png$/i.test(file.name) ? 'image/png' : '')
+  if (!['image/png', 'image/jpeg'].includes(mimeType)) {
+    showToast('Per ora sono supportate immagini PNG e JPG.')
+    return
+  }
+  if (file.size > 25 * 1024 * 1024) {
+    showToast('Scegli un’immagine più piccola di 25 MB.')
+    return
+  }
+  let previewUrl
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    previewUrl = URL.createObjectURL(new Blob([bytes], { type: mimeType }))
+    const preview = new Image()
+    preview.src = previewUrl
+    await preview.decode()
+    const pendingImage = {
+      bytes, mimeType, previewUrl, name: file.name,
+      aspectRatio: preview.naturalWidth / preview.naturalHeight
+    }
+    openPanel(els.annotationPanel)
+    state.pendingImage = pendingImage
+    state.tool = 'image'
+    els.canvas.closest('.document-area')?.classList.add('is-placement-mode')
+    els.annotationHeading.textContent = 'Posiziona immagine'
+    els.annotationHelp.textContent = 'Clicca la pagina per inserire l’immagine. Poi trascinala o ridimensionala dal bordo.'
+    els.annotationText.disabled = true
+    els.placeAnnotationButton.disabled = true
+    showToast('Immagine pronta: clicca sulla pagina per inserirla.')
+  } catch (error) {
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    console.error(error)
+    showToast('Non è stato possibile leggere questa immagine.')
+  }
+}
+
+function handlePageClick(event) {
+  if (!state.tool || !state.pageOrder.length || !state.viewport) return
+  if (state.tool === 'text') {
+    openTextEditorAtPoint(event)
+    return
+  }
+  if (state.tool === 'image') {
+    addPendingImageAtPoint(event)
+    return
+  }
+  const bounds = els.canvas.getBoundingClientRect()
+  const x = Math.max(0, Math.min(bounds.width, event.clientX - bounds.left))
+  const y = Math.max(0, Math.min(bounds.height, event.clientY - bounds.top))
+  const point = state.viewport.convertToPdfPoint(x, y)
+  state.pendingPoint = { x: point[0], y: point[1] }
+  els.annotationText.disabled = false
+  els.annotationText.focus()
+  els.placeAnnotationButton.disabled = false
+  els.annotationHelp.textContent = 'Punto selezionato. Inserisci il testo e conferma.'
+}
+
+function placeAnnotation() {
+  if (state.tool === 'text') {
+    if (!state.pendingTextEdit || !els.annotationText.value.trim()) {
+      showToast('Seleziona un testo o un punto e scrivi il nuovo testo.')
+      return
+    }
+    const item = state.pageOrder[state.activeIndex]
+    const key = pageKey(item)
+    const list = state.textEdits.get(key) || []
+    const saved = { ...state.pendingTextEdit, text: els.annotationText.value.trim() }
+    const existingIndex = list.findIndex((edit) => edit.id === saved.id)
+    if (existingIndex < 0) list.push(saved)
+    else list[existingIndex] = saved
+    state.textEdits.set(key, list)
+    closePanels()
+    renderAnnotations(item)
+    showToast(saved.replacesText ? 'Testo sostituito nella copia PDF.' : 'Testo aggiunto alla copia PDF.')
+    return
+  }
+
+  if ((!state.pendingPoint && !state.editingAnnotation) || !els.annotationText.value.trim()) {
+    showToast('Scegli un punto e inserisci il testo.')
+    return
+  }
+  const item = state.pageOrder[state.activeIndex]
+  const key = pageKey(item)
+  const list = state.annotations.get(key) || []
+  const kind = state.tool
+  if (state.editingAnnotation) {
+    state.editingAnnotation.text = els.annotationText.value.trim()
+  } else {
+    list.push({ ...state.pendingPoint, kind, text: els.annotationText.value.trim() })
+  }
+  state.annotations.set(key, list)
+  closePanels()
+  renderAnnotations(item)
+  showToast(kind === 'signature' ? 'Firma digitata aggiunta alla copia.' : 'Nota aggiunta alla copia.')
+}
+
+async function extractPageText(source, pageNumber) {
+  if (source.textCache.has(pageNumber)) return source.textCache.get(pageNumber)
+  const page = await source.pdf.getPage(pageNumber)
+  const content = await page.getTextContent()
+  const text = content.items.map((item) => item.str || '').join(' ')
+  source.textCache.set(pageNumber, text)
+  return text
+}
+
+async function searchDocument(query) {
+  const normalized = query.trim().toLocaleLowerCase('it')
+  els.searchResults.replaceChildren()
+  if (!normalized) {
+    els.searchSummary.textContent = 'Inserisci una parola o una frase.'
+    return
+  }
+  els.searchSummary.textContent = 'Ricerca in corso...'
+  const matches = []
+  for (let index = 0; index < state.pageOrder.length; index += 1) {
+    const item = state.pageOrder[index]
+    const text = await extractPageText(state.sources[item.sourceIndex], item.pageNumber)
+    if (text.toLocaleLowerCase('it').includes(normalized)) matches.push({ index, text })
+  }
+  els.searchSummary.textContent = matches.length
+    ? `${matches.length} ${matches.length === 1 ? 'pagina trovata' : 'pagine trovate'}.`
+    : 'Nessun risultato.'
+  for (const match of matches) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'search-result'
+    button.textContent = `Pagina ${match.index + 1} · ${match.text.slice(0, 88)}`
+    button.addEventListener('click', () => selectPage(match.index))
+    els.searchResults.append(button)
+  }
+  if (matches.length) await selectPage(matches[0].index)
+}
+
+async function exportCopy() {
+  if (!state.pageOrder.length) return
+  const accepted = window.confirm(
+    'Studio PDF crea una nuova copia durante l’esportazione. Elementi avanzati dei file originali, come moduli compilabili, firme digitali, segnalibri, link o annotazioni esistenti, potrebbero non essere mantenuti. Vuoi continuare?'
+  )
+  if (!accepted) return
+
+  const button = els.exportButton
+  button.disabled = true
+  button.textContent = 'Preparazione...'
+  setStatus('Creazione della copia PDF')
+  try {
+    const output = await PDFDocument.create()
+    const sourceDocuments = await Promise.all(state.sources.map((source) =>
+      PDFDocument.load(source.bytes.slice())
+    ))
+    const font = await output.embedFont(StandardFonts.Helvetica)
+    const italicFont = await output.embedFont(StandardFonts.HelveticaOblique)
+
+    for (const item of state.pageOrder) {
+      const sourceDocument = sourceDocuments[item.sourceIndex]
+      const [copiedPage] = await output.copyPages(sourceDocument, [item.pageNumber - 1])
+      output.addPage(copiedPage)
+      const baseRotation = copiedPage.getRotation().angle
+      const finalRotation = (baseRotation + item.rotation) % 360
+      if (item.rotation) copiedPage.setRotation(degrees(finalRotation))
+
+      const annotations = state.annotations.get(pageKey(item)) || []
+      const { width, height } = copiedPage.getSize()
+      for (const annotation of annotations) {
+        const x = Math.max(8, Math.min(width - 8, annotation.x))
+        const y = Math.max(14, Math.min(height - 8, annotation.y))
+        const chosenFont = annotation.kind === 'signature' ? italicFont : font
+        const fontSize = annotation.kind === 'signature' ? 18 : 9
+        if (annotation.kind !== 'signature') {
+          const textWidth = Math.min(Math.max(chosenFont.widthOfTextAtSize(annotation.text, fontSize) + 12, 70), width - x - 10)
+          copiedPage.drawRectangle({
+            x,
+            y: y - fontSize - 8,
+            width: textWidth,
+            height: fontSize + 12,
+            color: rgb(1, 0.97, 0.83),
+            borderColor: rgb(0.85, 0.78, 0.55),
+            borderWidth: 0.5
+          })
+        }
+        copiedPage.drawText(annotation.text, {
+          x: x + (annotation.kind === 'signature' ? 0 : 6),
+          y: y - fontSize,
+          size: fontSize,
+          font: chosenFont,
+          color: annotation.kind === 'signature' ? rgb(0.13, 0.28, 0.4) : rgb(0.28, 0.27, 0.21),
+          maxWidth: Math.max(60, width - x - 20),
+          lineHeight: fontSize + 2
+        })
+      }
+
+      for (const edit of state.textEdits.get(pageKey(item)) || []) {
+        const x = Math.max(0, Math.min(width - 4, edit.x))
+        const y = Math.max(0, Math.min(height - 4, edit.y))
+        const editWidth = Math.max(6, Math.min(edit.width, width - x))
+        const editHeight = Math.max(6, Math.min(edit.height, height - y))
+        if (edit.replacesText) {
+          copiedPage.drawRectangle({
+            x, y, width: editWidth, height: editHeight,
+            color: rgb(1, 1, 1), borderColor: rgb(1, 1, 1), borderWidth: 0
+          })
+        }
+        let fontSize = Math.min(edit.fontSize, editHeight * 0.82)
+        while (fontSize > 6 && font.widthOfTextAtSize(edit.text, fontSize) > editWidth - 3) fontSize -= 0.5
+        copiedPage.drawText(edit.text, {
+          x: x + 1, y: y + Math.max(1, (editHeight - fontSize) * 0.16),
+          size: Math.max(5, fontSize), font, color: rgb(0.1, 0.14, 0.18),
+          maxWidth: Math.max(6, editWidth - 2)
+        })
+      }
+
+      for (const image of state.images.get(pageKey(item)) || []) {
+        const embedded = image.mimeType === 'image/jpeg'
+          ? await output.embedJpg(image.bytes)
+          : await output.embedPng(image.bytes)
+        copiedPage.drawImage(embedded, {
+          x: image.x, y: image.y, width: image.width, height: image.height
+        })
+      }
+    }
+
+    const bytes = await output.save()
+    const firstName = state.sources[0]?.name.replace(/\.pdf$/i, '') || 'documento'
+    const defaultName = `${firstName}-modificato.pdf`
+    const result = window.pdfApp?.saveCopy
+      ? await window.pdfApp.saveCopy({ defaultName, bytes })
+      : saveInBrowser(bytes, defaultName)
+    if (result.canceled) {
+      setStatus('Esportazione annullata')
+      return
+    }
+    setStatus('Copia esportata con successo')
+    showToast(window.pdfApp?.saveCopy
+      ? 'La copia PDF è stata esportata nel percorso scelto.'
+      : 'La copia PDF è stata scaricata dal browser.')
+  } catch (error) {
+    console.error(error)
+    setStatus('Esportazione non riuscita')
+    showToast(`Esportazione non riuscita: ${error.message}`, 5000)
+  } finally {
+    button.disabled = state.pageOrder.length === 0
+    button.textContent = 'Esporta copia'
+  }
+}
+
+function setZoom(value) {
+  state.zoom = Math.min(2.4, Math.max(0.45, value))
+  els.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`
+  renderCurrentPage()
+}
+
+function saveInBrowser(bytes, filename) {
+  const fileUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
+  const download = document.createElement('a')
+  download.href = fileUrl
+  download.download = filename
+  download.click()
+  window.setTimeout(() => URL.revokeObjectURL(fileUrl), 60_000)
+  return { canceled: false, path: 'download del browser' }
+}
+
+function handleDroppedFiles(fileList, replace = state.pageOrder.length === 0) {
+  const files = Array.from(fileList).filter((file) => file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'))
+  if (!files.length) {
+    showToast('Trascina un file PDF per aprirlo.')
+    return
+  }
+  Promise.all(files.map(async (file) => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) })))
+    .then((loaded) => addFiles(loaded, replace))
+    .catch((error) => showToast(`Impossibile leggere il file: ${error.message}`))
+}
+
+function installEvents() {
+  els.openButton.addEventListener('click', () => chooseFiles(true))
+  els.emptyOpenButton.addEventListener('click', () => chooseFiles(true))
+  document.addEventListener('click', (event) => {
+    const button = event.target instanceof Element ? event.target.closest('button') : null
+    if (button?.id === 'demoButton') openDemoPdf()
+    if (button?.id === 'insertImageToolButton') els.imageInput?.click()
+  })
+  els.addButton.addEventListener('click', () => chooseFiles(false))
+  els.addPageFilesButton.addEventListener('click', () => chooseFiles(false))
+  els.exportButton.addEventListener('click', exportCopy)
+  els.imageInput?.addEventListener('change', () => {
+    const [file] = els.imageInput.files || []
+    if (file) prepareImage(file)
+    els.imageInput.value = ''
+  })
+  els.previousPageButton.addEventListener('click', () => selectPage(state.activeIndex - 1))
+  els.nextPageButton.addEventListener('click', () => selectPage(state.activeIndex + 1))
+  els.zoomOutButton.addEventListener('click', () => setZoom(state.zoom - 0.1))
+  els.zoomInButton.addEventListener('click', () => setZoom(state.zoom + 0.1))
+  els.fitButton.addEventListener('click', () => setZoom(1))
+  els.rotateButton.addEventListener('click', rotateCurrentPage)
+  els.deletePageButton.addEventListener('click', deleteCurrentPage)
+  els.searchToolButton.addEventListener('click', () => openPanel(els.searchPanel))
+  els.noteToolButton.addEventListener('click', () => activateAnnotationTool('note'))
+  els.editTextToolButton.addEventListener('click', activateTextTool)
+  els.signToolButton.addEventListener('click', () => activateAnnotationTool('signature'))
+  els.organizeToolButton.addEventListener('click', () => {
+    els.pageList.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    showToast('Trascina una miniatura per cambiare l’ordine delle pagine.')
+  })
+  els.searchForm.addEventListener('submit', (event) => {
+    event.preventDefault()
+    searchDocument(els.searchInput.value)
+  })
+  els.placeAnnotationButton.addEventListener('click', placeAnnotation)
+  els.cancelAnnotationButton.addEventListener('click', closePanels)
+  for (const closeButton of document.querySelectorAll('.close-panel')) {
+    closeButton.addEventListener('click', closePanels)
+  }
+  els.canvas.addEventListener('click', handlePageClick)
+  els.dropInput.addEventListener('change', () => {
+    if (els.dropInput.files.length) handleDroppedFiles(els.dropInput.files, state.fileDialogReplace)
+    state.fileDialogReplace = false
+    els.dropInput.value = ''
+  })
+  document.addEventListener('dragover', (event) => {
+    event.preventDefault()
+    els.dropHint.classList.remove('is-hidden')
+  })
+  document.addEventListener('dragleave', (event) => {
+    if (!event.relatedTarget) els.dropHint.classList.add('is-hidden')
+  })
+  document.addEventListener('drop', (event) => {
+    event.preventDefault()
+    els.dropHint.classList.add('is-hidden')
+    if (event.dataTransfer?.files?.length) handleDroppedFiles(event.dataTransfer.files)
+  })
+  window.addEventListener('resize', () => renderCurrentPage())
+  window.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o') {
+      event.preventDefault()
+      chooseFiles(true)
+    }
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault()
+      exportCopy()
+    }
+    if (event.key === 'Escape') closePanels()
+    if (event.key === 'ArrowLeft' && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) selectPage(state.activeIndex - 1)
+    if (event.key === 'ArrowRight' && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) selectPage(state.activeIndex + 1)
+  })
+}
+
+installEvents()
+updateDocumentChrome()

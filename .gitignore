@@ -1,0 +1,12 @@
+node_modules/
+.pnpm/
+.pnpm-store/
+out/
+release/
+dist/
+.DS_Store
+Thumbs.db
+*.exe
+*.dmg
+*.blockmap
+*.log
