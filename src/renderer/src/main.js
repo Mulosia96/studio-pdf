@@ -1,6 +1,6 @@
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
-import { degrees, PDFDocument, rgb, StandardFonts } from 'pdf-lib'
+import { decodePDFRawStream, degrees, PDFArray, PDFDocument, PDFName, rgb, StandardFonts } from 'pdf-lib'
 import demoPdfUrl from '../../../examples/Documento_demo.pdf?url'
 import './style.css'
 
@@ -130,7 +130,11 @@ async function sourceFromBytes(name, bytes) {
   const originalBytes = new Uint8Array(bytes)
   const loadingTask = pdfjsLib.getDocument({ data: originalBytes.slice() })
   const pdf = await loadingTask.promise
-  return { name, bytes: originalBytes, pdf, loadingTask, textCache: new Map(), textItemsCache: new Map() }
+  return {
+    name, bytes: originalBytes, pdf, loadingTask,
+    textCache: new Map(), textItemsCache: new Map(), textOperationMaps: new Map(),
+    pdfLibDocumentPromise: null
+  }
 }
 
 async function openDemoPdf() {
@@ -514,7 +518,7 @@ function openTextEditor(edit) {
   els.editTextToolButton.classList.add('is-selected')
   els.annotationHeading.textContent = edit.replacesText ? 'Sostituisci testo' : 'Modifica testo inserito'
   els.annotationHelp.textContent = edit.replacesText
-    ? `Testo selezionato: “${edit.originalText.slice(0, 70)}”. La modifica copre la riga originale nella copia esportata.`
+    ? `Testo selezionato: “${edit.originalText.slice(0, 70)}”. La copia esportata sostituisce il testo originale in questa posizione.`
     : 'Modifica il testo e salva per aggiornare la copia PDF.'
   els.annotationText.placeholder = 'Testo nuovo'
   els.annotationText.value = edit.text
@@ -569,13 +573,224 @@ async function textItemAtPoint(item, x, y) {
         id: `text-${item.sourceIndex}-${item.pageNumber}-${itemIndex}`,
         itemIndex, originalText: text.str, text: text.str,
         x: text.transform[4], y: text.transform[5] - height,
+        baselineY: text.transform[5],
         width: Math.max(text.width, height), height,
-        fontSize: Math.max(6, Math.hypot(text.transform[2], text.transform[3]) * 0.8),
+        fontSize: Math.max(6, Math.hypot(text.transform[2], text.transform[3])),
         replacesText: true
       }
     }
   }
+  if (closest) {
+    const mapping = await directTextOperationMap(source, item.pageNumber)
+    const operation = mapping?.get(closest.itemIndex)
+    if (!operation) return { ...closest, directEditable: false }
+    Object.assign(closest, operation, { directEditable: true })
+  }
   return closest
+}
+
+async function directTextOperationMap(source, pageNumber) {
+  if (source.textOperationMaps.has(pageNumber)) return source.textOperationMaps.get(pageNumber)
+  const page = await source.pdf.getPage(pageNumber)
+  const content = await page.getTextContent()
+  const operatorList = await page.getOperatorList()
+  const visibleItems = content.items
+    .map((item, itemIndex) => ({ item, itemIndex }))
+    .filter(({ item }) => item.str?.trim() && item.width)
+  const showText = []
+  let fillColor = [0.1, 0.14, 0.18]
+  let fontName = ''
+  let fontSize = 12
+
+  for (let index = 0; index < operatorList.fnArray.length; index += 1) {
+    const operation = operatorList.fnArray[index]
+    const args = operatorList.argsArray[index]
+    if (operation === pdfjsLib.OPS.setFillRGBColor && typeof args?.[0] === 'string') {
+      const match = args[0].match(/^#([\da-f]{6})$/i)
+      if (match) fillColor = [0, 2, 4].map((offset) => parseInt(match[1].slice(offset, offset + 2), 16) / 255)
+    } else if (operation === pdfjsLib.OPS.setFillGray && Number.isFinite(args?.[0])) {
+      fillColor = [args[0], args[0], args[0]]
+    } else if (operation === pdfjsLib.OPS.setFont) {
+      fontName = String(args?.[0] || '')
+      fontSize = Number(args?.[1]) || fontSize
+    } else if (operation === pdfjsLib.OPS.showText) {
+      const glyphs = args?.[0]
+      const text = Array.isArray(glyphs) ? glyphs.map((glyph) => glyph.unicode || '').join('') : ''
+      showText.push({ text, color: fillColor, fontName, fontSize })
+    }
+  }
+
+  let mapping = null
+  try {
+    source.pdfLibDocumentPromise ||= PDFDocument.load(source.bytes.slice())
+    const pdfDocument = await source.pdfLibDocumentPromise
+    const sourcePage = pdfDocument.getPage(pageNumber - 1)
+    const rawTextOperations = getTextOperandRanges(getPageContentBytes(pdfDocument, sourcePage))
+    if (visibleItems.length === showText.length
+      && rawTextOperations.length === showText.length
+      && visibleItems.every(({ item }, index) => item.str === showText[index].text)) {
+      mapping = new Map(visibleItems.flatMap(({ itemIndex }, operationIndex) => {
+        if (!rawTextOperations[operationIndex].positionResetAfter) return []
+        return [[itemIndex, {
+          contentTextIndex: operationIndex,
+          contentTextOperationCount: rawTextOperations.length,
+          color: showText[operationIndex].color,
+          fontStyle: /bold|black|demi/i.test(showText[operationIndex].fontName)
+            ? (/italic|oblique/i.test(showText[operationIndex].fontName) ? 'boldItalic' : 'bold')
+            : (/italic|oblique/i.test(showText[operationIndex].fontName) ? 'italic' : 'regular')
+        }]]
+      }))
+    }
+  } catch (error) {
+    console.warn('La struttura del testo PDF non consente una modifica diretta.', error)
+  }
+  source.textOperationMaps.set(pageNumber, mapping)
+  return mapping
+}
+
+const pdfWhitespace = new Set([0, 9, 10, 12, 13, 32])
+const pdfDelimiters = new Set([0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5d, 0x7b, 0x7d, 0x2f, 0x25])
+
+function tokenizePdfContent(bytes, start = 0) {
+  let index = start
+  while (index < bytes.length) {
+    if (pdfWhitespace.has(bytes[index])) { index += 1; continue }
+    if (bytes[index] === 0x25) {
+      while (index < bytes.length && bytes[index] !== 10 && bytes[index] !== 13) index += 1
+      continue
+    }
+    break
+  }
+  if (index >= bytes.length) return null
+
+  const first = bytes[index]
+  if (first === 0x28) {
+    const tokenStart = index++
+    let depth = 1
+    let escaped = false
+    while (index < bytes.length && depth > 0) {
+      const code = bytes[index++]
+      if (escaped) { escaped = false; continue }
+      if (code === 0x5c) { escaped = true; continue }
+      if (code === 0x28) depth += 1
+      else if (code === 0x29) depth -= 1
+    }
+    return { type: 'string', start: tokenStart, end: index, stringRanges: [{ start: tokenStart, end: index }] }
+  }
+  if (first === 0x3c && bytes[index + 1] !== 0x3c) {
+    const tokenStart = index++
+    while (index < bytes.length && bytes[index] !== 0x3e) index += 1
+    if (index < bytes.length) index += 1
+    return { type: 'string', start: tokenStart, end: index, stringRanges: [{ start: tokenStart, end: index }] }
+  }
+  if (first === 0x5b || (first === 0x3c && bytes[index + 1] === 0x3c)) {
+    const isArray = first === 0x5b
+    const tokenStart = index
+    index += isArray ? 1 : 2
+    const stringRanges = []
+    while (index < bytes.length) {
+      while (index < bytes.length && pdfWhitespace.has(bytes[index])) index += 1
+      if (isArray && bytes[index] === 0x5d) { index += 1; break }
+      if (!isArray && bytes[index] === 0x3e && bytes[index + 1] === 0x3e) { index += 2; break }
+      const child = tokenizePdfContent(bytes, index)
+      if (!child) break
+      stringRanges.push(...(child.stringRanges || []))
+      index = child.end
+    }
+    return { type: isArray ? 'array' : 'dictionary', start: tokenStart, end: index, stringRanges }
+  }
+  if (first === 0x2f) {
+    const tokenStart = index++
+    while (index < bytes.length && !pdfWhitespace.has(bytes[index]) && !pdfDelimiters.has(bytes[index])) index += 1
+    return { type: 'name', start: tokenStart, end: index }
+  }
+  const tokenStart = index
+  while (index < bytes.length && !pdfWhitespace.has(bytes[index]) && !pdfDelimiters.has(bytes[index])) index += 1
+  if (index === tokenStart) index += 1
+  return { type: 'word', start: tokenStart, end: index }
+}
+
+function getTextOperandRanges(bytes) {
+  const operations = []
+  const operands = []
+  let lastTextOperation = null
+  let index = 0
+  while (index < bytes.length) {
+    const token = tokenizePdfContent(bytes, index)
+    if (!token) break
+    index = token.end
+    if (token.type !== 'word') {
+      operands.push(token)
+      continue
+    }
+    const operator = new TextDecoder('latin1').decode(bytes.subarray(token.start, token.end))
+    if (lastTextOperation && ['Tm', 'Td', 'TD', 'T*', 'ET'].includes(operator)) {
+      lastTextOperation.positionResetAfter = true
+    }
+    if (['Tj', 'TJ', "'", '"'].includes(operator)) {
+      const operand = operands.at(-1)
+      if (operand && ((operator === 'TJ' && operand.type === 'array')
+        || (operator !== 'TJ' && operand.type === 'string'))) {
+        lastTextOperation = { operator, ranges: operand.stringRanges || [], positionResetAfter: false }
+        operations.push(lastTextOperation)
+      }
+    }
+    operands.length = 0
+  }
+  if (lastTextOperation) lastTextOperation.positionResetAfter = true
+  return operations
+}
+
+function getPageContentBytes(pdfDocument, page) {
+  const context = pdfDocument.context
+  const rawContents = page.node.get(PDFName.Contents)
+  const contents = context.lookup(rawContents)
+  const streamObjects = contents instanceof PDFArray
+    ? contents.asArray().map((reference) => context.lookup(reference))
+    : [contents]
+  const chunks = streamObjects.map((stream) => {
+    if (!stream?.contents) throw new Error('Questo PDF usa un formato di testo non modificabile direttamente.')
+    return decodePDFRawStream(stream).decode()
+  })
+  const separator = new Uint8Array([10])
+  const bytes = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, Math.max(0, chunks.length - 1)))
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.length + 1
+    if (offset <= bytes.length) bytes[offset - 1] = separator[0]
+  }
+  return bytes
+}
+
+function replacePdfTextOperators(pdfDocument, page, operationIndexes, expectedOperationCount) {
+  const context = pdfDocument.context
+  const bytes = getPageContentBytes(pdfDocument, page)
+  const operations = getTextOperandRanges(bytes)
+  if (operations.length !== expectedOperationCount) {
+    throw new Error('Questo PDF divide il testo in comandi non compatibili con la modifica diretta. Il testo originale è stato lasciato intatto.')
+  }
+  const replacements = []
+  for (const operationIndex of operationIndexes) {
+    const operation = operations[operationIndex]
+    if (!operation?.ranges.length) {
+      throw new Error('Impossibile modificare direttamente una riga di questo PDF. Il testo originale è stato lasciato intatto.')
+    }
+    if (!operation.positionResetAfter) {
+      throw new Error('Questa riga condivide il comando di impaginazione con il testo seguente. Il testo originale è stato lasciato intatto.')
+    }
+    replacements.push(...operation.ranges.map((range) => ({ ...range, bytes: new Uint8Array([0x3c, 0x3e]) })))
+  }
+  replacements.sort((a, b) => b.start - a.start)
+  let updated = bytes
+  for (const replacement of replacements) {
+    const next = new Uint8Array(updated.length - (replacement.end - replacement.start) + replacement.bytes.length)
+    next.set(updated.subarray(0, replacement.start), 0)
+    next.set(replacement.bytes, replacement.start)
+    next.set(updated.subarray(replacement.end), replacement.start + replacement.bytes.length)
+    updated = next
+  }
+  page.node.set(PDFName.Contents, context.register(context.flateStream(updated)))
 }
 
 function openTextEditorAtPoint(event) {
@@ -589,6 +804,10 @@ function openTextEditorAtPoint(event) {
       ? existing.find((candidate) => candidate.itemIndex === hit.itemIndex) || hit
       : null
     if (edit) {
+      if (edit.replacesText && !edit.directEditable) {
+        showToast('Questo PDF non consente la modifica diretta di questa riga. Il testo originale è rimasto intatto.')
+        return
+      }
       openTextEditor(edit)
       return
     }
@@ -712,18 +931,22 @@ function installImageControls(wrapper, image, item) {
 }
 
 async function prepareImage(file) {
-  const mimeType = file.type || (/\.jpe?g$/i.test(file.name) ? 'image/jpeg' : /\.png$/i.test(file.name) ? 'image/png' : '')
+  const mimeType = file.mimeType || file.type || (/\.jpe?g$/i.test(file.name) ? 'image/jpeg' : /\.png$/i.test(file.name) ? 'image/png' : '')
   if (!['image/png', 'image/jpeg'].includes(mimeType)) {
     showToast('Per ora sono supportate immagini PNG e JPG.')
     return
   }
-  if (file.size > 25 * 1024 * 1024) {
+  if ((file.size || file.bytes?.byteLength || 0) > 25 * 1024 * 1024) {
     showToast('Scegli un’immagine più piccola di 25 MB.')
     return
   }
   let previewUrl
   try {
-    const bytes = new Uint8Array(await file.arrayBuffer())
+    const bytes = file.bytes instanceof Uint8Array
+      ? file.bytes.slice()
+      : file.bytes instanceof ArrayBuffer
+        ? new Uint8Array(file.bytes)
+        : new Uint8Array(await file.arrayBuffer())
     previewUrl = URL.createObjectURL(new Blob([bytes], { type: mimeType }))
     const preview = new Image()
     preview.src = previewUrl
@@ -732,15 +955,14 @@ async function prepareImage(file) {
       bytes, mimeType, previewUrl, name: file.name,
       aspectRatio: preview.naturalWidth / preview.naturalHeight
     }
-    openPanel(els.annotationPanel)
     state.pendingImage = pendingImage
     state.tool = 'image'
     els.canvas.closest('.document-area')?.classList.add('is-placement-mode')
-    els.annotationHeading.textContent = 'Posiziona immagine'
-    els.annotationHelp.textContent = 'Clicca la pagina per inserire l’immagine. Poi trascinala o ridimensionala dal bordo.'
-    els.annotationText.disabled = true
-    els.placeAnnotationButton.disabled = true
-    showToast('Immagine pronta: clicca sulla pagina per inserirla.')
+    const bounds = els.canvas.getBoundingClientRect()
+    addPendingImageAtPoint({
+      clientX: bounds.left + bounds.width / 2,
+      clientY: bounds.top + bounds.height / 2
+    })
   } catch (error) {
     if (previewUrl) URL.revokeObjectURL(previewUrl)
     console.error(error)
@@ -863,9 +1085,27 @@ async function exportCopy() {
     ))
     const font = await output.embedFont(StandardFonts.Helvetica)
     const italicFont = await output.embedFont(StandardFonts.HelveticaOblique)
+    const replacementFonts = new Map()
+    const rewrittenTextPages = new Set()
 
     for (const item of state.pageOrder) {
       const sourceDocument = sourceDocuments[item.sourceIndex]
+      const textEdits = state.textEdits.get(pageKey(item)) || []
+      const replacements = textEdits.filter((edit) => edit.replacesText)
+      const sourcePageKey = `${item.sourceIndex}:${item.pageNumber}`
+      if (replacements.length && !rewrittenTextPages.has(sourcePageKey)) {
+        const operationCount = replacements[0].contentTextOperationCount
+        if (replacements.some((edit) => edit.contentTextOperationCount !== operationCount)) {
+          throw new Error('Le righe selezionate non appartengono alla stessa struttura del PDF. Il documento originale è rimasto intatto.')
+        }
+        replacePdfTextOperators(
+          sourceDocument,
+          sourceDocument.getPage(item.pageNumber - 1),
+          replacements.map((edit) => edit.contentTextIndex),
+          operationCount
+        )
+        rewrittenTextPages.add(sourcePageKey)
+      }
       const [copiedPage] = await output.copyPages(sourceDocument, [item.pageNumber - 1])
       output.addPage(copiedPage)
       const baseRotation = copiedPage.getRotation().angle
@@ -902,24 +1142,40 @@ async function exportCopy() {
         })
       }
 
-      for (const edit of state.textEdits.get(pageKey(item)) || []) {
+      for (const edit of textEdits) {
         const x = Math.max(0, Math.min(width - 4, edit.x))
         const y = Math.max(0, Math.min(height - 4, edit.y))
         const editWidth = Math.max(6, Math.min(edit.width, width - x))
         const editHeight = Math.max(6, Math.min(edit.height, height - y))
         if (edit.replacesText) {
-          copiedPage.drawRectangle({
-            x, y, width: editWidth, height: editHeight,
-            color: rgb(1, 1, 1), borderColor: rgb(1, 1, 1), borderWidth: 0
+          const standardFont = {
+            regular: StandardFonts.Helvetica,
+            bold: StandardFonts.HelveticaBold,
+            italic: StandardFonts.HelveticaOblique,
+            boldItalic: StandardFonts.HelveticaBoldOblique
+          }[edit.fontStyle] || StandardFonts.Helvetica
+          if (!replacementFonts.has(standardFont)) replacementFonts.set(standardFont, await output.embedFont(standardFont))
+          const replacementFont = replacementFonts.get(standardFont)
+          let fontSize = Math.min(edit.fontSize, editHeight)
+          while (fontSize > 6 && replacementFont.widthOfTextAtSize(edit.text, fontSize) > editWidth - 2) fontSize -= 0.5
+          if (replacementFont.widthOfTextAtSize(edit.text, fontSize) > editWidth - 2) {
+            throw new Error('Il testo nuovo è troppo lungo per la riga selezionata. Riducilo e riprova.')
+          }
+          copiedPage.drawText(edit.text, {
+            x, y: Math.max(0, Math.min(height - fontSize, edit.baselineY ?? (y + editHeight * 0.8))),
+            size: fontSize, font: replacementFont,
+            color: rgb(...(edit.color || [0.1, 0.14, 0.18])),
+            maxWidth: Math.max(6, editWidth - 2)
+          })
+        } else {
+          let fontSize = Math.min(edit.fontSize, editHeight * 0.82)
+          while (fontSize > 6 && font.widthOfTextAtSize(edit.text, fontSize) > editWidth - 3) fontSize -= 0.5
+          copiedPage.drawText(edit.text, {
+            x: x + 1, y: y + Math.max(1, (editHeight - fontSize) * 0.16),
+            size: Math.max(5, fontSize), font, color: rgb(0.1, 0.14, 0.18),
+            maxWidth: Math.max(6, editWidth - 2)
           })
         }
-        let fontSize = Math.min(edit.fontSize, editHeight * 0.82)
-        while (fontSize > 6 && font.widthOfTextAtSize(edit.text, fontSize) > editWidth - 3) fontSize -= 0.5
-        copiedPage.drawText(edit.text, {
-          x: x + 1, y: y + Math.max(1, (editHeight - fontSize) * 0.16),
-          size: Math.max(5, fontSize), font, color: rgb(0.1, 0.14, 0.18),
-          maxWidth: Math.max(6, editWidth - 2)
-        })
       }
 
       for (const image of state.images.get(pageKey(item)) || []) {
@@ -989,7 +1245,21 @@ function installEvents() {
   document.addEventListener('click', (event) => {
     const button = event.target instanceof Element ? event.target.closest('button') : null
     if (button?.id === 'demoButton') openDemoPdf()
-    if (button?.id === 'insertImageToolButton') els.imageInput?.click()
+    if (button?.id === 'insertImageToolButton') {
+      if (window.pdfApp?.openImageFile) {
+        window.pdfApp.openImageFile().then((result) => {
+          if (result.canceled) return
+          if (result.error) throw new Error(result.error)
+          if (result.file) return prepareImage(result.file)
+          throw new Error('Nessuna immagine selezionata.')
+        }).catch((error) => {
+          console.error(error)
+          showToast(`Impossibile aggiungere l’immagine: ${error.message}`)
+        })
+      } else {
+        els.imageInput?.click()
+      }
+    }
   })
   els.addButton.addEventListener('click', () => chooseFiles(false))
   els.addPageFilesButton.addEventListener('click', () => chooseFiles(false))

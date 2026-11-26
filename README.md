@@ -1,4 +1,4 @@
-# Studio PDF 0.2.0
+# Studio PDF 0.2.1
 
 Prototipo desktop locale, in italiano, per Windows e macOS. La prima release valida il nucleo del prodotto PDF: lettura, organizzazione e revisione di documenti senza account e senza invio dei file a un servizio cloud.
 
@@ -36,7 +36,7 @@ La specifica di prodotto iniziale è disponibile in [`docs/Specifiche_prodotto_E
 
 ## Limiti noti della beta
 
-- La sostituzione del testo copre visivamente la riga originale e la ridisegna nella copia; non è una redazione sicura e il testo originale può restare recuperabile dal contenuto del PDF.
+- Le righe riconosciute come singoli comandi di testo vengono sostituite nel contenuto della pagina. Il nuovo testo usa un carattere Helvetica simile e non riformatta il paragrafo; righe distribuite su più comandi o dentro oggetti grafici non sono modificabili direttamente. La funzione non sostituisce una redazione sicura.
 - Le immagini aggiunte sono livelli sovrapposti modificabili; non vengono estratti né modificati automaticamente gli oggetti immagine già incorporati nel PDF.
 - Non esegue OCR, non converte PDF in Office e non applica oscuramenti sicuri.
 - La firma è un’annotazione grafica digitata, non una firma elettronica o digitale.

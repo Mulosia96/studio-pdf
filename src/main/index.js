@@ -47,6 +47,28 @@ function registerPdfHandlers() {
     return { canceled: false, files }
   })
 
+  ipcMain.handle('pdf:open-image-file', async (event) => {
+    if (!isTrustedFrame(event.senderFrame)) return { canceled: true }
+
+    const selection = await dialog.showOpenDialog(mainWindow, {
+      title: 'Scegli un’immagine',
+      properties: ['openFile'],
+      filters: [{ name: 'Immagini PNG o JPG', extensions: ['png', 'jpg', 'jpeg'] }]
+    })
+    if (selection.canceled || !selection.filePaths[0]) return { canceled: true }
+
+    const filePath = selection.filePaths[0]
+    const contents = await readFile(filePath)
+    if (contents.byteLength > 25 * 1024 * 1024) {
+      return { canceled: false, error: 'Scegli un’immagine più piccola di 25 MB.' }
+    }
+    const mimeType = /\.jpe?g$/i.test(filePath) ? 'image/jpeg' : 'image/png'
+    return {
+      canceled: false,
+      file: { name: path.basename(filePath), mimeType, size: contents.byteLength, bytes: new Uint8Array(contents) }
+    }
+  })
+
   ipcMain.handle('pdf:save-copy', async (event, payload) => {
     if (!isTrustedFrame(event.senderFrame)) {
       throw new Error('Richiesta non autorizzata.')

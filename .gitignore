@@ -3,6 +3,7 @@ node_modules/
 .pnpm-store/
 out/
 release/
+.electron-cache/
 dist/
 .DS_Store
 Thumbs.db
