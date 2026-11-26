@@ -4,6 +4,8 @@ node_modules/
 out/
 release/
 .electron-cache/
+.electron-builder-cache/
+.tmp/
 dist/
 .DS_Store
 Thumbs.db
