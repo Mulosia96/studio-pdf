@@ -1,7 +1,7 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { toBlobURL } from '@ffmpeg/util';
-import ffmpegCoreURL from '../../../node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.js?url';
-import ffmpegWasmURL from '../../../node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.wasm?url';
+import ffmpegCoreURL from './vendor/ffmpeg-core.js?url';
+import ffmpegWasmURL from './vendor/ffmpeg-core.wasm?url';
 
 const $ = (selector) => document.querySelector(selector);
 const ui = {

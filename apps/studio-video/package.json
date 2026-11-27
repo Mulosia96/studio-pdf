@@ -9,9 +9,10 @@
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
-    "dist:win": "electron-vite build && electron-builder --win nsis",
-    "dist:mac": "electron-vite build && electron-builder --mac dmg zip"
+    "prepare:ffmpeg": "node scripts/prepare-ffmpeg-assets.mjs",
+    "build": "pnpm run prepare:ffmpeg && electron-vite build",
+    "dist:win": "pnpm run build && electron-builder --win nsis",
+    "dist:mac": "pnpm run build && electron-builder --mac dmg zip"
   },
   "dependencies": {
     "@ffmpeg/core": "0.12.10",

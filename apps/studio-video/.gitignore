@@ -1,5 +1,7 @@
 node_modules/
 out/
 release/
+src/renderer/src/vendor/ffmpeg-core.js
+src/renderer/src/vendor/ffmpeg-core.wasm
 .DS_Store
 *.log
