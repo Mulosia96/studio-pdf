@@ -52,6 +52,7 @@ const state = {
   scanQueue: Promise.resolve(),
   scanStatus: '',
   ocrWorkerPromise: null,
+  heicDecoderPromise: null,
   renderToken: 0,
   thumbObserver: null,
   fileDialogReplace: false
@@ -139,7 +140,7 @@ async function sourceFromBytes(name, bytes) {
   const pdf = await loadingTask.promise
   return {
     name, bytes: originalBytes, pdf, loadingTask,
-    textCache: new Map(), textItemsCache: new Map(), textOperationMaps: new Map(), ocrTextItems: new Map(),
+    textCache: new Map(), textItemsCache: new Map(), textOperationMaps: new Map(), ocrTextItems: new Map(), ocrJobs: new Map(),
     pdfLibDocumentPromise: null
   }
 }
@@ -457,8 +458,6 @@ function estimateOcrBackground(canvas, box) {
   const addStrip = (left, top, width, height) => {
     const pixels = context.getImageData(left, top, Math.max(1, width), Math.max(1, height)).data
     for (let index = 0; index < pixels.length; index += 24) {
-      const luminance = pixels[index] * 0.299 + pixels[index + 1] * 0.587 + pixels[index + 2] * 0.114
-      if (luminance <= 145) continue
       samples[0].push(pixels[index] / 255)
       samples[1].push(pixels[index + 1] / 255)
       samples[2].push(pixels[index + 2] / 255)
@@ -473,13 +472,21 @@ function estimateOcrBackground(canvas, box) {
   addStrip(stripLeft, y0, 1, Math.max(1, y1 - y0))
   addStrip(stripRight, y0, 1, Math.max(1, y1 - y0))
   return samples.map((channel) => {
-    if (!channel.length) return 0.98
+    if (!channel.length) return 1
     channel.sort((a, b) => a - b)
     return channel[Math.floor(channel.length / 2)]
   })
 }
 
-async function recognizeScannedPage(source, pageNumber) {
+function recognizeScannedPage(source, pageNumber) {
+  if (source.ocrTextItems.has(pageNumber)) return Promise.resolve(source.ocrTextItems.get(pageNumber))
+  if (source.ocrJobs.has(pageNumber)) return source.ocrJobs.get(pageNumber)
+  const job = recognizeScannedPageContents(source, pageNumber)
+  source.ocrJobs.set(pageNumber, job)
+  return job.finally(() => source.ocrJobs.delete(pageNumber))
+}
+
+async function recognizeScannedPageContents(source, pageNumber) {
   const page = await source.pdf.getPage(pageNumber)
   const baseViewport = page.getViewport({ scale: 1 })
   const pixelLimitScale = Math.sqrt(12_000_000 / (baseViewport.width * baseViewport.height))
@@ -765,18 +772,34 @@ function editAnnotation(annotation) {
 function ocrTextAtPoint(source, pageNumber, x, y) {
   const ocrItems = source.ocrTextItems.get(pageNumber) || []
   let ocrHit = null
-  let ocrHitArea = Infinity
+  let ocrHitDistance = Infinity
   for (const candidate of ocrItems) {
     const bounds = pdfRectToViewport(candidate)
-    if (x < bounds.left || x > bounds.left + bounds.width
-      || y < bounds.top || y > bounds.top + bounds.height) continue
-    const area = bounds.width * bounds.height
-    if (area < ocrHitArea) {
+    const padX = Math.max(8, bounds.height * 0.45)
+    const padY = Math.max(8, bounds.height * 0.5)
+    const dx = Math.max(bounds.left - x, 0, x - (bounds.left + bounds.width))
+    const dy = Math.max(bounds.top - y, 0, y - (bounds.top + bounds.height))
+    if (dx > padX || dy > padY) continue
+    const distance = Math.hypot(dx, dy)
+    if (distance < ocrHitDistance) {
       ocrHit = candidate
-      ocrHitArea = area
+      ocrHitDistance = distance
     }
   }
   return ocrHit ? { ...ocrHit, directEditable: false } : null
+}
+
+function estimateDisplayedBackground(edit) {
+  if (!els.canvas.width || !els.canvas.height) return [1, 1, 1]
+  const bounds = pdfRectToViewport(edit)
+  const scaleX = els.canvas.width / Math.max(1, els.canvas.clientWidth)
+  const scaleY = els.canvas.height / Math.max(1, els.canvas.clientHeight)
+  return estimateOcrBackground(els.canvas, {
+    x0: bounds.left * scaleX,
+    y0: bounds.top * scaleY,
+    x1: (bounds.left + bounds.width) * scaleX,
+    y1: (bounds.top + bounds.height) * scaleY
+  })
 }
 
 async function textItemAtPoint(item, x, y) {
@@ -820,7 +843,28 @@ async function textItemAtPoint(item, x, y) {
   if (closest) {
     const mapping = await directTextOperationMap(source, item.pageNumber)
     const operation = mapping?.get(closest.itemIndex)
-    if (!operation) return ocrTextAtPoint(source, item.pageNumber, x, y) || { ...closest, directEditable: false }
+    if (!operation) {
+      let ocrEdit = ocrTextAtPoint(source, item.pageNumber, x, y)
+      if (!ocrEdit) {
+        try {
+          setStatus('Riconoscimento della riga selezionata…')
+          await recognizeScannedPage(source, item.pageNumber)
+          ocrEdit = ocrTextAtPoint(source, item.pageNumber, x, y)
+        } catch (error) {
+          console.warn('OCR su richiesta non riuscito.', error)
+        } finally {
+          setStatus(state.scanStatus || 'Modifica una copia, poi esporta il risultato')
+        }
+      }
+      if (ocrEdit) return ocrEdit
+      // Some PDFs expose selectable text to PDF.js while keeping their drawing
+      // commands in a form that cannot safely be rewritten. Let the user edit
+      // that exact selected run through a tightly sampled local replacement.
+      return {
+        ...closest, ocr: true, directEditable: false,
+        backgroundColor: estimateDisplayedBackground(closest)
+      }
+    }
     Object.assign(closest, operation, { directEditable: true })
     return closest
   }
@@ -1245,12 +1289,42 @@ function canvasToBlob(canvas, mimeType) {
   })
 }
 
+async function decodeTiff(bytes) {
+  const { default: UTIFModule } = await import('utif')
+  const UTIF = UTIFModule?.decode ? UTIFModule : UTIFModule?.default
+  if (!UTIF?.decode) throw new Error('Il decoder TIFF non è disponibile.')
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+  const pages = UTIF.decode(buffer)
+  const page = pages[0]
+  if (!page) throw new Error('Il TIFF non contiene una pagina immagine leggibile.')
+  UTIF.decodeImage(buffer, page)
+  return new ImageData(Uint8ClampedArray.from(UTIF.toRGBA8(page)), page.width, page.height)
+}
+
+async function decodeHeic(bytes) {
+  const decoder = await import('@discourse/heic/decode.js')
+  if (!state.heicDecoderPromise) {
+    state.heicDecoderPromise = decoder.init({
+      noInitialRun: true,
+      locateFile: (path) => new URL(`./codecs/heic/${path}`, document.baseURI).href
+    }).then(() => decoder)
+  }
+  const readyDecoder = await state.heicDecoderPromise
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+  return readyDecoder.default(buffer)
+}
+
 async function prepareImage(file) {
   let previewUrl
   try {
-    let sourceBytes = file.bytes !== undefined
-      ? normalizeBinaryPayload(file.bytes)
-      : new Uint8Array(await file.arrayBuffer())
+    // Recent browser versions expose File.bytes() as a method. Electron IPC
+    // also returns a `bytes` payload, so distinguish the method from data.
+    const fileBytes = typeof file.bytes === 'function'
+      ? await file.bytes()
+      : file.bytes !== undefined
+        ? file.bytes
+        : await file.arrayBuffer()
+    let sourceBytes = normalizeBinaryPayload(fileBytes)
     if (sourceBytes.byteLength > 100 * 1024 * 1024) throw new Error('Scegli un’immagine più piccola di 100 MB.')
     let mimeType = sniffImageMime(sourceBytes, file.mimeType || file.type || '', file.name)
     if (!mimeType) throw new Error('Il formato del file non è riconosciuto come immagine.')
@@ -1259,17 +1333,22 @@ async function prepareImage(file) {
     const sourceBlob = new Blob([sourceBytes], { type: mimeType })
     let bitmap
     let image
-    if (typeof createImageBitmap === 'function') {
+    let decodedPixels
+    if (mimeType === 'image/tiff') {
+      decodedPixels = await decodeTiff(sourceBytes)
+    } else if (mimeType === 'image/heic') {
+      decodedPixels = await decodeHeic(sourceBytes)
+    } else if (typeof createImageBitmap === 'function') {
       try { bitmap = await createImageBitmap(sourceBlob) } catch { /* use the browser image decoder below */ }
     }
-    if (!bitmap) {
+    if (!bitmap && !decodedPixels) {
       previewUrl = URL.createObjectURL(sourceBlob)
       image = new Image()
       image.src = previewUrl
       await image.decode()
     }
-    const imageWidth = bitmap?.width || image?.naturalWidth || 0
-    const imageHeight = bitmap?.height || image?.naturalHeight || 0
+    const imageWidth = bitmap?.width || decodedPixels?.width || image?.naturalWidth || 0
+    const imageHeight = bitmap?.height || decodedPixels?.height || image?.naturalHeight || 0
     if (!imageWidth || !imageHeight) throw new Error('Il browser non riesce a decodificare questo formato immagine.')
     if (imageWidth * imageHeight > 80_000_000) throw new Error('L’immagine supera il limite di 80 megapixel.')
 
@@ -1278,7 +1357,8 @@ async function prepareImage(file) {
     canvas.height = imageHeight
     const context = canvas.getContext('2d', { alpha: true })
     if (!context) throw new Error('Impossibile preparare la grafica per il PDF.')
-    context.drawImage(bitmap || image, 0, 0, imageWidth, imageHeight)
+    if (decodedPixels) context.putImageData(decodedPixels, 0, 0)
+    else context.drawImage(bitmap || image, 0, 0, imageWidth, imageHeight)
     if (bitmap) bitmap.close()
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl)

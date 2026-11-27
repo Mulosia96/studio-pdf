@@ -1,4 +1,4 @@
-# Studio PDF 0.2.1
+# Studio PDF 0.2.2
 
 Prototipo desktop locale, in italiano, per Windows e macOS. La prima release valida il nucleo del prodotto PDF: lettura, organizzazione e revisione di documenti senza account e senza invio dei file a un servizio cloud.
 
@@ -11,8 +11,8 @@ Prototipo desktop locale, in italiano, per Windows e macOS. La prima release val
 - Note e firma digitata: scegli un punto della pagina, inserisci il testo e salva; puoi cliccare l’annotazione per correggerla.
 - Note, firme, righe di testo e immagini inserite sono riposizionabili; le immagini si possono anche ridimensionare o rimuovere.
 - Scansione automatica all’apertura: il testo del PDF viene indicizzato e le pagine immagine vengono riconosciute con OCR locale in italiano e inglese.
-- Sostituzione del testo già presente quando la struttura del PDF lo consente; l’OCR offre una modalità di modifica anche sulle pagine scansionate.
-- Inserimento di PNG, JPEG e dei formati immagine decodificabili dal browser dell’app, con conversione in un formato compatibile con PDF.
+- Modifica del testo già presente: la scansione automatica rende le righe selezionabili anche quando il PDF usa una struttura non comune o contiene pagine scansionate.
+- Inserimento di PNG, JPEG, GIF, WebP, BMP, SVG, AVIF, TIFF e HEIC/HEIF, convertiti localmente in un formato compatibile con PDF.
 - Esportazione con finestra di dialogo del sistema operativo e nome di copia proposto.
 - Elaborazione dei documenti in locale; OCR e modelli italiano/inglese sono inclusi nell’app e non richiedono un servizio cloud.
 
@@ -38,8 +38,8 @@ La specifica di prodotto iniziale è disponibile in [`docs/Specifiche_prodotto_E
 
 ## Limiti noti della beta
 
-- Il testo vettoriale viene sostituito nei comandi del PDF e mantiene la posizione, ma non riformatta il paragrafo né incorpora il font originale. Per pagine complesse o scansioni, l’OCR usa una ricostruzione locale dell’area selezionata: fondi uniformi danno risultati migliori di fotografie o sfondi complessi. La funzione non sostituisce una redazione sicura.
-- Le immagini aggiunte sono livelli sovrapposti modificabili; non vengono estratti né modificati automaticamente gli oggetti immagine già incorporati nel PDF. I formati meno comuni dipendono dai decoder disponibili nel runtime Chromium.
+- Il testo vettoriale viene sostituito nei comandi del PDF quando la struttura lo consente. Negli altri casi, OCR locale ricostruisce solo la riga selezionata usando il colore rilevato attorno al testo; fotografie, sfumature e sfondi complessi possono richiedere una rifinitura. Il testo sostitutivo non riformatta il paragrafo né incorpora il font originale e la funzione non sostituisce una redazione sicura.
+- Le immagini aggiunte sono livelli sovrapposti modificabili; non vengono estratti né modificati automaticamente gli oggetti immagine già incorporati nel PDF. Per TIFF multipagina viene inserita la prima immagine.
 - La scansione OCR si limita a italiano e inglese e può richiedere alcuni secondi per pagina. La qualità varia con risoluzione, inclinazione e contrasto della scansione.
 - La firma è un’annotazione grafica digitata, non una firma elettronica o digitale.
 - PDF protetti da password, PDF malformati e alcuni documenti molto grandi possono non aprirsi.
@@ -52,7 +52,7 @@ La specifica di prodotto iniziale è disponibile in [`docs/Specifiche_prodotto_E
 
 1. Verificare apertura, rendering, riordino, rotazione, annotazioni, testo, immagini ed esportazione con una raccolta di PDF reali, inclusi moduli e PDF con pagine ruotate.
 2. Aggiungere test automatici per trasformazioni pagina e round-trip PDF, oltre a una pipeline di build Windows/macOS.
-3. Implementare OCR locale opzionale e redazione verificabile prima di presentarle come funzioni di produzione.
+3. Aggiungere una redazione verificabile prima di presentarla come funzione di produzione.
 4. Definire aggiornamenti, crash reporting opt-in, licenze delle dipendenze, firma/notarizzazione e modello di licenza commerciale.
 
 ## Struttura

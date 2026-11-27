@@ -1,5 +1,6 @@
 node_modules/
 src/renderer/public/ocr/
+src/renderer/public/codecs/heic/
 src/renderer/src/generated/ocr-data.js
 .pnpm/
 .pnpm-store/

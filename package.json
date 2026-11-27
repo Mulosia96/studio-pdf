@@ -1,6 +1,6 @@
 {
   "name": "studio-pdf",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "packageManager": "pnpm@11.25.0",
   "description": "Editor PDF desktop locale per Windows e macOS",
@@ -12,15 +12,17 @@
   "scripts": {
     "dev": "node scripts/prepare-ocr-assets.mjs && electron-vite dev",
     "build": "node scripts/prepare-ocr-assets.mjs && electron-vite build",
-    "dist:win": "electron-vite build && electron-builder --win nsis",
-    "dist:mac": "electron-vite build && electron-builder --mac dmg zip"
+    "dist:win": "node scripts/prepare-ocr-assets.mjs && electron-vite build && electron-builder --win nsis",
+    "dist:mac": "node scripts/prepare-ocr-assets.mjs && electron-vite build && electron-builder --mac dmg zip"
   },
   "dependencies": {
+    "@discourse/heic": "1.0.0",
     "@tesseract.js-data/eng": "1.0.0",
     "@tesseract.js-data/ita": "1.0.0",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438",
-    "tesseract.js": "7.0.0"
+    "tesseract.js": "7.0.0",
+    "utif": "3.1.0"
   },
   "devDependencies": {
     "electron": "45.5.0",
@@ -33,7 +35,8 @@
     "asar": true,
     "files": [
       "out/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/**/*"
     ],
     "directories": {
       "output": "release"
