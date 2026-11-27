@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f2f4f6" />
+    <title>Studio Immagini</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand-lockup">
+          <div class="brand-mark" aria-hidden="true">S</div>
+          <div><strong>Studio Immagini</strong><small>Il tuo spazio creativo</small></div>
+        </div>
+        <div id="documentName" class="document-name">Nuovo progetto</div>
+        <div class="topbar-actions">
+          <button id="undoButton" class="icon-button" title="Annulla" aria-label="Annulla" disabled>↶</button>
+          <button id="redoButton" class="icon-button" title="Ripeti" aria-label="Ripeti" disabled>↷</button>
+          <button id="openButton" class="button button-quiet">Apri immagine</button>
+          <select id="exportFormat" class="format-select" aria-label="Formato di esportazione"><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option><option value="image/webp">WebP</option></select>
+          <button id="exportButton" class="button button-primary" disabled>Esporta</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <nav class="tool-rail" aria-label="Strumenti">
+          <button class="tool-button is-active" data-tool="select" title="Seleziona e sposta" aria-label="Seleziona e sposta">↖</button>
+          <button class="tool-button" data-tool="crop" title="Ritaglia" aria-label="Ritaglia">⌗</button>
+          <span class="tool-divider"></span>
+          <button id="addImageButton" class="tool-button" title="Aggiungi immagine" aria-label="Aggiungi immagine">▧</button>
+          <button id="addTextButton" class="tool-button" title="Aggiungi testo" aria-label="Aggiungi testo">T</button>
+          <button id="addRectButton" class="tool-button" title="Aggiungi rettangolo" aria-label="Aggiungi rettangolo">□</button>
+          <button id="addEllipseButton" class="tool-button" title="Aggiungi ellisse" aria-label="Aggiungi ellisse">◯</button>
+          <span class="tool-divider"></span>
+          <button id="deleteLayerButton" class="tool-button tool-danger" title="Elimina livello" aria-label="Elimina livello" disabled>⌫</button>
+        </nav>
+
+        <aside class="layers-panel">
+          <div class="panel-heading"><div><strong>Livelli</strong><small id="layerCount">0 elementi</small></div><button id="addLayerButton" class="small-icon-button" title="Aggiungi immagine">＋</button></div>
+          <ol id="layerList" class="layer-list" aria-label="Livelli del progetto"></ol>
+          <div class="layers-help">Trascina un livello per cambiare l’ordine. Seleziona un elemento per modificarlo.</div>
+        </aside>
+
+        <section class="stage-panel" aria-label="Area di lavoro">
+          <div class="stage-toolbar">
+            <div class="stage-status"><span class="status-dot"></span><span id="statusText">Apri un’immagine per iniziare</span></div>
+            <div class="zoom-controls"><button id="zoomOutButton" class="small-icon-button" aria-label="Riduci zoom">−</button><span id="zoomLabel">100%</span><button id="zoomInButton" class="small-icon-button" aria-label="Aumenta zoom">＋</button><button id="fitButton" class="button button-mini">Adatta</button></div>
+          </div>
+          <div id="stageScroll" class="stage-scroll">
+            <div id="emptyState" class="empty-state">
+              <div class="empty-orbit"><div class="empty-image">▧</div></div>
+              <span class="eyebrow">PROGETTO LOCALE</span>
+              <h1>Porta le tue immagini al prossimo livello.</h1>
+              <p>Ritaglia, regola i colori, aggiungi testo e costruisci composizioni con livelli che puoi spostare liberamente.</p>
+              <button id="emptyOpenButton" class="button button-primary button-large">Apri un’immagine</button>
+              <div class="empty-features"><span>Livelli modificabili</span><span>Anteprima immediata</span><span>Esportazione locale</span></div>
+            </div>
+            <div id="artboard" class="artboard is-hidden">
+              <canvas id="imageCanvas" aria-label="Anteprima immagine"></canvas>
+              <canvas id="selectionCanvas" aria-hidden="true"></canvas>
+            </div>
+          </div>
+          <div id="cropBar" class="crop-bar is-hidden"><span>Trascina sull’immagine per definire il ritaglio.</span><button id="cancelCropButton" class="button button-quiet">Annulla</button><button id="applyCropButton" class="button button-primary" disabled>Applica ritaglio</button></div>
+        </section>
+
+        <aside class="inspector-panel">
+          <div class="inspector-heading"><span class="eyebrow">PROPRIETÀ</span><h2 id="inspectorTitle">Documento</h2><p id="inspectorHelp">Scegli un livello per modificarlo.</p></div>
+          <section id="layerInspector" class="inspector-section is-hidden">
+            <label class="field-label" for="layerNameInput">Nome livello</label><input id="layerNameInput" class="text-input" />
+            <div class="field-row"><div><label class="field-label" for="layerXInput">Posizione X</label><input id="layerXInput" class="number-input" type="number" /></div><div><label class="field-label" for="layerYInput">Posizione Y</label><input id="layerYInput" class="number-input" type="number" /></div></div>
+            <div class="field-row"><div><label class="field-label" for="layerWidthInput">Larghezza</label><input id="layerWidthInput" class="number-input" type="number" min="1" /></div><div><label class="field-label" for="layerHeightInput">Altezza</label><input id="layerHeightInput" class="number-input" type="number" min="1" /></div></div>
+            <label class="field-label" for="opacityInput">Opacità <span id="opacityValue">100%</span></label><input id="opacityInput" class="range-input" type="range" min="0" max="100" value="100" />
+            <div id="textControls" class="is-hidden">
+              <label class="field-label" for="textValueInput">Testo</label><textarea id="textValueInput" class="text-input text-area" rows="4"></textarea>
+              <div class="field-row"><div><label class="field-label" for="fontSizeInput">Dimensione</label><input id="fontSizeInput" class="number-input" type="number" min="6" max="500" /></div><div><label class="field-label" for="textColorInput">Colore</label><input id="textColorInput" class="color-input" type="color" /></div></div>
+              <label class="toggle-row"><input id="boldInput" type="checkbox" /><span>Grassetto</span></label>
+            </div>
+            <div id="shapeControls" class="is-hidden"><label class="field-label" for="shapeColorInput">Colore riempimento</label><input id="shapeColorInput" class="color-input" type="color" /></div>
+            <div id="imageControls" class="is-hidden">
+              <div class="range-block"><label class="field-label" for="brightnessInput">Luminosità <span id="brightnessValue">100%</span></label><input id="brightnessInput" class="range-input" type="range" min="0" max="200" value="100" /></div>
+              <div class="range-block"><label class="field-label" for="contrastInput">Contrasto <span id="contrastValue">100%</span></label><input id="contrastInput" class="range-input" type="range" min="0" max="200" value="100" /></div>
+              <div class="range-block"><label class="field-label" for="saturationInput">Saturazione <span id="saturationValue">100%</span></label><input id="saturationInput" class="range-input" type="range" min="0" max="200" value="100" /></div>
+            </div>
+            <div class="layer-actions"><button id="layerUpButton" class="button button-quiet">Porta avanti</button><button id="layerDownButton" class="button button-quiet">Porta indietro</button></div>
+          </section>
+          <section id="documentInspector" class="inspector-section">
+            <div class="field-row"><div><label class="field-label" for="canvasWidthInput">Larghezza</label><input id="canvasWidthInput" class="number-input" type="number" min="1" max="12000" value="1600" /></div><div><label class="field-label" for="canvasHeightInput">Altezza</label><input id="canvasHeightInput" class="number-input" type="number" min="1" max="12000" value="1000" /></div></div>
+            <button id="resizeCanvasButton" class="button button-quiet full-width" disabled>Ridimensiona area</button>
+            <p class="helper-text">Impostare le dimensioni non ridimensiona i singoli livelli: puoi adattarli trascinando le maniglie.</p>
+          </section>
+          <div class="privacy-note"><span>◈</span><div><strong>File sul dispositivo</strong><p>Le immagini vengono elaborate localmente. Nessun caricamento automatico.</p></div></div>
+        </aside>
+      </main>
+
+      <input id="openImageInput" class="visually-hidden" type="file" accept="image/*,.svg,.avif,.tif,.tiff,.heic,.heif,.ico" />
+      <input id="addImageInput" class="visually-hidden" type="file" accept="image/*,.svg,.avif,.tif,.tiff,.heic,.heif,.ico" />
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
