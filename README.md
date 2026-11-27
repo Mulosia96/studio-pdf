@@ -9,10 +9,12 @@ Prototipo desktop locale, in italiano, per Windows e macOS. La prima release val
 - Riordino con trascinamento, rotazione e rimozione di pagine nella copia esportata.
 - Ricerca testuale nelle pagine che contengono testo selezionabile.
 - Note e firma digitata: scegli un punto della pagina, inserisci il testo e salva; puoi cliccare l’annotazione per correggerla.
-- Modifica del testo selezionato e inserimento di nuove righe di testo direttamente sulla pagina.
-- Inserimento di immagini PNG/JPG, con spostamento, ridimensionamento e rimozione prima dell’esportazione.
+- Note, firme, righe di testo e immagini inserite sono riposizionabili; le immagini si possono anche ridimensionare o rimuovere.
+- Scansione automatica all’apertura: il testo del PDF viene indicizzato e le pagine immagine vengono riconosciute con OCR locale in italiano e inglese.
+- Sostituzione del testo già presente quando la struttura del PDF lo consente; l’OCR offre una modalità di modifica anche sulle pagine scansionate.
+- Inserimento di PNG, JPEG e dei formati immagine decodificabili dal browser dell’app, con conversione in un formato compatibile con PDF.
 - Esportazione con finestra di dialogo del sistema operativo e nome di copia proposto.
-- Elaborazione locale; la beta non richiede un account o una connessione Internet.
+- Elaborazione dei documenti in locale; OCR e modelli italiano/inglese sono inclusi nell’app e non richiedono un servizio cloud.
 
 ## Avvio in sviluppo
 
@@ -36,9 +38,9 @@ La specifica di prodotto iniziale è disponibile in [`docs/Specifiche_prodotto_E
 
 ## Limiti noti della beta
 
-- Le righe riconosciute come singoli comandi di testo vengono sostituite nel contenuto della pagina. Il nuovo testo usa un carattere Helvetica simile e non riformatta il paragrafo; righe distribuite su più comandi o dentro oggetti grafici non sono modificabili direttamente. La funzione non sostituisce una redazione sicura.
-- Le immagini aggiunte sono livelli sovrapposti modificabili; non vengono estratti né modificati automaticamente gli oggetti immagine già incorporati nel PDF.
-- Non esegue OCR, non converte PDF in Office e non applica oscuramenti sicuri.
+- Il testo vettoriale viene sostituito nei comandi del PDF e mantiene la posizione, ma non riformatta il paragrafo né incorpora il font originale. Per pagine complesse o scansioni, l’OCR usa una ricostruzione locale dell’area selezionata: fondi uniformi danno risultati migliori di fotografie o sfondi complessi. La funzione non sostituisce una redazione sicura.
+- Le immagini aggiunte sono livelli sovrapposti modificabili; non vengono estratti né modificati automaticamente gli oggetti immagine già incorporati nel PDF. I formati meno comuni dipendono dai decoder disponibili nel runtime Chromium.
+- La scansione OCR si limita a italiano e inglese e può richiedere alcuni secondi per pagina. La qualità varia con risoluzione, inclinazione e contrasto della scansione.
 - La firma è un’annotazione grafica digitata, non una firma elettronica o digitale.
 - PDF protetti da password, PDF malformati e alcuni documenti molto grandi possono non aprirsi.
 - L’esportazione ricostruisce le pagine. Moduli compilabili, firme digitali, segnalibri, link e annotazioni preesistenti potrebbero non essere preservati; l’app mostra una conferma prima di esportare.

@@ -1,6 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 import { decodePDFRawStream, degrees, PDFArray, PDFDocument, PDFName, rgb, StandardFonts } from 'pdf-lib'
+import { createWorker } from 'tesseract.js'
 import demoPdfUrl from '../../../examples/Documento_demo.pdf?url'
 import './style.css'
 
@@ -47,6 +48,10 @@ const state = {
   viewport: null,
   dragIndex: null,
   toastTimer: null,
+  sessionId: 0,
+  scanQueue: Promise.resolve(),
+  scanStatus: '',
+  ocrWorkerPromise: null,
   renderToken: 0,
   thumbObserver: null,
   fileDialogReplace: false
@@ -98,10 +103,12 @@ function updateDocumentChrome() {
   els.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`
   els.rotateButton.disabled = !hasPages
   els.deletePageButton.disabled = !hasPages
-  setStatus('Modifica una copia, poi esporta il risultato')
+  setStatus(state.scanStatus || 'Modifica una copia, poi esporta il risultato')
 }
 
 function resetDocument() {
+  state.sessionId += 1
+  state.scanStatus = ''
   if (state.thumbObserver) state.thumbObserver.disconnect()
   for (const source of state.sources) {
     try { source.loadingTask?.destroy() } catch { /* document already released */ }
@@ -132,7 +139,7 @@ async function sourceFromBytes(name, bytes) {
   const pdf = await loadingTask.promise
   return {
     name, bytes: originalBytes, pdf, loadingTask,
-    textCache: new Map(), textItemsCache: new Map(), textOperationMaps: new Map(),
+    textCache: new Map(), textItemsCache: new Map(), textOperationMaps: new Map(), ocrTextItems: new Map(),
     pdfLibDocumentPromise: null
   }
 }
@@ -150,8 +157,10 @@ async function openDemoPdf() {
 
 async function addFiles(files, replace = false) {
   if (replace) resetDocument()
+  const sessionId = state.sessionId
   let added = 0
   let failed = 0
+  const newSources = []
   for (const file of files) {
     if (file.error) {
       failed += 1
@@ -161,6 +170,7 @@ async function addFiles(files, replace = false) {
       const source = await sourceFromBytes(file.name, file.bytes)
       const sourceIndex = state.sources.length
       state.sources.push(source)
+      newSources.push({ source, sourceIndex })
       for (let pageNumber = 1; pageNumber <= source.pdf.numPages; pageNumber += 1) {
         state.pageOrder.push({
           id: `${sourceIndex}-${pageNumber}-${crypto.randomUUID()}`,
@@ -186,6 +196,7 @@ async function addFiles(files, replace = false) {
   renderPageList()
   updateDocumentChrome()
   await renderCurrentPage()
+  scheduleAutomaticTextScan(newSources, sessionId)
   if (failed) showToast(`${added} PDF aperti. Alcuni file non erano leggibili.`)
 }
 
@@ -249,10 +260,7 @@ function renderAnnotations(item) {
     const point = state.viewport.convertToViewportPoint(annotation.x, annotation.y)
     marker.style.left = `${point[0]}px`
     marker.style.top = `${point[1]}px`
-    marker.addEventListener('click', (event) => {
-      event.stopPropagation()
-      editAnnotation(annotation)
-    })
+    installMovableControl(marker, annotation, item, 'point', () => editAnnotation(annotation))
     els.annotationLayer.append(marker)
   }
 
@@ -260,7 +268,7 @@ function renderAnnotations(item) {
   for (const edit of textEdits) {
     const marker = document.createElement('button')
     marker.type = 'button'
-    marker.className = `text-edit-marker${edit.replacesText ? ' is-replacement' : ''}`
+    marker.className = `text-edit-marker${edit.replacesText ? ' is-replacement' : ''}${edit.ocr ? ' is-ocr' : ''}`
     marker.textContent = edit.text
     marker.title = 'Clicca per modificare questo testo'
     const bounds = pdfRectToViewport(edit)
@@ -269,10 +277,14 @@ function renderAnnotations(item) {
       width: `${bounds.width}px`, height: `${bounds.height}px`,
       fontSize: `${Math.max(9, edit.fontSize * state.viewport.scale)}px`
     })
-    marker.addEventListener('click', (event) => {
-      event.stopPropagation()
-      openTextEditor(edit)
-    })
+    if (edit.replacesText) {
+      marker.addEventListener('click', (event) => {
+        event.stopPropagation()
+        openTextEditor(edit)
+      })
+    } else {
+      installMovableControl(marker, edit, item, 'rect', () => openTextEditor(edit))
+    }
     els.annotationLayer.append(marker)
   }
 
@@ -300,6 +312,72 @@ function renderAnnotations(item) {
     installImageControls(wrapper, image, item)
     els.annotationLayer.append(wrapper)
   }
+}
+
+function installMovableControl(element, target, item, geometry, onClick) {
+  let suppressClick = false
+  element.style.touchAction = 'none'
+  element.style.cursor = 'grab'
+  element.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return
+    event.stopPropagation()
+    const layerBounds = els.annotationLayer.getBoundingClientRect()
+    const elementBounds = element.getBoundingClientRect()
+    const start = {
+      pointerX: event.clientX, pointerY: event.clientY,
+      left: elementBounds.left - layerBounds.left,
+      top: elementBounds.top - layerBounds.top,
+      width: elementBounds.width, height: elementBounds.height,
+      moved: false
+    }
+    element.setPointerCapture(event.pointerId)
+    element.style.cursor = 'grabbing'
+
+    const move = (moveEvent) => {
+      const dx = moveEvent.clientX - start.pointerX
+      const dy = moveEvent.clientY - start.pointerY
+      if (!start.moved && Math.hypot(dx, dy) < 3) return
+      start.moved = true
+      moveEvent.preventDefault()
+      moveEvent.stopPropagation()
+      const left = Math.max(0, Math.min(els.annotationLayer.clientWidth - start.width, start.left + dx))
+      const top = Math.max(0, Math.min(els.annotationLayer.clientHeight - start.height, start.top + dy))
+      element.style.left = `${left}px`
+      element.style.top = `${top}px`
+      if (geometry === 'point') {
+        const point = state.viewport.convertToPdfPoint(left, top)
+        target.x = point[0]
+        target.y = point[1]
+      } else {
+        const rect = viewportRectToPdf({ left, top, width: start.width, height: start.height })
+        if (Number.isFinite(target.baselineY)) target.baselineY += rect.y - target.y
+        Object.assign(target, rect)
+      }
+    }
+    const finish = () => {
+      element.style.cursor = 'grab'
+      element.removeEventListener('pointermove', move)
+      element.removeEventListener('pointerup', finish)
+      element.removeEventListener('pointercancel', finish)
+      if (start.moved) {
+        suppressClick = true
+        renderAnnotations(item)
+        window.setTimeout(() => { suppressClick = false }, 0)
+      }
+    }
+    element.addEventListener('pointermove', move)
+    element.addEventListener('pointerup', finish, { once: true })
+    element.addEventListener('pointercancel', finish, { once: true })
+  })
+  element.addEventListener('click', (event) => {
+    event.stopPropagation()
+    if (suppressClick) {
+      event.preventDefault()
+      suppressClick = false
+      return
+    }
+    onClick()
+  })
 }
 
 function viewportScaleFor(page) {
@@ -342,6 +420,146 @@ async function renderCurrentPage() {
   } finally {
     if (token === state.renderToken) els.pageLoading.classList.add('is-hidden')
   }
+}
+
+async function loadOcrWorker() {
+  if (!state.ocrWorkerPromise) {
+    state.ocrWorkerPromise = import('./generated/ocr-data.js').then(({ englishOcrDataUrl, italianOcrDataUrl }) => Promise.all([
+      fetch(italianOcrDataUrl).then((response) => {
+        if (!response.ok) throw new Error('Modello OCR italiano non disponibile.')
+        return response.arrayBuffer()
+      }),
+      fetch(englishOcrDataUrl).then((response) => {
+        if (!response.ok) throw new Error('Modello OCR inglese non disponibile.')
+        return response.arrayBuffer()
+      })
+    ])).then(([italianData, englishData]) => createWorker([
+      { code: 'ita', data: new Uint8Array(italianData) },
+      { code: 'eng', data: new Uint8Array(englishData) }
+    ], 1, {
+      workerPath: new URL('./ocr/worker.min.js', document.baseURI).href,
+      corePath: new URL('./ocr/core/', document.baseURI).href,
+      workerBlobURL: false,
+      gzip: true,
+      cacheMethod: 'none'
+    }))
+  }
+  return state.ocrWorkerPromise
+}
+
+function estimateOcrBackground(canvas, box) {
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  const x0 = Math.max(0, Math.floor(box.x0) - 4)
+  const y0 = Math.max(0, Math.floor(box.y0) - 4)
+  const x1 = Math.min(canvas.width, Math.ceil(box.x1) + 4)
+  const y1 = Math.min(canvas.height, Math.ceil(box.y1) + 4)
+  const samples = [[], [], []]
+  const addStrip = (left, top, width, height) => {
+    const pixels = context.getImageData(left, top, Math.max(1, width), Math.max(1, height)).data
+    for (let index = 0; index < pixels.length; index += 24) {
+      const luminance = pixels[index] * 0.299 + pixels[index + 1] * 0.587 + pixels[index + 2] * 0.114
+      if (luminance <= 145) continue
+      samples[0].push(pixels[index] / 255)
+      samples[1].push(pixels[index + 1] / 255)
+      samples[2].push(pixels[index + 2] / 255)
+    }
+  }
+  const stripTop = Math.max(0, Math.floor(box.y0) - 3)
+  const stripBottom = Math.min(canvas.height - 1, Math.ceil(box.y1) + 3)
+  const stripLeft = Math.max(0, Math.floor(box.x0) - 3)
+  const stripRight = Math.min(canvas.width - 1, Math.ceil(box.x1) + 3)
+  addStrip(x0, stripTop, Math.max(1, x1 - x0), 1)
+  addStrip(x0, stripBottom, Math.max(1, x1 - x0), 1)
+  addStrip(stripLeft, y0, 1, Math.max(1, y1 - y0))
+  addStrip(stripRight, y0, 1, Math.max(1, y1 - y0))
+  return samples.map((channel) => {
+    if (!channel.length) return 0.98
+    channel.sort((a, b) => a - b)
+    return channel[Math.floor(channel.length / 2)]
+  })
+}
+
+async function recognizeScannedPage(source, pageNumber) {
+  const page = await source.pdf.getPage(pageNumber)
+  const baseViewport = page.getViewport({ scale: 1 })
+  const pixelLimitScale = Math.sqrt(12_000_000 / (baseViewport.width * baseViewport.height))
+  const scale = Math.min(2.2, pixelLimitScale)
+  const viewport = page.getViewport({ scale })
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.ceil(viewport.width)
+  canvas.height = Math.ceil(viewport.height)
+  const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true })
+  await page.render({ canvasContext: context, viewport, background: 'rgb(255,255,255)' }).promise
+  const worker = await loadOcrWorker()
+  const result = await worker.recognize(canvas)
+  const lines = result.data.lines || []
+  const recognized = []
+  for (const [lineIndex, line] of lines.entries()) {
+    const text = String(line.text || '').trim()
+    const confidence = Number(line.confidence) || 0
+    const box = line.bbox
+    if (!text || confidence < 38 || !box || box.x1 <= box.x0 || box.y1 <= box.y0) continue
+    const first = viewport.convertToPdfPoint(box.x0, box.y0)
+    const second = viewport.convertToPdfPoint(box.x1, box.y1)
+    const margin = 1.2
+    const x = Math.min(first[0], second[0]) - margin
+    const y = Math.min(first[1], second[1]) - margin
+    const width = Math.abs(second[0] - first[0]) + margin * 2
+    const height = Math.abs(second[1] - first[1]) + margin * 2
+    recognized.push({
+      id: `ocr-${pageNumber}-${lineIndex}`, itemIndex: `ocr-${lineIndex}`,
+      originalText: text, text, x, y, width, height,
+      baselineY: Math.max(y + height * 0.72, Math.min(y + height, Math.max(first[1], second[1]) - height * 0.18)),
+      fontSize: Math.max(6, height * 0.72), replacesText: true,
+      ocr: true, confidence, backgroundColor: estimateOcrBackground(canvas, box)
+    })
+  }
+  canvas.width = 0
+  canvas.height = 0
+  source.ocrTextItems.set(pageNumber, recognized)
+  source.textCache.delete(pageNumber)
+  return recognized
+}
+
+function scheduleAutomaticTextScan(sources, sessionId) {
+  if (!sources.length) return
+  const firstPage = sources.reduce((sum, { source }) => sum + source.pdf.numPages, 0)
+  let completedPages = 0
+  let recognizedLines = 0
+  state.scanStatus = 'Preparazione scansione automatica del testo…'
+  setStatus(state.scanStatus)
+  state.scanQueue = state.scanQueue.catch(() => {}).then(async () => {
+    for (const { source } of sources) {
+      for (let pageNumber = 1; pageNumber <= source.pdf.numPages; pageNumber += 1) {
+        if (sessionId !== state.sessionId) return
+        state.scanStatus = `Analisi automatica del testo · pagina ${completedPages + 1} di ${firstPage}`
+        setStatus(state.scanStatus)
+        try {
+          const page = await source.pdf.getPage(pageNumber)
+          const content = await page.getTextContent()
+          const textItems = content.items.filter((entry) => entry.str?.trim() && entry.width)
+          source.textItemsCache.set(pageNumber, content.items)
+          const directMap = textItems.length ? await directTextOperationMap(source, pageNumber) : null
+          const visibleText = textItems.map((entry) => entry.str).join('').replace(/\s/g, '')
+          if (visibleText.length < 36 || (directMap?.size || 0) < textItems.length) {
+            recognizedLines += (await recognizeScannedPage(source, pageNumber)).length
+          }
+        } catch (error) {
+          console.warn(`Scansione testo non riuscita nella pagina ${pageNumber}.`, error)
+        }
+        completedPages += 1
+        if (sessionId !== state.sessionId) return
+      }
+    }
+    state.scanStatus = recognizedLines
+      ? `Scansione completata · ${recognizedLines} righe OCR modificabili`
+      : 'Analisi del testo completata'
+    setStatus(state.scanStatus)
+    if (recognizedLines) showToast(`Riconosciute ${recognizedLines} righe nelle pagine scansionate.`)
+    const active = state.pageOrder[state.activeIndex]
+    if (active && sources.some(({ source, sourceIndex }) => sourceIndex === active.sourceIndex
+      && source.ocrTextItems.has(active.pageNumber))) renderAnnotations(active)
+  })
 }
 
 function renderPageList() {
@@ -517,8 +735,10 @@ function openTextEditor(edit) {
   state.pendingTextEdit = edit
   els.editTextToolButton.classList.add('is-selected')
   els.annotationHeading.textContent = edit.replacesText ? 'Sostituisci testo' : 'Modifica testo inserito'
-  els.annotationHelp.textContent = edit.replacesText
-    ? `Testo selezionato: “${edit.originalText.slice(0, 70)}”. La copia esportata sostituisce il testo originale in questa posizione.`
+  els.annotationHelp.textContent = edit.ocr
+    ? 'Testo riconosciuto automaticamente. Nell’esportazione viene ricostruita solo questa riga; su sfondi complessi il risultato può richiedere una rifinitura.'
+    : edit.replacesText
+      ? `Testo selezionato: “${edit.originalText.slice(0, 70)}”. La copia esportata sostituisce il testo originale in questa posizione.`
     : 'Modifica il testo e salva per aggiornare la copia PDF.'
   els.annotationText.placeholder = 'Testo nuovo'
   els.annotationText.value = edit.text
@@ -540,6 +760,23 @@ function editAnnotation(annotation) {
   els.annotationText.focus()
   els.placeAnnotationButton.disabled = false
   els.placeAnnotationButton.textContent = 'Salva'
+}
+
+function ocrTextAtPoint(source, pageNumber, x, y) {
+  const ocrItems = source.ocrTextItems.get(pageNumber) || []
+  let ocrHit = null
+  let ocrHitArea = Infinity
+  for (const candidate of ocrItems) {
+    const bounds = pdfRectToViewport(candidate)
+    if (x < bounds.left || x > bounds.left + bounds.width
+      || y < bounds.top || y > bounds.top + bounds.height) continue
+    const area = bounds.width * bounds.height
+    if (area < ocrHitArea) {
+      ocrHit = candidate
+      ocrHitArea = area
+    }
+  }
+  return ocrHit ? { ...ocrHit, directEditable: false } : null
 }
 
 async function textItemAtPoint(item, x, y) {
@@ -583,10 +820,11 @@ async function textItemAtPoint(item, x, y) {
   if (closest) {
     const mapping = await directTextOperationMap(source, item.pageNumber)
     const operation = mapping?.get(closest.itemIndex)
-    if (!operation) return { ...closest, directEditable: false }
+    if (!operation) return ocrTextAtPoint(source, item.pageNumber, x, y) || { ...closest, directEditable: false }
     Object.assign(closest, operation, { directEditable: true })
+    return closest
   }
-  return closest
+  return ocrTextAtPoint(source, item.pageNumber, x, y)
 }
 
 async function directTextOperationMap(source, pageNumber) {
@@ -626,20 +864,39 @@ async function directTextOperationMap(source, pageNumber) {
     const pdfDocument = await source.pdfLibDocumentPromise
     const sourcePage = pdfDocument.getPage(pageNumber - 1)
     const rawTextOperations = getTextOperandRanges(getPageContentBytes(pdfDocument, sourcePage))
-    if (visibleItems.length === showText.length
-      && rawTextOperations.length === showText.length
-      && visibleItems.every(({ item }, index) => item.str === showText[index].text)) {
-      mapping = new Map(visibleItems.flatMap(({ itemIndex }, operationIndex) => {
-        if (!rawTextOperations[operationIndex].positionResetAfter) return []
-        return [[itemIndex, {
-          contentTextIndex: operationIndex,
+    if (rawTextOperations.length === showText.length) {
+      mapping = new Map()
+      let operationIndex = 0
+      for (const { item, itemIndex } of visibleItems) {
+        const expected = item.str.replace(/\s/g, '')
+        if (!expected) continue
+        const operationIndexes = []
+        let combined = ''
+        while (operationIndex < showText.length) {
+          const currentIndex = operationIndex++
+          operationIndexes.push(currentIndex)
+          combined += showText[currentIndex].text
+          const candidate = combined.replace(/\s/g, '')
+          if (candidate === expected) break
+          if (!expected.startsWith(candidate) || candidate.length >= expected.length) {
+            operationIndexes.length = 0
+            break
+          }
+        }
+        if (!operationIndexes.length) continue
+        const lastOperation = operationIndexes.at(-1)
+        if (!rawTextOperations[lastOperation]?.positionResetAfter) continue
+        const firstShown = showText[operationIndexes[0]]
+        mapping.set(itemIndex, {
+          contentTextIndexes: operationIndexes,
           contentTextOperationCount: rawTextOperations.length,
-          color: showText[operationIndex].color,
-          fontStyle: /bold|black|demi/i.test(showText[operationIndex].fontName)
-            ? (/italic|oblique/i.test(showText[operationIndex].fontName) ? 'boldItalic' : 'bold')
-            : (/italic|oblique/i.test(showText[operationIndex].fontName) ? 'italic' : 'regular')
-        }]]
-      }))
+          color: firstShown.color,
+          fontStyle: /bold|black|demi/i.test(firstShown.fontName)
+            ? (/italic|oblique/i.test(firstShown.fontName) ? 'boldItalic' : 'bold')
+            : (/italic|oblique/i.test(firstShown.fontName) ? 'italic' : 'regular')
+        })
+      }
+      if (!mapping.size) mapping = null
     }
   } catch (error) {
     console.warn('La struttura del testo PDF non consente una modifica diretta.', error)
@@ -771,7 +1028,8 @@ function replacePdfTextOperators(pdfDocument, page, operationIndexes, expectedOp
     throw new Error('Questo PDF divide il testo in comandi non compatibili con la modifica diretta. Il testo originale è stato lasciato intatto.')
   }
   const replacements = []
-  for (const operationIndex of operationIndexes) {
+  const uniqueIndexes = [...new Set(operationIndexes.flatMap((entry) => Array.isArray(entry) ? entry : [entry]))]
+  for (const operationIndex of uniqueIndexes) {
     const operation = operations[operationIndex]
     if (!operation?.ranges.length) {
       throw new Error('Impossibile modificare direttamente una riga di questo PDF. Il testo originale è stato lasciato intatto.')
@@ -804,7 +1062,7 @@ function openTextEditorAtPoint(event) {
       ? existing.find((candidate) => candidate.itemIndex === hit.itemIndex) || hit
       : null
     if (edit) {
-      if (edit.replacesText && !edit.directEditable) {
+      if (edit.replacesText && !edit.directEditable && !edit.ocr) {
         showToast('Questo PDF non consente la modifica diretta di questa riga. Il testo originale è rimasto intatto.')
         return
       }
@@ -930,31 +1188,114 @@ function installImageControls(wrapper, image, item) {
   })
 }
 
+function normalizeBinaryPayload(payload) {
+  if (payload instanceof Uint8Array) return payload.slice()
+  if (payload instanceof ArrayBuffer) return new Uint8Array(payload.slice(0))
+  if (ArrayBuffer.isView(payload)) {
+    return new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength).slice()
+  }
+  if (Array.isArray(payload)) return Uint8Array.from(payload)
+  if (payload && Array.isArray(payload.data)) return Uint8Array.from(payload.data)
+  if (payload?.buffer instanceof ArrayBuffer) {
+    const offset = Number(payload.byteOffset) || 0
+    const length = Number(payload.byteLength) || payload.buffer.byteLength
+    return new Uint8Array(payload.buffer, offset, length).slice()
+  }
+  throw new Error('Il selettore non ha restituito i dati dell’immagine.')
+}
+
+function sniffImageMime(bytes, declaredType = '', name = '') {
+  const ascii = (start, length) => String.fromCharCode(...bytes.subarray(start, start + length))
+  if (bytes.length >= 8 && bytes[0] === 0x89 && ascii(1, 3) === 'PNG') return 'image/png'
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
+  if (['GIF87a', 'GIF89a'].includes(ascii(0, 6))) return 'image/gif'
+  if (ascii(0, 2) === 'BM') return 'image/bmp'
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') return 'image/webp'
+  if (ascii(0, 4) === 'II*\0' || ascii(0, 4) === 'MM\0*') return 'image/tiff'
+  if (ascii(4, 4) === 'ftyp') {
+    const brand = ascii(8, 12)
+    if (/avif|avis/i.test(brand)) return 'image/avif'
+    if (/heic|heix|hevc|hevx|mif1|msf1/i.test(brand)) return 'image/heic'
+  }
+  const prefix = new TextDecoder().decode(bytes.subarray(0, Math.min(bytes.length, 512))).replace(/^\uFEFF/, '').trimStart()
+  if (/^(?:<\?xml[\s\S]*?>\s*)?<svg\b/i.test(prefix)) return 'image/svg+xml'
+  if (declaredType.startsWith('image/')) return declaredType.toLowerCase()
+  const extensionMime = {
+    '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif',
+    '.webp': 'image/webp', '.bmp': 'image/bmp', '.tif': 'image/tiff', '.tiff': 'image/tiff',
+    '.svg': 'image/svg+xml', '.avif': 'image/avif', '.heic': 'image/heic', '.heif': 'image/heif',
+    '.ico': 'image/x-icon'
+  }
+  return extensionMime[`.${String(name).split('.').pop()?.toLowerCase()}`] || ''
+}
+
+function sanitizeSvg(bytes) {
+  let svg = new TextDecoder().decode(bytes)
+  svg = svg.replace(/<!DOCTYPE[\s\S]*?>/gi, '')
+    .replace(/<script\b[\s\S]*?<\/script\s*>/gi, '')
+    .replace(/<foreignObject\b[\s\S]*?<\/foreignObject\s*>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\b(?:xlink:)?href\s*=\s*(["'])(?!#|data:image\/)[\s\S]*?\1/gi, '')
+  return new TextEncoder().encode(svg)
+}
+
+function canvasToBlob(canvas, mimeType) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Conversione dell’immagine non riuscita.')), mimeType)
+  })
+}
+
 async function prepareImage(file) {
-  const mimeType = file.mimeType || file.type || (/\.jpe?g$/i.test(file.name) ? 'image/jpeg' : /\.png$/i.test(file.name) ? 'image/png' : '')
-  if (!['image/png', 'image/jpeg'].includes(mimeType)) {
-    showToast('Per ora sono supportate immagini PNG e JPG.')
-    return
-  }
-  if ((file.size || file.bytes?.byteLength || 0) > 25 * 1024 * 1024) {
-    showToast('Scegli un’immagine più piccola di 25 MB.')
-    return
-  }
   let previewUrl
   try {
-    const bytes = file.bytes instanceof Uint8Array
-      ? file.bytes.slice()
-      : file.bytes instanceof ArrayBuffer
-        ? new Uint8Array(file.bytes)
-        : new Uint8Array(await file.arrayBuffer())
-    previewUrl = URL.createObjectURL(new Blob([bytes], { type: mimeType }))
-    const preview = new Image()
-    preview.src = previewUrl
-    await preview.decode()
+    let sourceBytes = file.bytes !== undefined
+      ? normalizeBinaryPayload(file.bytes)
+      : new Uint8Array(await file.arrayBuffer())
+    if (sourceBytes.byteLength > 100 * 1024 * 1024) throw new Error('Scegli un’immagine più piccola di 100 MB.')
+    let mimeType = sniffImageMime(sourceBytes, file.mimeType || file.type || '', file.name)
+    if (!mimeType) throw new Error('Il formato del file non è riconosciuto come immagine.')
+    if (mimeType === 'image/svg+xml') sourceBytes = sanitizeSvg(sourceBytes)
+
+    const sourceBlob = new Blob([sourceBytes], { type: mimeType })
+    let bitmap
+    let image
+    if (typeof createImageBitmap === 'function') {
+      try { bitmap = await createImageBitmap(sourceBlob) } catch { /* use the browser image decoder below */ }
+    }
+    if (!bitmap) {
+      previewUrl = URL.createObjectURL(sourceBlob)
+      image = new Image()
+      image.src = previewUrl
+      await image.decode()
+    }
+    const imageWidth = bitmap?.width || image?.naturalWidth || 0
+    const imageHeight = bitmap?.height || image?.naturalHeight || 0
+    if (!imageWidth || !imageHeight) throw new Error('Il browser non riesce a decodificare questo formato immagine.')
+    if (imageWidth * imageHeight > 80_000_000) throw new Error('L’immagine supera il limite di 80 megapixel.')
+
+    const canvas = document.createElement('canvas')
+    canvas.width = imageWidth
+    canvas.height = imageHeight
+    const context = canvas.getContext('2d', { alpha: true })
+    if (!context) throw new Error('Impossibile preparare la grafica per il PDF.')
+    context.drawImage(bitmap || image, 0, 0, imageWidth, imageHeight)
+    if (bitmap) bitmap.close()
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl)
+      previewUrl = undefined
+    }
+
+    const outputMimeType = mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png'
+    const normalizedBlob = await canvasToBlob(canvas, outputMimeType)
+    const bytes = new Uint8Array(await normalizedBlob.arrayBuffer())
+    mimeType = outputMimeType
+    previewUrl = URL.createObjectURL(normalizedBlob)
     const pendingImage = {
       bytes, mimeType, previewUrl, name: file.name,
-      aspectRatio: preview.naturalWidth / preview.naturalHeight
+      aspectRatio: imageWidth / imageHeight
     }
+    canvas.width = 0
+    canvas.height = 0
     state.pendingImage = pendingImage
     state.tool = 'image'
     els.canvas.closest('.document-area')?.classList.add('is-placement-mode')
@@ -966,7 +1307,7 @@ async function prepareImage(file) {
   } catch (error) {
     if (previewUrl) URL.revokeObjectURL(previewUrl)
     console.error(error)
-    showToast('Non è stato possibile leggere questa immagine.')
+    showToast(`Impossibile leggere l’immagine: ${error.message}`)
   }
 }
 
@@ -1034,7 +1375,9 @@ async function extractPageText(source, pageNumber) {
   if (source.textCache.has(pageNumber)) return source.textCache.get(pageNumber)
   const page = await source.pdf.getPage(pageNumber)
   const content = await page.getTextContent()
-  const text = content.items.map((item) => item.str || '').join(' ')
+  const embeddedText = content.items.map((item) => item.str || '').join(' ')
+  const ocrText = (source.ocrTextItems.get(pageNumber) || []).map((item) => item.text).join(' ')
+  const text = [embeddedText, ocrText].filter(Boolean).join(' ')
   source.textCache.set(pageNumber, text)
   return text
 }
@@ -1091,7 +1434,7 @@ async function exportCopy() {
     for (const item of state.pageOrder) {
       const sourceDocument = sourceDocuments[item.sourceIndex]
       const textEdits = state.textEdits.get(pageKey(item)) || []
-      const replacements = textEdits.filter((edit) => edit.replacesText)
+      const replacements = textEdits.filter((edit) => edit.replacesText && edit.directEditable)
       const sourcePageKey = `${item.sourceIndex}:${item.pageNumber}`
       if (replacements.length && !rewrittenTextPages.has(sourcePageKey)) {
         const operationCount = replacements[0].contentTextOperationCount
@@ -1101,7 +1444,7 @@ async function exportCopy() {
         replacePdfTextOperators(
           sourceDocument,
           sourceDocument.getPage(item.pageNumber - 1),
-          replacements.map((edit) => edit.contentTextIndex),
+          replacements.map((edit) => edit.contentTextIndexes || edit.contentTextIndex),
           operationCount
         )
         rewrittenTextPages.add(sourcePageKey)
@@ -1156,6 +1499,12 @@ async function exportCopy() {
           }[edit.fontStyle] || StandardFonts.Helvetica
           if (!replacementFonts.has(standardFont)) replacementFonts.set(standardFont, await output.embedFont(standardFont))
           const replacementFont = replacementFonts.get(standardFont)
+          if (edit.ocr) {
+            copiedPage.drawRectangle({
+              x, y, width: editWidth, height: editHeight,
+              color: rgb(...(edit.backgroundColor || [0.98, 0.98, 0.98]))
+            })
+          }
           let fontSize = Math.min(edit.fontSize, editHeight)
           while (fontSize > 6 && replacementFont.widthOfTextAtSize(edit.text, fontSize) > editWidth - 2) fontSize -= 0.5
           if (replacementFont.widthOfTextAtSize(edit.text, fontSize) > editWidth - 2) {

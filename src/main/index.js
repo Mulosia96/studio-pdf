@@ -53,16 +53,25 @@ function registerPdfHandlers() {
     const selection = await dialog.showOpenDialog(mainWindow, {
       title: 'Scegli un’immagine',
       properties: ['openFile'],
-      filters: [{ name: 'Immagini PNG o JPG', extensions: ['png', 'jpg', 'jpeg'] }]
+      filters: [
+        { name: 'Immagini', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'tif', 'tiff', 'svg', 'avif', 'heic', 'heif', 'ico'] },
+        { name: 'Tutti i file', extensions: ['*'] }
+      ]
     })
     if (selection.canceled || !selection.filePaths[0]) return { canceled: true }
 
     const filePath = selection.filePaths[0]
     const contents = await readFile(filePath)
-    if (contents.byteLength > 25 * 1024 * 1024) {
-      return { canceled: false, error: 'Scegli un’immagine più piccola di 25 MB.' }
+    if (contents.byteLength > 100 * 1024 * 1024) {
+      return { canceled: false, error: 'Scegli un’immagine più piccola di 100 MB.' }
     }
-    const mimeType = /\.jpe?g$/i.test(filePath) ? 'image/jpeg' : 'image/png'
+    const extension = path.extname(filePath).toLowerCase()
+    const mimeType = ({
+      '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif',
+      '.webp': 'image/webp', '.bmp': 'image/bmp', '.tif': 'image/tiff', '.tiff': 'image/tiff',
+      '.svg': 'image/svg+xml', '.avif': 'image/avif', '.heic': 'image/heic', '.heif': 'image/heif',
+      '.ico': 'image/x-icon'
+    })[extension] || 'application/octet-stream'
     return {
       canceled: false,
       file: { name: path.basename(filePath), mimeType, size: contents.byteLength, bytes: new Uint8Array(contents) }
