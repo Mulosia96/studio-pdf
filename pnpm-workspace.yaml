@@ -1,3 +1,6 @@
+packages:
+  - apps/studio-video
+
 allowBuilds:
   electron-winstaller: false
   tesseract.js: false

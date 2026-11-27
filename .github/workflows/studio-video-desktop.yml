@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: pnpm install --no-frozen-lockfile
+      - run: pnpm install --filter studio-video --no-frozen-lockfile
       - run: pnpm run dist:${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
