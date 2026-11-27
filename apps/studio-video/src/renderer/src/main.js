@@ -1,3 +1,8 @@
+import { FFmpeg } from '@ffmpeg/ffmpeg';
+import { toBlobURL } from '@ffmpeg/util';
+import ffmpegCoreURL from '../../../node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.js?url';
+import ffmpegWasmURL from '../../../node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.wasm?url';
+
 const $ = (selector) => document.querySelector(selector);
 const ui = {
   projectLabel: $('#projectLabel'), mediaCount: $('#mediaCount'), mediaList: $('#mediaList'), dropZone: $('#dropZone'),
@@ -8,7 +13,8 @@ const ui = {
   videoTrack: $('#videoTrack'), titleTrack: $('#titleTrack'), ruler: $('#ruler'), playheadLine: $('#playheadLine'),
   timelineSummary: $('#timelineSummary'), inspector: $('#inspectorContent'), status: $('#statusMessage'), toast: $('#toast'),
   timelineZoom: $('#timelineZoom'), exportOverlay: $('#exportOverlay'), exportProgress: $('#exportProgress'),
-  exportPercent: $('#exportPercent'), exportMessage: $('#exportMessage'), cancelExportButton: $('#cancelExportButton')
+  exportPercent: $('#exportPercent'), exportMessage: $('#exportMessage'), cancelExportButton: $('#cancelExportButton'),
+  projectInput: $('#projectInput'), aspectRatio: $('#aspectRatio'), exportFormat: $('#exportFormat')
 };
 const ctx = ui.canvas.getContext('2d');
 
@@ -26,7 +32,11 @@ const state = {
   exportCancelled: false,
   audioContext: null,
   audioDestination: null,
-  recorder: null
+  recorder: null,
+  projectName: 'Progetto senza titolo',
+  aspectRatio: '16:9',
+  ffmpeg: null,
+  exportAbort: null
 };
 
 function id() { return crypto.randomUUID?.() || `sv-${Date.now()}-${Math.random().toString(16).slice(2)}`; }
@@ -110,7 +120,7 @@ async function importFiles(fileList) {
     try {
       await readVideoMetadata(asset);
       state.assets.push(asset);
-      const clip = { id: id(), type: 'clip', assetId: asset.id, inPoint: 0, outPoint: asset.duration };
+      const clip = { id: id(), type: 'clip', assetId: asset.id, inPoint: 0, outPoint: asset.duration, volume: 1, fadeIn: 0, fadeOut: 0 };
       state.items.push(clip);
       state.selectedId = clip.id;
     } catch (error) {
@@ -178,6 +188,7 @@ function renderCanvas() {
   ctx.fillStyle = '#15181f';
   ctx.fillRect(0, 0, width, height);
   const found = activeVideo();
+  applyClipAudio(found);
   if (found?.asset?.video) drawCover(found.asset.video, width, height);
   state.titleBounds.clear();
   const selectedTitle = selectedItem()?.type === 'title' ? selectedItem().id : null;
@@ -239,7 +250,7 @@ function renderMedia() {
     const details = document.createElement('span'); details.textContent = `${formatTime(asset.duration)} · ${asset.width} × ${asset.height}`;
     info.append(name, details);
     const add = document.createElement('button'); add.className = 'media-add'; add.title = 'Aggiungi un’altra volta alla timeline'; add.textContent = '＋';
-    add.addEventListener('click', () => { const clip = { id: id(), type: 'clip', assetId: asset.id, inPoint: 0, outPoint: asset.duration }; state.items.push(clip); state.selectedId = clip.id; render(); showToast('Clip aggiunta alla timeline.'); });
+    add.addEventListener('click', () => { const clip = { id: id(), type: 'clip', assetId: asset.id, inPoint: 0, outPoint: asset.duration, volume: 1, fadeIn: 0, fadeOut: 0 }; state.items.push(clip); state.selectedId = clip.id; render(); showToast('Clip aggiunta alla timeline.'); });
     card.append(thumbnail, info, add);
     card.addEventListener('dblclick', () => add.click());
     card.addEventListener('dragstart', (event) => { event.dataTransfer.setData('studio-asset', asset.id); event.dataTransfer.effectAllowed = 'copy'; });
@@ -364,7 +375,7 @@ function renderTimeline() {
     let insertion = 0, cursor = 0;
     for (; insertion < clips.length; insertion++) { const length = clips[insertion].outPoint - clips[insertion].inPoint; if (targetTime <= cursor + length / 2) break; cursor += length; }
     const absoluteIndex = state.items.findIndex((entry) => entry.id === clips[insertion]?.id);
-    const clip = { id: id(), type: 'clip', assetId, inPoint: 0, outPoint: asset.duration };
+    const clip = { id: id(), type: 'clip', assetId, inPoint: 0, outPoint: asset.duration, volume: 1, fadeIn: 0, fadeOut: 0 };
     state.items.splice(absoluteIndex < 0 ? state.items.length : absoluteIndex, 0, clip);
     state.selectedId = clip.id; render(); showToast('Clip aggiunta alla timeline.');
   };
@@ -414,6 +425,20 @@ function renderClipInspector(clip) {
   const info = document.createElement('div'); info.className = 'spec-row'; info.innerHTML = `<span>Risoluzione</span><strong>${asset?.width || '—'} × ${asset?.height || '—'}</strong>`;
   const length = document.createElement('div'); length.className = 'spec-row'; length.innerHTML = `<span>Durata selezione</span><strong>${formatTime(clip.outPoint - clip.inPoint)}</strong>`;
   ui.inspector.append(info, length);
+  const audio = document.createElement('section'); audio.className = 'property-section';
+  const audioTitle = document.createElement('h3'); audioTitle.textContent = 'Audio della clip';
+  const audioCopy = document.createElement('p'); audioCopy.textContent = 'Regola il volume e applica dissolvenze ai bordi.';
+  const volume = document.createElement('input'); volume.type = 'range'; volume.min = '0'; volume.max = '200'; volume.step = '1'; volume.value = String(Math.round((clip.volume ?? 1) * 100)); volume.className = 'volume-range';
+  const volumeValue = document.createElement('small'); volumeValue.className = 'range-value'; volumeValue.textContent = `${volume.value}%`;
+  volume.addEventListener('input', () => { clip.volume = Number(volume.value) / 100; volumeValue.textContent = `${volume.value}%`; renderCanvas(); });
+  const fadeIn = numberInput(clip.fadeIn || 0, '0.1', '0'); fadeIn.max = '10';
+  const fadeOut = numberInput(clip.fadeOut || 0, '0.1', '0'); fadeOut.max = '10';
+  const fadeGrid = document.createElement('div'); fadeGrid.className = 'property-grid';
+  fadeIn.addEventListener('change', () => { clip.fadeIn = clamp(Number(fadeIn.value) || 0, 0, Math.min(10, clip.outPoint - clip.inPoint)); render(); });
+  fadeOut.addEventListener('change', () => { clip.fadeOut = clamp(Number(fadeOut.value) || 0, 0, Math.min(10, clip.outPoint - clip.inPoint)); render(); });
+  fadeGrid.append(makeField('Dissolvenza in (s)', fadeIn), makeField('Dissolvenza out (s)', fadeOut));
+  audio.append(audioTitle, audioCopy, makeField('Volume', volume, '0% silenzioso · 100% originale · 200% amplificato'), volumeValue, fadeGrid);
+  ui.inspector.append(audio);
   const hint = document.createElement('div'); hint.className = 'inspector-tip'; hint.innerHTML = '<span>⌖</span><p>Trascina i bordi della clip sulla timeline per regolare il taglio.</p>'; ui.inspector.append(hint);
 }
 
@@ -472,8 +497,7 @@ function updateTransport() {
   ui.currentTime.textContent = formatTime(state.playhead);
   ui.durationTime.textContent = formatTime(duration);
   ui.previewTimecode.textContent = formatTime(state.playhead);
-  const assetInfo = activeVideo()?.asset;
-  if (assetInfo) $('#previewResolution').textContent = `${assetInfo.width} × ${assetInfo.height}`;
+  $('#previewResolution').textContent = `${ui.canvas.width} × ${ui.canvas.height}`;
 }
 
 function render() {
@@ -482,7 +506,7 @@ function render() {
   renderInspector();
   renderCanvas();
   updateTransport();
-  ui.projectLabel.textContent = state.items.length ? `Montaggio · ${state.items.filter((item) => item.type === 'clip').length} clip` : 'Progetto senza titolo';
+  ui.projectLabel.textContent = state.items.length ? `${state.projectName} · ${state.items.filter((item) => item.type === 'clip').length} clip` : state.projectName;
 }
 
 function splitAtPlayhead() {
@@ -532,6 +556,7 @@ async function togglePlayback() {
   if (state.playhead >= totalDuration() - 0.02) state.playhead = 0;
   const found = activeVideo();
   if (!found?.asset) return;
+  await ensureAudioCapture();
   state.playing = true;
   state.activeClipId = found.item.id;
   const video = found.asset.video;
@@ -560,16 +585,32 @@ async function ensureAudioCapture() {
   if (!state.audioContext) {
     state.audioContext = new AudioContextClass();
     state.audioDestination = state.audioContext.createMediaStreamDestination();
-    for (const asset of state.assets) {
-      try {
-        asset.audioSource = state.audioContext.createMediaElementSource(asset.video);
-        asset.audioSource.connect(state.audioContext.destination);
-        asset.audioSource.connect(state.audioDestination);
-      } catch { /* Video senza traccia audio, o sorgente già collegata. */ }
-    }
+  }
+  for (const asset of state.assets) {
+    if (asset.audioSource) continue;
+    try {
+      asset.audioSource = state.audioContext.createMediaElementSource(asset.video);
+      asset.audioGain = state.audioContext.createGain();
+      asset.audioSource.connect(asset.audioGain);
+      asset.audioGain.connect(state.audioContext.destination);
+      asset.audioGain.connect(state.audioDestination);
+    } catch { /* Video senza traccia audio, o sorgente già collegata. */ }
   }
   await state.audioContext.resume();
   return state.audioDestination;
+}
+
+function applyClipAudio(found) {
+  const { item, asset, localTime } = found || {};
+  if (!item || item.type !== 'clip' || !asset?.audioGain || !state.audioContext) return;
+  const clipDuration = item.outPoint - item.inPoint;
+  const clipTime = clamp((localTime ?? asset.video.currentTime) - item.inPoint, 0, clipDuration);
+  const fadeIn = Math.max(0, Math.min(item.fadeIn || 0, clipDuration));
+  const fadeOut = Math.max(0, Math.min(item.fadeOut || 0, clipDuration));
+  const inLevel = fadeIn ? clamp(clipTime / fadeIn, 0, 1) : 1;
+  const outLevel = fadeOut ? clamp((clipDuration - clipTime) / fadeOut, 0, 1) : 1;
+  const volume = clamp(item.volume ?? 1, 0, 2) * Math.min(inLevel, outLevel);
+  asset.audioGain.gain.setTargetAtTime(volume, state.audioContext.currentTime, 0.025);
 }
 
 function exportProgress(percent, message) {
@@ -628,47 +669,193 @@ async function exportVideo() {
     if (state.recorder.state !== 'inactive') state.recorder.stop();
     await stopped;
     if (state.exportCancelled) { showToast('Esportazione annullata.'); return; }
-    exportProgress(100, 'Video pronto. Scelta della destinazione…');
-    const blob = new Blob(chunks, { type: mime });
+    let blob = new Blob(chunks, { type: mime });
     if (!blob.size) throw new Error('Il file esportato è vuoto');
+    const format = ui.exportFormat.value;
+    if (format === 'mp4') blob = await convertToMp4(blob);
+    if (state.exportCancelled) { showToast('Esportazione annullata.'); return; }
+    exportProgress(100, 'Video pronto. Scelta della destinazione…');
+    const extension = format === 'mp4' ? 'mp4' : 'webm';
     if (window.studioVideo?.saveExport) {
       const bytes = await blob.arrayBuffer();
-      const result = await window.studioVideo.saveExport(bytes, 'video-studio.webm');
+      const result = await window.studioVideo.saveExport(bytes, `video-studio.${extension}`);
       if (!result.canceled) showToast(`Video esportato: ${result.filePath}`);
     } else {
       const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'video-studio.webm'; anchor.click();
+      const anchor = document.createElement('a'); anchor.href = url; anchor.download = `video-studio.${extension}`; anchor.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast('Video esportato in formato WebM.');
+      showToast(`Video esportato in formato ${extension.toUpperCase()}.`);
     }
   } catch (error) {
     if (state.recorder?.state !== 'inactive') state.recorder.stop();
-    showToast(`Esportazione non riuscita: ${error.message}`, 'error');
-    setStatus('Esportazione non riuscita.');
+    if (state.exportCancelled || error.name === 'AbortError') showToast('Esportazione annullata.');
+    else { showToast(`Esportazione non riuscita: ${error.message}`, 'error'); setStatus('Esportazione non riuscita.'); }
   } finally {
     for (const asset of state.assets) asset.video.pause();
     stream?.getTracks().forEach((track) => track.stop());
     state.exporting = false; state.playing = false; state.recorder = null;
+    state.exportAbort = null;
     ui.exportOverlay.classList.add('hidden');
     render();
   }
 }
 
+async function convertToMp4(webmBlob) {
+  exportProgress(82, 'Caricamento del convertitore MP4 locale…');
+  if (!state.ffmpeg) {
+    state.ffmpeg = new FFmpeg();
+    state.ffmpeg.on('progress', ({ progress }) => exportProgress(82 + clamp(progress, 0, 1) * 17, 'Conversione MP4 in corso…'));
+    await state.ffmpeg.load({
+      coreURL: await toBlobURL(ffmpegCoreURL, 'text/javascript'),
+      wasmURL: await toBlobURL(ffmpegWasmURL, 'application/wasm')
+    });
+  }
+  if (state.exportCancelled) throw new DOMException('Esportazione annullata', 'AbortError');
+  const abort = new AbortController();
+  state.exportAbort = abort;
+  abort.signal.addEventListener('abort', () => { state.ffmpeg?.terminate(); state.ffmpeg = null; }, { once: true });
+  exportProgress(83, 'Conversione del video in MP4…');
+  await state.ffmpeg.writeFile('studio-input.webm', new Uint8Array(await webmBlob.arrayBuffer()));
+  await state.ffmpeg.exec([
+    '-i', 'studio-input.webm', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
+    '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', 'studio-output.mp4'
+  ], -1, { signal: abort.signal });
+  if (state.exportCancelled) throw new DOMException('Esportazione annullata', 'AbortError');
+  const data = await state.ffmpeg.readFile('studio-output.mp4');
+  await state.ffmpeg.deleteFile('studio-input.webm');
+  await state.ffmpeg.deleteFile('studio-output.mp4');
+  return new Blob([data], { type: 'video/mp4' });
+}
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(value) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
+function safeFileName(value) {
+  return String(value || 'progetto-studio-video').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').trim().slice(0, 90) || 'progetto-studio-video';
+}
+
+async function saveProject() {
+  try {
+    setStatus('Creo un progetto portabile con i video originali…');
+    const manifest = {
+      format: 'studio-video-project', version: 1, name: state.projectName,
+      savedAt: new Date().toISOString(),
+      settings: { aspectRatio: state.aspectRatio, exportFormat: ui.exportFormat.value },
+      playhead: state.playhead, selectedId: state.selectedId,
+      assets: await Promise.all(state.assets.map(async (asset) => ({
+        id: asset.id, name: asset.name, type: asset.file.type || '', duration: asset.duration,
+        width: asset.width, height: asset.height, data: bytesToBase64(new Uint8Array(await asset.file.arrayBuffer()))
+      }))),
+      items: state.items
+    };
+    const blob = new Blob([JSON.stringify(manifest)], { type: 'application/vnd.studio-video.project+json' });
+    if (window.studioVideo?.saveProject) {
+      const result = await window.studioVideo.saveProject(await blob.arrayBuffer(), `${safeFileName(state.projectName)}.svproj`);
+      if (!result.canceled) { setStatus('Progetto salvato con i media inclusi.'); showToast('Progetto salvato: video sorgenti e modifiche sono inclusi.'); }
+    } else {
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a'); anchor.href = url; anchor.download = `${safeFileName(state.projectName)}.svproj`; anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setStatus('Progetto portabile scaricato.'); showToast('Progetto scaricato con i video sorgenti inclusi.');
+    }
+  } catch (error) {
+    setStatus('Salvataggio progetto non riuscito.'); showToast(`Salvataggio non riuscito: ${error.message}`, 'error');
+  }
+}
+
+async function restoreProject(fileOrData, label = '') {
+  let stagedAssets = [];
+  try {
+    const text = fileOrData instanceof File ? await fileOrData.text() : new TextDecoder().decode(fileOrData);
+    const manifest = JSON.parse(text);
+    if (manifest.format !== 'studio-video-project' || manifest.version !== 1 || !Array.isArray(manifest.assets) || !Array.isArray(manifest.items)) {
+      throw new Error('Il file non è un progetto Studio Video valido.');
+    }
+    if (state.items.length && !window.confirm('Sostituire il progetto aperto? Le modifiche correnti andranno perse.')) return;
+    setStatus('Ripristino dei video dal progetto…');
+    for (const saved of manifest.assets) {
+      const bytes = base64ToBytes(saved.data);
+      const file = new File([bytes], saved.name || 'video', { type: saved.type || '' });
+      const asset = { id: saved.id || id(), file, name: file.name, url: URL.createObjectURL(file), duration: 0, width: 1280, height: 720 };
+      stagedAssets.push(asset);
+      await readVideoMetadata(asset);
+    }
+    const assetIds = new Set(stagedAssets.map((asset) => asset.id));
+    const items = manifest.items.map((entry) => {
+      if (entry.type === 'clip') {
+        if (!assetIds.has(entry.assetId)) throw new Error(`Il video “${entry.assetId}” manca dal progetto.`);
+        const asset = stagedAssets.find((candidate) => candidate.id === entry.assetId);
+        const inPoint = clamp(Number(entry.inPoint) || 0, 0, Math.max(0, asset.duration - 0.25));
+        const outPoint = clamp(Number(entry.outPoint) || asset.duration, inPoint + 0.25, asset.duration);
+        return { ...entry, inPoint, outPoint, volume: clamp(entry.volume ?? 1, 0, 2), fadeIn: Math.max(0, Number(entry.fadeIn) || 0), fadeOut: Math.max(0, Number(entry.fadeOut) || 0) };
+      }
+      if (entry.type === 'title') return { ...entry, startTime: Math.max(0, Number(entry.startTime) || 0), duration: Math.max(0.25, Number(entry.duration) || 3) };
+      throw new Error('Il progetto contiene un elemento non supportato.');
+    });
+    for (const asset of state.assets) { asset.audioSource?.disconnect(); asset.audioGain?.disconnect(); asset.video?.pause(); asset.video?.remove(); URL.revokeObjectURL(asset.url); }
+    state.assets = stagedAssets; stagedAssets = []; state.items = items;
+    state.projectName = String(manifest.name || label.replace(/\.svproj$/i, '') || 'Progetto importato');
+    state.selectedId = items.some((item) => item.id === manifest.selectedId) ? manifest.selectedId : items[0]?.id || null;
+    state.playhead = clamp(Number(manifest.playhead) || 0, 0, totalDuration());
+    ui.exportFormat.value = manifest.settings?.exportFormat === 'webm' ? 'webm' : 'mp4';
+    setAspectRatio(['16:9', '9:16', '1:1'].includes(manifest.settings?.aspectRatio) ? manifest.settings.aspectRatio : '16:9');
+    seekTo(state.playhead, false); render(); setStatus('Progetto aperto; i video sorgenti sono pronti.'); showToast('Progetto aperto con clip, tagli, titoli e audio ripristinati.');
+  } catch (error) {
+    for (const asset of stagedAssets) { asset.video?.pause(); asset.video?.remove(); URL.revokeObjectURL(asset.url); }
+    setStatus('Impossibile aprire il progetto.'); showToast(`Progetto non valido o danneggiato: ${error.message}`, 'error');
+  }
+}
+
+async function openProject() {
+  if (window.studioVideo?.openProject) {
+    const result = await window.studioVideo.openProject();
+    if (!result.canceled) await restoreProject(result.data, result.name);
+  } else ui.projectInput.click();
+}
+
+function setAspectRatio(ratio) {
+  const sizes = { '16:9': [1280, 720], '9:16': [720, 1280], '1:1': [1080, 1080] };
+  const [width, height] = sizes[ratio] || sizes['16:9'];
+  state.aspectRatio = ratio;
+  ui.aspectRatio.value = ratio;
+  ui.canvas.width = width; ui.canvas.height = height;
+  $('#previewResolution').textContent = `${width} × ${height}`;
+  renderCanvas(); updateTransport();
+}
+
 function clearProject() {
   if (state.items.length && !window.confirm('Vuoi iniziare un nuovo progetto? Le modifiche correnti andranno perse.')) return;
-  for (const asset of state.assets) { asset.video?.pause(); asset.video?.remove(); URL.revokeObjectURL(asset.url); }
-  state.assets = []; state.items = []; state.selectedId = null; state.playhead = 0; state.activeClipId = null;
+  for (const asset of state.assets) { asset.audioSource?.disconnect(); asset.audioGain?.disconnect(); asset.video?.pause(); asset.video?.remove(); URL.revokeObjectURL(asset.url); }
+  state.assets = []; state.items = []; state.selectedId = null; state.playhead = 0; state.activeClipId = null; state.projectName = 'Progetto senza titolo';
+  setAspectRatio('16:9');
   ui.mediaList.replaceChildren(); render(); setStatus('Nuovo progetto pronto.');
 }
 
 function handleKeydown(event) {
   const tag = event.target?.tagName;
-  if (event.code === 'Space' && !['INPUT', 'TEXTAREA'].includes(tag) && !state.exporting) { event.preventDefault(); togglePlayback(); }
-  if ((event.key === 'Delete' || event.key === 'Backspace') && !['INPUT', 'TEXTAREA'].includes(tag)) { event.preventDefault(); deleteSelected(); }
-  if (event.key === 'Escape' && state.exporting) { state.exportCancelled = true; setStatus('Annullamento esportazione…'); }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) { event.preventDefault(); saveProject(); }
+  if (event.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) && !state.exporting) { event.preventDefault(); togglePlayback(); }
+  if ((event.key === 'Delete' || event.key === 'Backspace') && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) { event.preventDefault(); deleteSelected(); }
+  if (event.key === 'Escape' && state.exporting) { state.exportCancelled = true; state.exportAbort?.abort(); setStatus('Annullamento esportazione…'); }
 }
 
 ui.importButton.addEventListener('click', () => ui.videoInput.click());
+$('#openProjectButton').addEventListener('click', openProject);
+$('#saveProjectButton').addEventListener('click', saveProject);
+ui.projectInput.addEventListener('change', async () => { const file = ui.projectInput.files?.[0]; if (file) await restoreProject(file, file.name); ui.projectInput.value = ''; });
+ui.aspectRatio.addEventListener('change', () => setAspectRatio(ui.aspectRatio.value));
 $('#sideImportButton').addEventListener('click', () => ui.videoInput.click());
 $('#laneImportButton').addEventListener('click', () => ui.videoInput.click());
 $('#emptyImportButton').addEventListener('click', () => ui.videoInput.click());
@@ -686,7 +873,7 @@ $('#skipBackButton').addEventListener('click', () => seekTo(0));
 $('#skipForwardButton').addEventListener('click', () => seekTo(totalDuration()));
 ui.timelineZoom.addEventListener('input', () => { state.zoom = Number(ui.timelineZoom.value); renderTimeline(); });
 $('#sortMediaButton').addEventListener('click', () => { state.assets.sort((a, b) => a.name.localeCompare(b.name, 'it')); renderMedia(); });
-ui.cancelExportButton.addEventListener('click', () => { state.exportCancelled = true; setStatus('Annullamento esportazione…'); });
+ui.cancelExportButton.addEventListener('click', () => { state.exportCancelled = true; state.exportAbort?.abort(); setStatus('Annullamento esportazione…'); });
 window.addEventListener('keydown', handleKeydown);
 
 ui.canvas.addEventListener('pointerdown', (event) => {

@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 function createWindow() {
@@ -26,14 +26,38 @@ function createWindow() {
 }
 
 ipcMain.handle('studio-video:save-export', async (_event, { data, suggestedName }) => {
+  const extension = suggestedName?.split('.').pop()?.toLowerCase() || 'webm';
+  const label = extension === 'mp4' ? 'Video MP4' : 'Video WebM';
   const { canceled, filePath } = await dialog.showSaveDialog({
     title: 'Esporta video',
-    defaultPath: suggestedName || 'video-studio.webm',
-    filters: [{ name: 'Video WebM', extensions: ['webm'] }]
+    defaultPath: suggestedName || `video-studio.${extension}`,
+    filters: [{ name: label, extensions: [extension] }]
   });
   if (canceled || !filePath) return { canceled: true };
   await writeFile(filePath, Buffer.from(data));
   return { canceled: false, filePath };
+});
+
+ipcMain.handle('studio-video:save-project', async (_event, { data, suggestedName }) => {
+  const { canceled, filePath } = await dialog.showSaveDialog({
+    title: 'Salva progetto Studio Video',
+    defaultPath: suggestedName || 'progetto-studio-video.svproj',
+    filters: [{ name: 'Progetto Studio Video', extensions: ['svproj'] }]
+  });
+  if (canceled || !filePath) return { canceled: true };
+  await writeFile(filePath, Buffer.from(data));
+  return { canceled: false, filePath };
+});
+
+ipcMain.handle('studio-video:open-project', async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: 'Apri progetto Studio Video',
+    properties: ['openFile'],
+    filters: [{ name: 'Progetto Studio Video', extensions: ['svproj'] }]
+  });
+  if (canceled || !filePaths[0]) return { canceled: true };
+  const data = await readFile(filePaths[0]);
+  return { canceled: false, name: filePaths[0].split(/[\\/]/).pop(), data: new Uint8Array(data) };
 });
 
 app.whenReady().then(() => {

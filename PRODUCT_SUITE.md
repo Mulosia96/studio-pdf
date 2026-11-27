@@ -34,5 +34,5 @@ Ogni MVP deve poter aprire un file reale, eseguire il flusso principale, permett
 
 - Studio PDF: beta esistente, lasciata invariata su richiesta.
 - Studio Immagini: MVP 0.1 realizzato; include trasformazioni, pennello, gomma, contagocce, selezione libera, forme, rimozione sfondo ed esportazione raster/vettoriale.
-- Studio Video: MVP 0.1 realizzato; esportazione WebM e pacchetti desktop da validare su file reali e piattaforme native.
-- Studio Documenti, Fogli e Presentazioni: definiti nell’ordine sopra; sviluppo successivo a un MVP Studio Video stabile.
+- Studio Video: MVP 0.2 realizzato in codice; progetti portabili `.svproj`, export MP4/WebM, formati 16:9/9:16/1:1 e volume/dissolvenze per clip. Workflow di build Windows/macOS aggiunto; gli installer restano da generare e validare su runner nativi.
+- Studio Documenti, Fogli e Presentazioni: definiti nell’ordine sopra; Studio Documenti è il prossimo prodotto dopo la validazione di Studio Video.

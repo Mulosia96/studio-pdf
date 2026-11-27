@@ -1,6 +1,6 @@
 {
   "name": "studio-video",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "packageManager": "pnpm@11.25.0",
   "description": "Editor video desktop locale per Windows e macOS",
@@ -12,6 +12,11 @@
     "build": "electron-vite build",
     "dist:win": "electron-vite build && electron-builder --win nsis",
     "dist:mac": "electron-vite build && electron-builder --mac dmg zip"
+  },
+  "dependencies": {
+    "@ffmpeg/core": "0.12.10",
+    "@ffmpeg/ffmpeg": "0.12.15",
+    "@ffmpeg/util": "0.12.2"
   },
   "devDependencies": {
     "electron": "45.5.0",

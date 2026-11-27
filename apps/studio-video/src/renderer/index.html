@@ -13,6 +13,8 @@
       <div class="project-name"><span class="status-dot"></span><span id="projectLabel">Progetto senza titolo</span><span class="saved-label">Locale</span></div>
       <div class="top-actions">
         <button class="button quiet" id="newProjectButton" title="Svuota la timeline">Nuovo progetto</button>
+      <button class="button quiet project-action" id="openProjectButton" title="Apri un progetto Studio Video">Apri progetto</button>
+      <button class="button quiet project-action" id="saveProjectButton" title="Salva clip e modifiche in un progetto">Salva progetto</button>
         <button class="button quiet" id="importButton"><span class="button-icon">＋</span> Importa clip</button>
         <button class="button primary" id="exportButton" disabled><span class="button-icon">↗</span> Esporta video</button>
       </div>
@@ -28,7 +30,7 @@
       </aside>
 
       <section class="editor-column">
-        <div class="preview-heading"><div><div class="eyebrow">ANTEPRIMA</div><h2>Monitor</h2></div><div class="preview-meta"><span id="previewResolution">1280 × 720</span><span class="quality-pill">HD</span></div></div>
+        <div class="preview-heading"><div><div class="eyebrow">ANTEPRIMA</div><h2>Monitor</h2></div><div class="preview-meta"><label class="mini-select"><span>FORMATO</span><select id="aspectRatio" aria-label="Formato video"><option value="16:9">16:9</option><option value="9:16">9:16</option><option value="1:1">1:1</option></select></label><label class="mini-select"><span>ESPORTA</span><select id="exportFormat" aria-label="Formato esportazione"><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><span id="previewResolution">1280 × 720</span></div></div>
         <div class="preview-stage" id="previewStage">
           <canvas id="previewCanvas" width="1280" height="720"></canvas>
           <div class="empty-preview" id="emptyPreview"><div class="play-glyph">▶</div><strong>La tua storia inizia qui</strong><span>Importa una clip per iniziare a montare.</span><button class="button primary" id="emptyImportButton">Importa video</button></div>
@@ -58,11 +60,12 @@
         <div class="inspector-footer"><div class="feature-note"><span class="sparkle">✳</span><div><strong>Montaggio senza complicazioni</strong><p>Un buon video comincia da una timeline chiara.</p></div></div></div>
       </aside>
     </main>
-    <footer class="statusbar"><span><i class="status-dot"></i> Pronto</span><span id="statusMessage">Studio Video elabora i file in locale.</span><span>VERSIONE 0.1.0</span></footer>
+    <footer class="statusbar"><span><i class="status-dot"></i> Pronto</span><span id="statusMessage">Studio Video elabora i file in locale.</span><span>VERSIONE 0.2.0</span></footer>
     <input type="file" id="videoInput" accept="video/*" multiple hidden />
+    <input type="file" id="projectInput" accept=".svproj,application/json" hidden />
     <div class="media-pool" id="mediaPool" aria-hidden="true"></div>
     <div class="toast" id="toast" role="status"></div>
-    <div class="export-overlay hidden" id="exportOverlay"><div class="export-card"><div class="export-spinner"></div><div class="eyebrow">ESPORTAZIONE</div><h2>Prepariamo il tuo video</h2><p id="exportMessage">L’anteprima viene registrata in tempo reale.</p><div class="progress-track"><div id="exportProgress"></div></div><span id="exportPercent">0%</span><button class="text-button cancel-export" id="cancelExportButton">Annulla esportazione</button></div></div>
+    <div class="export-overlay hidden" id="exportOverlay"><div class="export-card"><div class="export-spinner"></div><div class="eyebrow">ESPORTAZIONE LOCALE</div><h2>Prepariamo il tuo video</h2><p id="exportMessage">Registrazione del montaggio in tempo reale.</p><div class="progress-track"><div id="exportProgress"></div></div><span id="exportPercent">0%</span><button class="text-button cancel-export" id="cancelExportButton">Annulla esportazione</button></div></div>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>

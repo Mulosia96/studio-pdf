@@ -6,7 +6,7 @@ Questo repository include anche il progetto `apps/studio-video` come parte della
 
 - Studio PDF: editor PDF desktop locale, progetto principale nella radice del repository.
 - Studio Immagini: editor raster in [`image-app`](image-app/) e demo browser privata su [studio-immagini-demo](https://studio-immagini-demo.smokyaloes9.chatgpt.site/).
-- Studio Video: primo editor video della suite, sorgenti desktop in [`apps/studio-video`](apps/studio-video/) e demo browser privata su [studio-video-demo](https://studio-video-demo.smokyaloes9.chatgpt.site/).
+- Studio Video 0.2: progetti portabili, MP4/WebM, formati social e controlli audio; sorgenti desktop in [`apps/studio-video`](apps/studio-video/) e demo browser privata su [studio-video-demo](https://studio-video-demo.smokyaloes9.chatgpt.site/).
 
 Le app della suite sono sviluppate come prodotti separati. Le funzioni non ancora disponibili sono indicate nel README di ciascun progetto.
 
