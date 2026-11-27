@@ -701,13 +701,15 @@ async function exportVideo() {
 }
 
 async function convertToMp4(webmBlob) {
-  exportProgress(82, 'Caricamento del convertitore MP4 locale…');
+  exportProgress(82, 'Caricamento del convertitore MP4; i video restano sul dispositivo…');
   if (!state.ffmpeg) {
     state.ffmpeg = new FFmpeg();
     state.ffmpeg.on('progress', ({ progress }) => exportProgress(82 + clamp(progress, 0, 1) * 17, 'Conversione MP4 in corso…'));
+    const desktopBuild = Boolean(window.studioVideo?.saveExport);
+    const coreBase = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd';
     await state.ffmpeg.load({
-      coreURL: await toBlobURL(ffmpegCoreURL, 'text/javascript'),
-      wasmURL: await toBlobURL(ffmpegWasmURL, 'application/wasm')
+      coreURL: await toBlobURL(desktopBuild ? ffmpegCoreURL : `${coreBase}/ffmpeg-core.js`, 'text/javascript'),
+      wasmURL: await toBlobURL(desktopBuild ? ffmpegWasmURL : `${coreBase}/ffmpeg-core.wasm`, 'application/wasm')
     });
   }
   if (state.exportCancelled) throw new DOMException('Esportazione annullata', 'AbortError');

@@ -17,7 +17,7 @@ Demo browser privata: [apri Studio Video](https://studio-video-demo.smokyaloes9.
 
 ## Formati e limiti
 
-La lettura dei codec dipende da Chromium e dai codec disponibili sul dispositivo. L’esportazione MP4 carica al primo utilizzo il core FFmpeg WebAssembly incluso nell’app (circa 32 MB) e richiede memoria proporzionale alla durata del video; l’elaborazione può essere più lenta di quella con accelerazione hardware. L’export registra le clip in tempo reale prima di convertire il risultato.
+La lettura dei codec dipende da Chromium e dai codec disponibili sul dispositivo. Nell’app desktop l’esportazione MP4 usa il core FFmpeg WebAssembly incluso (circa 32 MB); la demo browser lo scarica dalla [CDN jsDelivr](https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.js) al primo export per rispettare il limite di dimensione del servizio. La demo invia alla CDN solo la richiesta del convertitore; i video non vengono caricati e restano nel browser. La conversione richiede memoria proporzionale alla durata e può essere più lenta dell’accelerazione hardware. L’export registra le clip in tempo reale prima di convertire il risultato.
 
 Il progetto `.svproj` include tutti i video e usa codifica Base64, quindi può essere circa un terzo più grande dei file sorgenti e richiedere memoria aggiuntiva durante salvataggio o apertura. Non è ancora un formato compresso.
 
