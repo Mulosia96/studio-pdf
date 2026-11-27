@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101216" />
+    <title>Studio Video</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand"><div class="brand-mark">S<span>V</span></div><div><strong>Studio Video</strong><small>montaggio semplice, in locale</small></div></div>
+      <div class="project-name"><span class="status-dot"></span><span id="projectLabel">Progetto senza titolo</span><span class="saved-label">Locale</span></div>
+      <div class="top-actions">
+        <button class="button quiet" id="newProjectButton" title="Svuota la timeline">Nuovo progetto</button>
+        <button class="button quiet" id="importButton"><span class="button-icon">＋</span> Importa clip</button>
+        <button class="button primary" id="exportButton" disabled><span class="button-icon">↗</span> Esporta video</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="media-panel panel">
+        <div class="panel-heading"><div><div class="eyebrow">PROGETTO</div><h2>Media</h2></div><button class="icon-button add-media" id="sideImportButton" title="Importa video">＋</button></div>
+        <div class="media-toolbar"><span id="mediaCount">0 clip</span><button class="text-button" id="sortMediaButton" title="Ordina per nome">Ordina A–Z</button></div>
+        <div class="media-list" id="mediaList"></div>
+        <button class="drop-zone" id="dropZone" type="button"><span class="upload-icon">↑</span><strong>Importa i tuoi video</strong><span>MP4, MOV, WebM e formati supportati dal dispositivo</span><small>Oppure trascina qui i file</small></button>
+        <div class="privacy-note"><span>◈</span><p>I tuoi file restano sul dispositivo.<br />Nessun caricamento automatico.</p></div>
+      </aside>
+
+      <section class="editor-column">
+        <div class="preview-heading"><div><div class="eyebrow">ANTEPRIMA</div><h2>Monitor</h2></div><div class="preview-meta"><span id="previewResolution">1280 × 720</span><span class="quality-pill">HD</span></div></div>
+        <div class="preview-stage" id="previewStage">
+          <canvas id="previewCanvas" width="1280" height="720"></canvas>
+          <div class="empty-preview" id="emptyPreview"><div class="play-glyph">▶</div><strong>La tua storia inizia qui</strong><span>Importa una clip per iniziare a montare.</span><button class="button primary" id="emptyImportButton">Importa video</button></div>
+          <div class="preview-corner top-left">STUDIO <b>VIDEO</b></div><div class="preview-corner top-right" id="previewTimecode">00:00:00</div>
+          <div class="title-hint" id="titleHint">Trascina il titolo per riposizionarlo</div>
+        </div>
+        <div class="transport-bar">
+          <div class="transport-left"><button class="icon-button transport" id="skipBackButton" title="Inizio">|◀</button><button class="play-button" id="playButton" title="Riproduci / Pausa" disabled>▶</button><button class="icon-button transport" id="skipForwardButton" title="Fine">▶|</button><button class="icon-button transport" id="splitButton" title="Dividi la clip al cursore" disabled>✂</button></div>
+          <div class="time-readout"><strong id="currentTime">00:00:00</strong><span> / </span><span id="durationTime">00:00:00</span></div>
+          <div class="transport-right"><button class="icon-button transport" id="addTitleButton" title="Aggiungi titolo" disabled>T<span>+</span></button><button class="icon-button transport" id="deleteButton" title="Elimina elemento" disabled>⌫</button><span class="zoom-label">ZOOM</span><input id="timelineZoom" type="range" min="35" max="140" value="75" aria-label="Zoom timeline" /></div>
+        </div>
+        <section class="timeline-panel panel">
+          <div class="timeline-top"><div class="timeline-title"><span class="eyebrow">MONTAGGIO</span><h2>Timeline <small id="timelineSummary">—</small></h2></div><div class="timeline-tools"><span class="snap-indicator"><i></i> Aggancio attivo</span><button class="icon-button small-icon" id="removeClipButton" title="Rimuovi clip selezionata" disabled>−</button></div></div>
+          <div class="timeline-scroll" id="timelineScroll">
+            <div class="ruler-row"><div class="track-gutter ruler-gutter">TEMPO</div><div class="ruler" id="ruler"></div></div>
+            <div class="timeline-lane"><div class="track-gutter"><span class="track-symbol video-symbol">▶</span><span>VIDEO</span><button class="lane-add" id="laneImportButton" title="Aggiungi clip video">＋</button></div><div class="track-area" id="videoTrack"><div class="lane-empty">Importa clip per aggiungerle alla timeline</div></div></div>
+            <div class="timeline-lane title-lane"><div class="track-gutter"><span class="track-symbol title-symbol">T</span><span>TITOLI</span><button class="lane-add" id="laneTitleButton" title="Aggiungi titolo" disabled>＋</button></div><div class="track-area" id="titleTrack"><div class="lane-empty">I titoli compariranno qui</div></div></div>
+            <div class="playhead-line" id="playheadLine"><div class="playhead-cap"></div></div>
+          </div>
+          <div class="timeline-footer"><span>Trascina le clip per riordinarle</span><span><kbd>Spazio</kbd> riproduci &nbsp; <kbd>Delete</kbd> elimina elemento</span></div>
+        </section>
+      </section>
+
+      <aside class="inspector-panel panel">
+        <div class="panel-heading"><div><div class="eyebrow">DETTAGLI</div><h2>Proprietà</h2></div><span class="inspector-icon">☷</span></div>
+        <div id="inspectorContent" class="inspector-content"><div class="inspector-empty"><div class="empty-selection-icon">↖</div><strong>Seleziona un elemento</strong><span>Scegli una clip o un titolo per modificarne le proprietà.</span></div></div>
+        <div class="inspector-footer"><div class="feature-note"><span class="sparkle">✳</span><div><strong>Montaggio senza complicazioni</strong><p>Un buon video comincia da una timeline chiara.</p></div></div></div>
+      </aside>
+    </main>
+    <footer class="statusbar"><span><i class="status-dot"></i> Pronto</span><span id="statusMessage">Studio Video elabora i file in locale.</span><span>VERSIONE 0.1.0</span></footer>
+    <input type="file" id="videoInput" accept="video/*" multiple hidden />
+    <div class="media-pool" id="mediaPool" aria-hidden="true"></div>
+    <div class="toast" id="toast" role="status"></div>
+    <div class="export-overlay hidden" id="exportOverlay"><div class="export-card"><div class="export-spinner"></div><div class="eyebrow">ESPORTAZIONE</div><h2>Prepariamo il tuo video</h2><p id="exportMessage">L’anteprima viene registrata in tempo reale.</p><div class="progress-track"><div id="exportProgress"></div></div><span id="exportPercent">0%</span><button class="text-button cancel-export" id="cancelExportButton">Annulla esportazione</button></div></div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

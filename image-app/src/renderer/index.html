@@ -18,7 +18,7 @@
           <button id="undoButton" class="icon-button" title="Annulla" aria-label="Annulla" disabled>↶</button>
           <button id="redoButton" class="icon-button" title="Ripeti" aria-label="Ripeti" disabled>↷</button>
           <button id="openButton" class="button button-quiet">Apri immagine</button>
-          <select id="exportFormat" class="format-select" aria-label="Formato di esportazione"><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option><option value="image/webp">WebP</option></select>
+          <select id="exportFormat" class="format-select" aria-label="Formato di esportazione"><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option><option value="image/webp">WebP</option><option value="image/bmp">BMP</option><option value="image/svg+xml">SVG</option></select>
           <button id="exportButton" class="button button-primary" disabled>Esporta</button>
         </div>
       </header>
@@ -27,11 +27,34 @@
         <nav class="tool-rail" aria-label="Strumenti">
           <button class="tool-button is-active" data-tool="select" title="Seleziona e sposta" aria-label="Seleziona e sposta">↖</button>
           <button class="tool-button" data-tool="crop" title="Ritaglia" aria-label="Ritaglia">⌗</button>
+          <button id="rotateLeftButton" class="tool-button" title="Ruota a sinistra" aria-label="Ruota a sinistra" disabled>↶</button>
+          <button id="rotateRightButton" class="tool-button" title="Ruota a destra" aria-label="Ruota a destra" disabled>↷</button>
+          <button id="flipHorizontalButton" class="tool-button" title="Ribalta orizzontalmente" aria-label="Ribalta orizzontalmente" disabled>⇆</button>
+          <button id="flipVerticalButton" class="tool-button" title="Ribalta verticalmente" aria-label="Ribalta verticalmente" disabled>⇅</button>
           <span class="tool-divider"></span>
           <button id="addImageButton" class="tool-button" title="Aggiungi immagine" aria-label="Aggiungi immagine">▧</button>
           <button id="addTextButton" class="tool-button" title="Aggiungi testo" aria-label="Aggiungi testo">T</button>
-          <button id="addRectButton" class="tool-button" title="Aggiungi rettangolo" aria-label="Aggiungi rettangolo">□</button>
-          <button id="addEllipseButton" class="tool-button" title="Aggiungi ellisse" aria-label="Aggiungi ellisse">◯</button>
+          <div class="shape-menu-wrap">
+            <button id="addShapeButton" class="tool-button" title="Aggiungi forme" aria-label="Aggiungi forme" aria-haspopup="menu" aria-expanded="false">◇</button>
+            <div id="shapeMenu" class="shape-menu is-hidden" role="menu" aria-label="Libreria forme">
+              <strong>Aggiungi forma</strong>
+              <button type="button" role="menuitem" data-shape-kind="rect"><span>▱</span>Rettangolo</button>
+              <button type="button" role="menuitem" data-shape-kind="square"><span>□</span>Quadrato</button>
+              <button type="button" role="menuitem" data-shape-kind="ellipse"><span>⬭</span>Ellisse</button>
+              <button type="button" role="menuitem" data-shape-kind="circle"><span>◯</span>Cerchio</button>
+              <button type="button" role="menuitem" data-shape-kind="triangle"><span>△</span>Triangolo</button>
+              <button type="button" role="menuitem" data-shape-kind="arrow"><span>➜</span>Freccia</button>
+              <button type="button" role="menuitem" data-shape-kind="line"><span>／</span>Linea</button>
+              <button type="button" role="menuitem" data-shape-kind="star"><span>☆</span>Stella</button>
+              <button type="button" role="menuitem" data-shape-kind="diamond"><span>◇</span>Rombo</button>
+              <button type="button" role="menuitem" data-shape-kind="hexagon"><span>⬡</span>Esagono</button>
+            </div>
+          </div>
+          <span class="tool-divider"></span>
+          <button class="tool-button" data-tool="brush" title="Pennello" aria-label="Pennello">✎</button>
+          <button class="tool-button" data-tool="eraser" title="Gomma" aria-label="Gomma">⌫</button>
+          <button class="tool-button" data-tool="eyedropper" title="Contagocce" aria-label="Contagocce">◉</button>
+          <button class="tool-button" data-tool="lasso" title="Selezione libera" aria-label="Selezione libera">⌁</button>
           <span class="tool-divider"></span>
           <button id="deleteLayerButton" class="tool-button tool-danger" title="Elimina livello" aria-label="Elimina livello" disabled>⌫</button>
         </nav>
@@ -45,6 +68,10 @@
         <section class="stage-panel" aria-label="Area di lavoro">
           <div class="stage-toolbar">
             <div class="stage-status"><span class="status-dot"></span><span id="statusText">Apri un’immagine per iniziare</span></div>
+            <div id="brushOptions" class="brush-options is-hidden" aria-label="Opzioni pennello e gomma">
+              <label title="Colore pennello">Colore <input id="brushColorInput" type="color" value="#1d2932" /></label>
+              <label title="Spessore pennello o gomma">Spessore <input id="brushSizeInput" type="range" min="1" max="80" value="8" /><span id="brushSizeValue">8 px</span></label>
+            </div>
             <div class="zoom-controls"><button id="zoomOutButton" class="small-icon-button" aria-label="Riduci zoom">−</button><span id="zoomLabel">100%</span><button id="zoomInButton" class="small-icon-button" aria-label="Aumenta zoom">＋</button><button id="fitButton" class="button button-mini">Adatta</button></div>
           </div>
           <div id="stageScroll" class="stage-scroll">
@@ -62,6 +89,7 @@
             </div>
           </div>
           <div id="cropBar" class="crop-bar is-hidden"><span>Trascina sull’immagine per definire il ritaglio.</span><button id="cancelCropButton" class="button button-quiet">Annulla</button><button id="applyCropButton" class="button button-primary" disabled>Applica ritaglio</button></div>
+          <div id="lassoBar" class="crop-bar lasso-bar is-hidden"><span id="lassoHelp">Traccia un contorno libero attorno all’area da modificare.</span><button id="cancelLassoButton" class="button button-quiet">Annulla selezione</button><button id="isolateLassoButton" class="button button-quiet" disabled>Isola sul livello</button><button id="extractLassoButton" class="button button-primary" disabled>Copia in nuovo livello</button></div>
         </section>
 
         <aside class="inspector-panel">
@@ -76,8 +104,15 @@
               <div class="field-row"><div><label class="field-label" for="fontSizeInput">Dimensione</label><input id="fontSizeInput" class="number-input" type="number" min="6" max="500" /></div><div><label class="field-label" for="textColorInput">Colore</label><input id="textColorInput" class="color-input" type="color" /></div></div>
               <label class="toggle-row"><input id="boldInput" type="checkbox" /><span>Grassetto</span></label>
             </div>
-            <div id="shapeControls" class="is-hidden"><label class="field-label" for="shapeColorInput">Colore riempimento</label><input id="shapeColorInput" class="color-input" type="color" /></div>
+            <div id="shapeControls" class="is-hidden">
+              <label class="toggle-row"><input id="shapeFillEnabledInput" type="checkbox" checked /><span>Riempimento attivo</span></label>
+              <label class="field-label" for="shapeColorInput">Colore riempimento</label><input id="shapeColorInput" class="color-input" type="color" />
+              <div class="field-row"><div><label class="field-label" for="shapeStrokeColorInput">Contorno</label><input id="shapeStrokeColorInput" class="color-input" type="color" /></div><div><label class="field-label" for="shapeStrokeWidthInput">Spessore px</label><input id="shapeStrokeWidthInput" class="number-input" type="number" min="0" max="100" /></div></div>
+              <p class="helper-text">Puoi usare solo il contorno disattivando il riempimento.</p>
+            </div>
             <div id="imageControls" class="is-hidden">
+              <button id="removeBackgroundButton" class="button button-quiet full-width">Rimuovi sfondo</button>
+              <p class="helper-text">Il primo utilizzo scarica un modello AI. La tua immagine resta sul dispositivo.</p>
               <div class="range-block"><label class="field-label" for="brightnessInput">Luminosità <span id="brightnessValue">100%</span></label><input id="brightnessInput" class="range-input" type="range" min="0" max="200" value="100" /></div>
               <div class="range-block"><label class="field-label" for="contrastInput">Contrasto <span id="contrastValue">100%</span></label><input id="contrastInput" class="range-input" type="range" min="0" max="200" value="100" /></div>
               <div class="range-block"><label class="field-label" for="saturationInput">Saturazione <span id="saturationValue">100%</span></label><input id="saturationInput" class="range-input" type="range" min="0" max="200" value="100" /></div>

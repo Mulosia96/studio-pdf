@@ -1,5 +1,15 @@
 # Studio PDF 0.2.2
 
+Questo repository include anche il progetto `apps/studio-video` come parte della suite Studio.
+
+## Suite Studio
+
+- Studio PDF: editor PDF desktop locale, progetto principale nella radice del repository.
+- Studio Immagini: editor raster in [`image-app`](image-app/) e demo browser privata su [studio-immagini-demo](https://studio-immagini-demo.smokyaloes9.chatgpt.site/).
+- Studio Video: primo editor video della suite, sorgenti desktop in [`apps/studio-video`](apps/studio-video/) e demo browser privata su [studio-video-demo](https://studio-video-demo.smokyaloes9.chatgpt.site/).
+
+Le app della suite sono sviluppate come prodotti separati. Le funzioni non ancora disponibili sono indicate nel README di ciascun progetto.
+
 Prototipo desktop locale, in italiano, per Windows e macOS. La prima release valida il nucleo del prodotto PDF: lettura, organizzazione e revisione di documenti senza account e senza invio dei file a un servizio cloud.
 
 ## Funzioni incluse

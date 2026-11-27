@@ -33,5 +33,6 @@ Ogni MVP deve poter aprire un file reale, eseguire il flusso principale, permett
 ## Stato
 
 - Studio PDF: beta esistente, lasciata invariata su richiesta.
-- Studio Immagini: in sviluppo; questa prima iterazione copre il flusso di composizione raster locale.
-- Studio Video, Documenti, Fogli e Presentazioni: definiti nell’ordine sopra; sviluppo successivo a un MVP Immagini stabile.
+- Studio Immagini: MVP 0.1 realizzato; include trasformazioni, pennello, gomma, contagocce, selezione libera, forme, rimozione sfondo ed esportazione raster/vettoriale.
+- Studio Video: MVP 0.1 realizzato; esportazione WebM e pacchetti desktop da validare su file reali e piattaforme native.
+- Studio Documenti, Fogli e Presentazioni: definiti nell’ordine sopra; sviluppo successivo a un MVP Studio Video stabile.

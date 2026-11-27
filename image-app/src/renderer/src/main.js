@@ -6,8 +6,10 @@ const els = {
   artboard: $('#artboard'), stageScroll: $('#stageScroll'), canvas: $('#imageCanvas'),
   selectionCanvas: $('#selectionCanvas'), layerList: $('#layerList'), layerCount: $('#layerCount'),
   openButton: $('#openButton'), emptyOpenButton: $('#emptyOpenButton'), addImageButton: $('#addImageButton'),
-  addLayerButton: $('#addLayerButton'), addTextButton: $('#addTextButton'), addRectButton: $('#addRectButton'),
-  addEllipseButton: $('#addEllipseButton'), deleteLayerButton: $('#deleteLayerButton'), exportButton: $('#exportButton'),
+  addLayerButton: $('#addLayerButton'), addTextButton: $('#addTextButton'), addShapeButton: $('#addShapeButton'),
+  shapeMenu: $('#shapeMenu'), deleteLayerButton: $('#deleteLayerButton'), exportButton: $('#exportButton'),
+  rotateLeftButton: $('#rotateLeftButton'), rotateRightButton: $('#rotateRightButton'),
+  flipHorizontalButton: $('#flipHorizontalButton'), flipVerticalButton: $('#flipVerticalButton'),
   exportFormat: $('#exportFormat'),
   undoButton: $('#undoButton'), redoButton: $('#redoButton'), zoomLabel: $('#zoomLabel'),
   zoomOutButton: $('#zoomOutButton'), zoomInButton: $('#zoomInButton'), fitButton: $('#fitButton'),
@@ -18,18 +20,24 @@ const els = {
   layerYInput: $('#layerYInput'), layerWidthInput: $('#layerWidthInput'), layerHeightInput: $('#layerHeightInput'),
   opacityInput: $('#opacityInput'), opacityValue: $('#opacityValue'), textValueInput: $('#textValueInput'),
   fontSizeInput: $('#fontSizeInput'), textColorInput: $('#textColorInput'), boldInput: $('#boldInput'),
-  shapeColorInput: $('#shapeColorInput'), brightnessInput: $('#brightnessInput'), brightnessValue: $('#brightnessValue'),
+  shapeFillEnabledInput: $('#shapeFillEnabledInput'), shapeColorInput: $('#shapeColorInput'),
+  shapeStrokeColorInput: $('#shapeStrokeColorInput'), shapeStrokeWidthInput: $('#shapeStrokeWidthInput'),
+  removeBackgroundButton: $('#removeBackgroundButton'), brightnessInput: $('#brightnessInput'), brightnessValue: $('#brightnessValue'),
   contrastInput: $('#contrastInput'), contrastValue: $('#contrastValue'), saturationInput: $('#saturationInput'),
   saturationValue: $('#saturationValue'), layerUpButton: $('#layerUpButton'), layerDownButton: $('#layerDownButton'),
   canvasWidthInput: $('#canvasWidthInput'), canvasHeightInput: $('#canvasHeightInput'),
   resizeCanvasButton: $('#resizeCanvasButton'), cropBar: $('#cropBar'), cancelCropButton: $('#cancelCropButton'),
-  applyCropButton: $('#applyCropButton')
+  applyCropButton: $('#applyCropButton'), brushOptions: $('#brushOptions'), brushColorInput: $('#brushColorInput'),
+  brushSizeInput: $('#brushSizeInput'), brushSizeValue: $('#brushSizeValue'), lassoBar: $('#lassoBar'),
+  lassoHelp: $('#lassoHelp'), cancelLassoButton: $('#cancelLassoButton'),
+  isolateLassoButton: $('#isolateLassoButton'), extractLassoButton: $('#extractLassoButton')
 }
 
 const state = {
-  doc: null, selectedId: null, zoom: 1, tool: 'select', crop: null, drag: null,
-  undo: [], redo: [], inspectorSnapshotOpen: false, toastTimer: 0, heicDecoderPromise: null,
-  imageResources: new Map(), renderToken: 0
+  doc: null, selectedId: null, zoom: 1, tool: 'select', crop: null, lasso: null, drawDraft: null, drag: null,
+  brushColor: '#1d2932', brushSize: 8, undo: [], redo: [], inspectorSnapshotOpen: false, toastTimer: 0, heicDecoderPromise: null,
+  imageResources: new Map(), backgroundRemovalPipelinePromise: null,
+  backgroundRemovalBusyId: null, renderToken: 0
 }
 
 const MAX_FILE_BYTES = 100 * 1024 * 1024
@@ -89,8 +97,23 @@ function selectedLayer() {
   return state.doc?.layers.find((layer) => layer.id === state.selectedId) || null
 }
 
+function imageBitmapForLayer(layer) {
+  return state.imageResources.get(layer.resourceKey || layer.id) || null
+}
+
+const SHAPE_LABELS = {
+  rect: 'Rettangolo', square: 'Quadrato', ellipse: 'Ellisse', circle: 'Cerchio',
+  triangle: 'Triangolo', arrow: 'Freccia', line: 'Linea', star: 'Stella', diamond: 'Rombo', hexagon: 'Esagono'
+}
+
+function shapeKind(layer) { return layer.type === 'shape' ? layer.shapeKind : layer.type }
+function isShapeLayer(layer) { return Boolean(layer && Object.hasOwn(SHAPE_LABELS, shapeKind(layer))) }
+
 function formatLayerType(layer) {
-  return ({ image: 'Immagine', text: 'Testo', rect: 'Rettangolo', ellipse: 'Ellisse' })[layer.type] || 'Livello'
+  if (layer.type === 'image') return 'Immagine'
+  if (layer.type === 'text') return 'Testo'
+  if (layer.type === 'brush') return 'Disegno a mano'
+  return SHAPE_LABELS[shapeKind(layer)] || 'Livello'
 }
 
 function layerBounds(layer) {
@@ -123,11 +146,64 @@ function textLines(layer, context) {
   return lines
 }
 
+function drawShapePath(context, layer) {
+  const x = layer.x, y = layer.y, w = layer.width, h = layer.height
+  const kind = shapeKind(layer)
+  context.beginPath()
+  if (kind === 'rect' || kind === 'square') {
+    context.rect(x, y, w, h)
+  } else if (kind === 'ellipse' || kind === 'circle') {
+    context.ellipse(x + w / 2, y + h / 2, Math.abs(w / 2), Math.abs(h / 2), 0, 0, Math.PI * 2)
+  } else if (kind === 'triangle') {
+    context.moveTo(x + w / 2, y)
+    context.lineTo(x + w, y + h)
+    context.lineTo(x, y + h)
+    context.closePath()
+  } else if (kind === 'arrow') {
+    context.moveTo(x, y + h * .34)
+    context.lineTo(x + w * .62, y + h * .34)
+    context.lineTo(x + w * .62, y)
+    context.lineTo(x + w, y + h / 2)
+    context.lineTo(x + w * .62, y + h)
+    context.lineTo(x + w * .62, y + h * .66)
+    context.lineTo(x, y + h * .66)
+    context.closePath()
+  } else if (kind === 'line') {
+    context.moveTo(x, y + h / 2)
+    context.lineTo(x + w, y + h / 2)
+  } else if (kind === 'star') {
+    const cx = x + w / 2, cy = y + h / 2
+    const outer = Math.min(w, h) / 2, inner = outer * .42
+    for (let i = 0; i < 10; i += 1) {
+      const radius = i % 2 === 0 ? outer : inner
+      const angle = -Math.PI / 2 + i * Math.PI / 5
+      const px = cx + Math.cos(angle) * radius, py = cy + Math.sin(angle) * radius
+      if (i === 0) context.moveTo(px, py)
+      else context.lineTo(px, py)
+    }
+    context.closePath()
+  } else if (kind === 'diamond') {
+    context.moveTo(x + w / 2, y)
+    context.lineTo(x + w, y + h / 2)
+    context.lineTo(x + w / 2, y + h)
+    context.lineTo(x, y + h / 2)
+    context.closePath()
+  } else if (kind === 'hexagon') {
+    context.moveTo(x + w * .25, y)
+    context.lineTo(x + w * .75, y)
+    context.lineTo(x + w, y + h / 2)
+    context.lineTo(x + w * .75, y + h)
+    context.lineTo(x + w * .25, y + h)
+    context.lineTo(x, y + h / 2)
+    context.closePath()
+  }
+}
+
 function drawLayer(context, layer) {
   context.save()
   context.globalAlpha = Math.max(0, Math.min(1, Number(layer.opacity ?? 100) / 100))
   if (layer.type === 'image') {
-    const bitmap = state.imageResources.get(layer.id)
+    const bitmap = imageBitmapForLayer(layer)
     if (bitmap) {
       context.filter = `brightness(${layer.brightness ?? 100}%) contrast(${layer.contrast ?? 100}%) saturate(${layer.saturation ?? 100}%)`
       context.drawImage(bitmap, layer.x, layer.y, layer.width, layer.height)
@@ -140,14 +216,43 @@ function drawLayer(context, layer) {
     for (const [index, line] of textLines(layer, context).entries()) {
       context.fillText(line, layer.x, layer.y + index * lineHeight, layer.width)
     }
-  } else if (layer.type === 'rect') {
-    context.fillStyle = layer.color || '#376d83'
-    context.fillRect(layer.x, layer.y, layer.width, layer.height)
-  } else if (layer.type === 'ellipse') {
-    context.fillStyle = layer.color || '#376d83'
-    context.beginPath()
-    context.ellipse(layer.x + layer.width / 2, layer.y + layer.height / 2, Math.abs(layer.width / 2), Math.abs(layer.height / 2), 0, 0, Math.PI * 2)
-    context.fill()
+  } else if (isShapeLayer(layer)) {
+    drawShapePath(context, layer)
+    const kind = shapeKind(layer)
+    if (kind !== 'line' && layer.fillEnabled !== false) {
+      context.fillStyle = layer.color || '#4c91a9'
+      context.fill()
+    }
+    const strokeWidth = Math.max(0, Number(layer.strokeWidth) || 0)
+    if (kind === 'line' || strokeWidth > 0) {
+      context.strokeStyle = layer.strokeColor || layer.color || '#204b60'
+      context.lineWidth = kind === 'line' && !strokeWidth ? 5 : strokeWidth
+      context.lineCap = 'round'
+      context.lineJoin = 'round'
+      context.stroke()
+    }
+  } else if (layer.type === 'brush') {
+    const points = layer.points || []
+    if (points.length) {
+      const scaleX = layer.width / Math.max(1, layer.baseWidth || layer.width)
+      const scaleY = layer.height / Math.max(1, layer.baseHeight || layer.height)
+      context.beginPath()
+      for (const [index, point] of points.entries()) {
+        const x = layer.x + point.x * layer.width, y = layer.y + point.y * layer.height
+        if (index === 0) context.moveTo(x, y)
+        else context.lineTo(x, y)
+      }
+      context.strokeStyle = layer.color || '#1d2932'
+      context.lineWidth = (layer.brushSize || 8) * Math.sqrt(scaleX * scaleY)
+      context.lineCap = 'round'
+      context.lineJoin = 'round'
+      if (points.length === 1) {
+        context.fillStyle = layer.color || '#1d2932'
+        context.beginPath()
+        context.arc(layer.x + points[0].x * layer.width, layer.y + points[0].y * layer.height, context.lineWidth / 2, 0, Math.PI * 2)
+        context.fill()
+      } else context.stroke()
+    }
   }
   context.restore()
 }
@@ -178,6 +283,34 @@ function drawSelection() {
     context.setLineDash([9 / state.zoom, 5 / state.zoom])
     context.strokeRect(crop.x, crop.y, crop.width, crop.height)
     context.setLineDash([])
+    return
+  }
+  if (state.tool === 'lasso' && state.lasso?.points?.length) {
+    const { points, drawing } = state.lasso
+    context.beginPath()
+    points.forEach((point, index) => index === 0 ? context.moveTo(point.x, point.y) : context.lineTo(point.x, point.y))
+    if (!drawing && points.length > 2) context.closePath()
+    context.strokeStyle = '#fff'
+    context.lineWidth = 2 / state.zoom
+    context.setLineDash([8 / state.zoom, 4 / state.zoom])
+    context.stroke()
+    context.setLineDash([])
+    return
+  }
+  if (state.drawDraft?.points?.length) {
+    const points = state.drawDraft.points
+    context.beginPath()
+    points.forEach((point, index) => index === 0 ? context.moveTo(point.x, point.y) : context.lineTo(point.x, point.y))
+    context.strokeStyle = state.drawDraft.tool === 'eraser' ? 'rgba(215,83,83,.72)' : state.drawDraft.color
+    context.lineWidth = Math.max(1, state.drawDraft.size)
+    context.lineCap = 'round'
+    context.lineJoin = 'round'
+    if (points.length === 1) {
+      context.beginPath()
+      context.arc(points[0].x, points[0].y, Math.max(1, state.drawDraft.size) / 2, 0, Math.PI * 2)
+      context.fillStyle = state.drawDraft.tool === 'eraser' ? 'rgba(215,83,83,.72)' : state.drawDraft.color
+      context.fill()
+    } else context.stroke()
     return
   }
   const layer = selectedLayer()
@@ -249,7 +382,8 @@ function renderLayers() {
     item.dataset.layerId = layer.id
     const icon = document.createElement('span')
     icon.className = 'layer-type-icon'
-    icon.textContent = ({ image: '▧', text: 'T', rect: '□', ellipse: '◯' })[layer.type] || '◈'
+    const kind = shapeKind(layer)
+    icon.textContent = ({ image: '▧', text: 'T', brush: '✎', rect: '▱', square: '□', ellipse: '⬭', circle: '◯', triangle: '△', arrow: '➜', line: '／', star: '☆', diamond: '◇', hexagon: '⬡' })[layer.type === 'shape' ? kind : layer.type] || '◈'
     const names = document.createElement('span')
     names.className = 'layer-row-name'
     names.innerHTML = `<b></b><small></small>`
@@ -312,7 +446,7 @@ function renderInspector() {
   els.opacityInput.value = String(layer.opacity ?? 100)
   els.opacityValue.textContent = `${layer.opacity ?? 100}%`
   els.textControls.classList.toggle('is-hidden', layer.type !== 'text')
-  els.shapeControls.classList.toggle('is-hidden', !['rect', 'ellipse'].includes(layer.type))
+  els.shapeControls.classList.toggle('is-hidden', !isShapeLayer(layer))
   els.imageControls.classList.toggle('is-hidden', layer.type !== 'image')
   if (layer.type === 'text') {
     els.textValueInput.value = layer.text
@@ -320,8 +454,20 @@ function renderInspector() {
     els.textColorInput.value = layer.color || '#17232e'
     els.boldInput.checked = Boolean(layer.bold)
   }
-  if (layer.type === 'rect' || layer.type === 'ellipse') els.shapeColorInput.value = layer.color || '#376d83'
+  if (isShapeLayer(layer)) {
+    const kind = shapeKind(layer)
+    els.shapeFillEnabledInput.checked = kind !== 'line' && layer.fillEnabled !== false
+    els.shapeFillEnabledInput.disabled = kind === 'line'
+    els.shapeColorInput.value = layer.color || '#4c91a9'
+    els.shapeColorInput.disabled = kind === 'line' || layer.fillEnabled === false
+    els.shapeStrokeColorInput.value = layer.strokeColor || '#204b60'
+    els.shapeStrokeWidthInput.value = String(layer.strokeWidth ?? (kind === 'line' ? 5 : 0))
+  }
   if (layer.type === 'image') {
+    els.removeBackgroundButton.disabled = Boolean(state.backgroundRemovalBusyId)
+    els.removeBackgroundButton.textContent = state.backgroundRemovalBusyId === layer.id
+      ? 'Scontorno in corso…'
+      : layer.backgroundRemoved ? 'Ripristina originale' : 'Rimuovi sfondo'
     for (const [key, input, value] of [
       ['brightness', els.brightnessInput, els.brightnessValue],
       ['contrast', els.contrastInput, els.contrastValue],
@@ -334,6 +480,31 @@ function renderInspector() {
   }
 }
 
+function updateToolControls() {
+  const layer = selectedLayer()
+  const hasDocument = Boolean(state.doc)
+  const hasImage = layer?.type === 'image'
+  els.rotateLeftButton.disabled = !hasImage
+  els.rotateRightButton.disabled = !hasImage
+  els.flipHorizontalButton.disabled = !hasImage
+  els.flipVerticalButton.disabled = !hasImage
+  document.querySelector('[data-tool="crop"]').disabled = !hasDocument
+  document.querySelector('[data-tool="brush"]').disabled = !hasDocument
+  document.querySelector('[data-tool="eyedropper"]').disabled = !hasDocument
+  document.querySelector('[data-tool="eraser"]').disabled = !hasImage
+  document.querySelector('[data-tool="lasso"]').disabled = !hasImage
+  els.brushOptions.classList.toggle('is-hidden', !['brush', 'eraser'].includes(state.tool))
+  els.brushColorInput.value = state.brushColor
+  els.brushSizeInput.value = String(state.brushSize)
+  els.brushSizeValue.textContent = `${state.brushSize} px`
+  const validLasso = state.lasso && !state.lasso.drawing && state.lasso.points.length > 2 && hasImage
+  els.isolateLassoButton.disabled = !validLasso
+  els.extractLassoButton.disabled = !validLasso
+  els.lassoHelp.textContent = validLasso
+    ? 'Area selezionata: isolala sul livello o copiala in un nuovo livello.'
+    : hasImage ? 'Traccia un contorno libero attorno all’area da modificare.' : 'Seleziona prima un livello immagine.'
+}
+
 function refreshUI() {
   const hasDocument = Boolean(state.doc)
   els.emptyState.classList.toggle('is-hidden', hasDocument)
@@ -341,6 +512,7 @@ function refreshUI() {
   els.documentName.textContent = hasDocument ? state.doc.name : 'Nuovo progetto'
   renderLayers()
   renderInspector()
+  updateToolControls()
   updateHistoryButtons()
   if (hasDocument) render()
 }
@@ -487,7 +659,7 @@ async function loadAsProject(file) {
       name: decoded.name.replace(/\.[^.]+$/, '') || 'Nuovo progetto',
       width: decoded.bitmap.width, height: decoded.bitmap.height,
       layers: [makeLayer('image', {
-        id, name: decoded.name, x: 0, y: 0, width: decoded.bitmap.width, height: decoded.bitmap.height,
+        id, resourceKey: id, name: decoded.name, x: 0, y: 0, width: decoded.bitmap.width, height: decoded.bitmap.height,
         brightness: 100, contrast: 100, saturation: 100, sourceMime: decoded.mimeType
       })]
     }
@@ -495,6 +667,8 @@ async function loadAsProject(file) {
     state.undo = []
     state.redo = []
     state.crop = null
+    state.lasso = null
+    state.drawDraft = null
     setTool('select')
     refreshUI()
     fitToStage()
@@ -516,9 +690,10 @@ async function addImageLayer(file) {
     const scale = Math.min(1, state.doc.width * 0.48 / decoded.bitmap.width, state.doc.height * 0.48 / decoded.bitmap.height)
     const width = Math.max(1, decoded.bitmap.width * scale)
     const height = Math.max(1, decoded.bitmap.height * scale)
+    if (state.tool !== 'select') setTool('select')
     pushHistory()
     const layer = makeLayer('image', {
-      id, name: decoded.name, x: (state.doc.width - width) / 2, y: (state.doc.height - height) / 2,
+      id, resourceKey: id, name: decoded.name, x: (state.doc.width - width) / 2, y: (state.doc.height - height) / 2,
       width, height, brightness: 100, contrast: 100, saturation: 100, sourceMime: decoded.mimeType
     })
     state.doc.layers.push(layer)
@@ -540,6 +715,7 @@ function openImagePicker(addAsLayer = false) {
 
 function addTextLayer() {
   if (!state.doc) return
+  if (state.tool !== 'select') setTool('select')
   pushHistory()
   const layer = makeLayer('text', {
     name: 'Nuovo testo', text: 'Scrivi qui', x: state.doc.width * 0.16, y: state.doc.height * 0.22,
@@ -554,19 +730,181 @@ function addTextLayer() {
   setStatus('Livello testo aggiunto')
 }
 
-function addShape(type) {
+function addShape(kind) {
   if (!state.doc) return
+  if (state.tool !== 'select') setTool('select')
   pushHistory()
-  const width = Math.max(80, Math.min(260, state.doc.width * 0.24))
-  const height = Math.max(80, Math.min(180, state.doc.height * 0.2))
-  const layer = makeLayer(type, {
-    name: type === 'rect' ? 'Rettangolo' : 'Ellisse', color: '#4c91a9',
+  let width = Math.max(80, Math.min(260, state.doc.width * 0.24))
+  let height = Math.max(80, Math.min(180, state.doc.height * 0.2))
+  if (kind === 'square' || kind === 'circle' || kind === 'star') {
+    const size = Math.min(width, height)
+    width = size
+    height = size
+  }
+  const layer = makeLayer('shape', {
+    shapeKind: kind, name: SHAPE_LABELS[kind], color: '#4c91a9', fillEnabled: kind !== 'line',
+    strokeColor: '#204b60', strokeWidth: kind === 'line' ? 5 : 0,
     x: (state.doc.width - width) / 2, y: (state.doc.height - height) / 2, width, height
   })
   state.doc.layers.push(layer)
   state.selectedId = layer.id
   refreshUI()
   setStatus(`${formatLayerType(layer)} aggiunto`)
+}
+
+function canvasToBlob(canvas, mimeType = 'image/png') {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Non è stato possibile preparare i pixel dell’immagine.')), mimeType)
+  })
+}
+
+async function getBackgroundRemovalPipeline() {
+  if (!state.backgroundRemovalPipelinePromise) {
+    state.backgroundRemovalPipelinePromise = (async () => {
+      setStatus('Caricamento del modello AI…')
+      const runtimeUrl = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2'
+      const { pipeline, env } = await import(/* @vite-ignore */ runtimeUrl)
+      env.useBrowserCache = true
+      env.cacheKey = 'studio-immagini-bg-removal'
+      return pipeline('background-removal', 'Xenova/modnet', {
+        dtype: 'fp32',
+        progress_callback: (progress) => {
+          if (progress?.status === 'progress' && Number.isFinite(progress.progress)) {
+            setStatus(`Scaricamento modello AI · ${Math.round(progress.progress)}%`)
+          }
+        }
+      })
+    })().catch((error) => {
+      state.backgroundRemovalPipelinePromise = null
+      throw error
+    })
+  }
+  return state.backgroundRemovalPipelinePromise
+}
+
+async function removeBackground() {
+  const layer = selectedLayer()
+  if (!state.doc || layer?.type !== 'image' || state.backgroundRemovalBusyId) return
+  if (layer.backgroundRemoved) {
+    pushHistory()
+    layer.resourceKey = layer.preCutoutResourceKey || layer.id
+    layer.preCutoutResourceKey = null
+    layer.backgroundRemoved = false
+    refreshUI()
+    setStatus('Immagine originale ripristinata')
+    return
+  }
+  const source = imageBitmapForLayer(layer)
+  if (!source) { notify('Immagine originale non disponibile.'); return }
+
+  state.backgroundRemovalBusyId = layer.id
+  renderInspector()
+  try {
+    const inputCanvas = document.createElement('canvas')
+    inputCanvas.width = source.width
+    inputCanvas.height = source.height
+    inputCanvas.getContext('2d').drawImage(source, 0, 0)
+    const inputBlob = await canvasToBlob(inputCanvas)
+    inputCanvas.width = 0
+    inputCanvas.height = 0
+
+    const remover = await getBackgroundRemovalPipeline()
+    setStatus('Rimozione dello sfondo…')
+    const result = await remover(inputBlob)
+    const output = Array.isArray(result) ? result[0] : result
+    const cutoutBlob = typeof output?.toBlob === 'function'
+      ? await output.toBlob()
+      : output?.toCanvas ? await canvasToBlob(output.toCanvas()) : null
+    if (!cutoutBlob) throw new Error('Il modello non ha restituito un’immagine trasparente valida.')
+    let bitmap = await createImageBitmap(cutoutBlob)
+    if (bitmap.width !== source.width || bitmap.height !== source.height) {
+      const resized = document.createElement('canvas')
+      resized.width = source.width
+      resized.height = source.height
+      resized.getContext('2d').drawImage(bitmap, 0, 0, resized.width, resized.height)
+      bitmap.close?.()
+      bitmap = await createImageBitmap(await canvasToBlob(resized))
+      resized.width = 0
+      resized.height = 0
+    }
+    if (!state.doc.layers.some((entry) => entry.id === layer.id)) return
+    pushHistory()
+    const key = crypto.randomUUID()
+    state.imageResources.set(key, bitmap)
+    layer.preCutoutResourceKey = layer.resourceKey || layer.id
+    layer.resourceKey = key
+    layer.backgroundRemoved = true
+    refreshUI()
+    setStatus('Sfondo rimosso · modifica annullabile')
+  } catch (error) {
+    console.error(error)
+    notify('Non è stato possibile rimuovere lo sfondo. Controlla la connessione e riprova.')
+    setStatus('Scontorno non riuscito')
+  } finally {
+    state.backgroundRemovalBusyId = null
+    renderInspector()
+  }
+}
+
+async function transformBitmap(source, operation) {
+  const rotates = operation === 'rotate-left' || operation === 'rotate-right'
+  const output = document.createElement('canvas')
+  output.width = rotates ? source.height : source.width
+  output.height = rotates ? source.width : source.height
+  const context = output.getContext('2d')
+  if (operation === 'rotate-right') {
+    context.translate(output.width, 0)
+    context.rotate(Math.PI / 2)
+  } else if (operation === 'rotate-left') {
+    context.translate(0, output.height)
+    context.rotate(-Math.PI / 2)
+  } else if (operation === 'flip-horizontal') {
+    context.translate(output.width, 0)
+    context.scale(-1, 1)
+  } else if (operation === 'flip-vertical') {
+    context.translate(0, output.height)
+    context.scale(1, -1)
+  }
+  context.drawImage(source, 0, 0)
+  const result = await createImageBitmap(await canvasToBlob(output))
+  output.width = 0
+  output.height = 0
+  return result
+}
+
+async function transformSelectedImage(operation) {
+  const layer = selectedLayer()
+  const source = layer?.type === 'image' ? imageBitmapForLayer(layer) : null
+  if (!source) return
+  try {
+    setStatus('Trasformazione immagine…')
+    const transformed = await transformBitmap(source, operation)
+    const previousCutout = layer.backgroundRemoved && layer.preCutoutResourceKey
+      ? state.imageResources.get(layer.preCutoutResourceKey) : null
+    const transformedBeforeCutout = previousCutout ? await transformBitmap(previousCutout, operation) : null
+    if (!state.doc.layers.some((entry) => entry.id === layer.id)) { transformed.close?.(); transformedBeforeCutout?.close?.(); return }
+    pushHistory()
+    const key = crypto.randomUUID()
+    state.imageResources.set(key, transformed)
+    layer.resourceKey = key
+    if (transformedBeforeCutout) {
+      const beforeKey = crypto.randomUUID()
+      state.imageResources.set(beforeKey, transformedBeforeCutout)
+      layer.preCutoutResourceKey = beforeKey
+    }
+    if (operation === 'rotate-left' || operation === 'rotate-right') {
+      const centerX = layer.x + layer.width / 2, centerY = layer.y + layer.height / 2
+      ;[layer.width, layer.height] = [layer.height, layer.width]
+      layer.x = centerX - layer.width / 2
+      layer.y = centerY - layer.height / 2
+    }
+    refreshUI()
+    setStatus(({ 'rotate-left': 'Immagine ruotata a sinistra', 'rotate-right': 'Immagine ruotata a destra', 'flip-horizontal': 'Immagine ribaltata orizzontalmente', 'flip-vertical': 'Immagine ribaltata verticalmente' })[operation])
+  } catch (error) {
+    console.error(error)
+    notify('Non è stato possibile trasformare l’immagine.')
+    setStatus('Trasformazione non riuscita')
+  }
 }
 
 function deleteSelected() {
@@ -581,11 +919,19 @@ function deleteSelected() {
 function setTool(tool) {
   state.tool = tool
   state.crop = null
+  state.lasso = null
+  state.drawDraft = null
   els.cropBar.classList.toggle('is-hidden', tool !== 'crop')
+  els.lassoBar.classList.toggle('is-hidden', tool !== 'lasso')
   els.applyCropButton.disabled = true
   document.querySelectorAll('[data-tool]').forEach((button) => button.classList.toggle('is-active', button.dataset.tool === tool))
+  updateToolControls()
   drawSelection()
   if (tool === 'crop') setStatus('Definisci l’area da conservare')
+  else if (tool === 'brush') setStatus('Disegna sull’area di lavoro')
+  else if (tool === 'eraser') setStatus('Cancella parti del livello immagine selezionato')
+  else if (tool === 'eyedropper') setStatus('Fai clic su un colore da campionare')
+  else if (tool === 'lasso') setStatus('Traccia un contorno libero')
   else if (state.doc) setStatus('Seleziona e sposta i livelli')
 }
 
@@ -625,6 +971,180 @@ function localPoint(event) {
   return { x: (event.clientX - rect.left) / state.zoom, y: (event.clientY - rect.top) / state.zoom }
 }
 
+function clampDocumentPoint(point) {
+  return { x: Math.max(0, Math.min(state.doc.width, point.x)), y: Math.max(0, Math.min(state.doc.height, point.y)) }
+}
+
+function addDraftPoint(collection, point) {
+  const previous = collection.at(-1)
+  if (!previous || Math.hypot(point.x - previous.x, point.y - previous.y) >= 1) collection.push(point)
+}
+
+function sampleColor(point) {
+  const pixelX = Math.max(0, Math.min(els.canvas.width - 1, Math.floor(point.x * state.zoom * getDpr())))
+  const pixelY = Math.max(0, Math.min(els.canvas.height - 1, Math.floor(point.y * state.zoom * getDpr())))
+  const [red, green, blue, alpha] = els.canvas.getContext('2d').getImageData(pixelX, pixelY, 1, 1).data
+  if (!alpha) { notify('Nessun colore visibile in questo punto.'); return }
+  const color = `#${[red, green, blue].map((part) => part.toString(16).padStart(2, '0')).join('')}`
+  state.brushColor = color
+  els.brushColorInput.value = color
+  const layer = selectedLayer()
+  if (layer?.type === 'text' || isShapeLayer(layer)) {
+    pushHistory()
+    if (layer.type === 'text') layer.color = color
+    else { layer.color = color; layer.fillEnabled = true }
+    refreshUI()
+  }
+  setStatus(`Colore campionato · ${color.toUpperCase()}`)
+}
+
+function addBrushStroke(draft) {
+  const points = draft.points
+  if (!points.length) return
+  const minX = Math.min(...points.map((point) => point.x))
+  const minY = Math.min(...points.map((point) => point.y))
+  const width = Math.max(1, Math.max(...points.map((point) => point.x)) - minX)
+  const height = Math.max(1, Math.max(...points.map((point) => point.y)) - minY)
+  const layer = makeLayer('brush', {
+    name: 'Disegno a mano', x: minX, y: minY, width, height, baseWidth: width, baseHeight: height,
+    points: points.map((point) => ({ x: width === 1 ? 0.5 : (point.x - minX) / width, y: height === 1 ? 0.5 : (point.y - minY) / height })),
+    color: draft.color, brushSize: draft.size
+  })
+  pushHistory()
+  state.doc.layers.push(layer)
+  state.selectedId = layer.id
+  refreshUI()
+  setStatus('Tratto aggiunto come livello spostabile')
+}
+
+async function eraseStrokeFromBitmap(source, layer, points, size) {
+  const canvas = document.createElement('canvas')
+  canvas.width = source.width
+  canvas.height = source.height
+  const context = canvas.getContext('2d')
+  context.drawImage(source, 0, 0)
+  context.globalCompositeOperation = 'destination-out'
+  context.lineCap = 'round'
+  context.lineJoin = 'round'
+  const scaleX = source.width / Math.max(1, layer.width)
+  const scaleY = source.height / Math.max(1, layer.height)
+  context.lineWidth = Math.max(1, size * Math.sqrt(scaleX * scaleY))
+  context.beginPath()
+  points.forEach((point, index) => {
+    const x = (point.x - layer.x) * scaleX, y = (point.y - layer.y) * scaleY
+    if (index === 0) context.moveTo(x, y)
+    else context.lineTo(x, y)
+  })
+  if (points.length === 1) {
+    context.beginPath()
+    context.arc((points[0].x - layer.x) * scaleX, (points[0].y - layer.y) * scaleY, context.lineWidth / 2, 0, Math.PI * 2)
+    context.fill()
+  } else context.stroke()
+  const bitmap = await createImageBitmap(await canvasToBlob(canvas))
+  canvas.width = 0
+  canvas.height = 0
+  return bitmap
+}
+
+async function finishEraseStroke(draft) {
+  const layer = state.doc?.layers.find((entry) => entry.id === draft.layerId)
+  const source = layer?.type === 'image' ? imageBitmapForLayer(layer) : null
+  if (!source || !draft.points.length) return
+  try {
+    setStatus('Applicazione della gomma…')
+    const erased = await eraseStrokeFromBitmap(source, layer, draft.points, draft.size)
+    const beforeCutout = layer.backgroundRemoved && layer.preCutoutResourceKey
+      ? state.imageResources.get(layer.preCutoutResourceKey) : null
+    const erasedBeforeCutout = beforeCutout ? await eraseStrokeFromBitmap(beforeCutout, layer, draft.points, draft.size) : null
+    if (!state.doc.layers.some((entry) => entry.id === layer.id)) { erased.close?.(); erasedBeforeCutout?.close?.(); return }
+    pushHistory()
+    const key = crypto.randomUUID()
+    state.imageResources.set(key, erased)
+    layer.resourceKey = key
+    if (erasedBeforeCutout) {
+      const beforeKey = crypto.randomUUID()
+      state.imageResources.set(beforeKey, erasedBeforeCutout)
+      layer.preCutoutResourceKey = beforeKey
+    }
+    refreshUI()
+    setStatus('Gomma applicata · modifica annullabile')
+  } catch (error) {
+    console.error(error)
+    notify('Non è stato possibile applicare la gomma.')
+    setStatus('Gomma non applicata')
+  }
+}
+
+async function applyLassoMask(source, layer, points, mode) {
+  const canvas = document.createElement('canvas')
+  canvas.width = source.width
+  canvas.height = source.height
+  const context = canvas.getContext('2d')
+  context.drawImage(source, 0, 0)
+  context.globalCompositeOperation = mode === 'inside' ? 'destination-in' : 'destination-out'
+  context.beginPath()
+  points.forEach((point, index) => {
+    const x = (point.x - layer.x) / Math.max(1, layer.width) * source.width
+    const y = (point.y - layer.y) / Math.max(1, layer.height) * source.height
+    if (index === 0) context.moveTo(x, y)
+    else context.lineTo(x, y)
+  })
+  context.closePath()
+  context.fill()
+  const bitmap = await createImageBitmap(await canvasToBlob(canvas))
+  canvas.width = 0
+  canvas.height = 0
+  return bitmap
+}
+
+async function applyLassoSelection(extract) {
+  const layer = selectedLayer()
+  const points = state.lasso?.points
+  const source = layer?.type === 'image' ? imageBitmapForLayer(layer) : null
+  if (!state.doc || !source || !points || points.length < 3) return
+  try {
+    setStatus(extract ? 'Copia dell’area selezionata…' : 'Isolamento dell’area selezionata…')
+    const result = await applyLassoMask(source, layer, points, 'inside')
+    let beforeCutoutResult = null
+    if (!extract && layer.backgroundRemoved && layer.preCutoutResourceKey) {
+      const beforeCutout = state.imageResources.get(layer.preCutoutResourceKey)
+      if (beforeCutout) beforeCutoutResult = await applyLassoMask(beforeCutout, layer, points, 'inside')
+    }
+    if (!state.doc.layers.some((entry) => entry.id === layer.id)) { result.close?.(); beforeCutoutResult?.close?.(); return }
+    pushHistory()
+    if (extract) {
+      const key = crypto.randomUUID()
+      state.imageResources.set(key, result)
+      const duplicate = makeLayer('image', {
+        resourceKey: key, name: `Selezione · ${layer.name || 'immagine'}`,
+        x: layer.x, y: layer.y, width: layer.width, height: layer.height,
+        brightness: layer.brightness ?? 100, contrast: layer.contrast ?? 100, saturation: layer.saturation ?? 100,
+        sourceMime: 'image/png'
+      })
+      state.doc.layers.push(duplicate)
+      state.selectedId = duplicate.id
+    } else {
+      const key = crypto.randomUUID()
+      state.imageResources.set(key, result)
+      layer.resourceKey = key
+      if (beforeCutoutResult) {
+        const beforeKey = crypto.randomUUID()
+        state.imageResources.set(beforeKey, beforeCutoutResult)
+        layer.preCutoutResourceKey = beforeKey
+      }
+      state.selectedId = layer.id
+    }
+    state.lasso = null
+    setTool('select')
+    refreshUI()
+    setStatus(extract ? 'Area copiata in un nuovo livello' : 'Livello isolato sulla selezione')
+  } catch (error) {
+    console.error(error)
+    notify('Non è stato possibile applicare la selezione.')
+    setStatus('Selezione non applicata')
+  }
+}
+
 function cropFromPoints(a, b) {
   return {
     x: Math.max(0, Math.min(a.x, b.x)), y: Math.max(0, Math.min(a.y, b.y)),
@@ -634,13 +1154,32 @@ function cropFromPoints(a, b) {
 
 function onPointerDown(event) {
   if (!state.doc || event.button !== 0) return
-  const point = localPoint(event)
+  const point = clampDocumentPoint(localPoint(event))
   if (state.tool === 'crop') {
     state.crop = { x: point.x, y: point.y, width: 0, height: 0, startX: point.x, startY: point.y }
     els.artboard.setPointerCapture(event.pointerId)
     drawSelection()
     return
   }
+  if (state.tool === 'lasso') {
+    if (selectedLayer()?.type !== 'image') return
+    state.lasso = { points: [point], drawing: true }
+    els.artboard.setPointerCapture(event.pointerId)
+    drawSelection()
+    updateToolControls()
+    return
+  }
+  if (state.tool === 'brush' || state.tool === 'eraser') {
+    const imageLayer = selectedLayer()
+    if (state.tool === 'eraser' && imageLayer?.type !== 'image') return
+    state.drawDraft = {
+      tool: state.tool, layerId: imageLayer?.id, points: [point], color: state.brushColor, size: state.brushSize
+    }
+    els.artboard.setPointerCapture(event.pointerId)
+    drawSelection()
+    return
+  }
+  if (state.tool === 'eyedropper') { sampleColor(point); return }
   const current = selectedLayer()
   const handleRadius = 11 / state.zoom
   const onHandle = current && point.x >= current.x + current.width - handleRadius * 1.4
@@ -662,6 +1201,7 @@ function onPointerDown(event) {
     state.selectedId = hit.id
     renderLayers()
     renderInspector()
+    updateToolControls()
     render()
   }
   const before = cloneDocument()
@@ -675,11 +1215,21 @@ function onPointerDown(event) {
 
 function onPointerMove(event) {
   if (!state.doc) return
-  const point = localPoint(event)
+  const point = clampDocumentPoint(localPoint(event))
   if (state.tool === 'crop' && state.crop) {
     const start = { x: state.crop.startX, y: state.crop.startY }
     state.crop = { ...cropFromPoints(start, point), startX: start.x, startY: start.y }
     els.applyCropButton.disabled = state.crop.width < 8 || state.crop.height < 8
+    drawSelection()
+    return
+  }
+  if (state.tool === 'lasso' && state.lasso?.drawing) {
+    addDraftPoint(state.lasso.points, point)
+    drawSelection()
+    return
+  }
+  if (state.drawDraft) {
+    addDraftPoint(state.drawDraft.points, point)
     drawSelection()
     return
   }
@@ -713,10 +1263,23 @@ function onPointerMove(event) {
   renderLayers()
 }
 
-function onPointerUp() {
+async function onPointerUp() {
   if (state.tool === 'crop' && state.crop) {
     state.crop.width = Math.max(0, Math.min(state.doc.width - state.crop.x, state.crop.width))
     state.crop.height = Math.max(0, Math.min(state.doc.height - state.crop.y, state.crop.height))
+  }
+  if (state.tool === 'lasso' && state.lasso?.drawing) {
+    state.lasso.drawing = false
+    if (state.lasso.points.length < 3) state.lasso = null
+    updateToolControls()
+    drawSelection()
+  }
+  if (state.drawDraft) {
+    const draft = state.drawDraft
+    state.drawDraft = null
+    drawSelection()
+    if (draft.tool === 'brush') addBrushStroke(draft)
+    else if (draft.tool === 'eraser') await finishEraseStroke(draft)
   }
   if (state.drag?.changed) setStatus('Livello spostato')
   state.drag = null
@@ -785,7 +1348,13 @@ function updateLayerFromInspector() {
     layer.bold = els.boldInput.checked
     layer.height = Math.max(layer.height, textLines(layer, els.canvas.getContext('2d')).length * layer.fontSize * 1.22)
   }
-  if (layer.type === 'rect' || layer.type === 'ellipse') layer.color = els.shapeColorInput.value
+  if (isShapeLayer(layer)) {
+    layer.fillEnabled = layer.shapeKind === 'line' ? false : els.shapeFillEnabledInput.checked
+    layer.color = els.shapeColorInput.value
+    layer.strokeColor = els.shapeStrokeColorInput.value
+    layer.strokeWidth = Math.max(0, Math.min(100, Number(els.shapeStrokeWidthInput.value) || 0))
+    els.shapeColorInput.disabled = layer.shapeKind === 'line' || !layer.fillEnabled
+  }
   if (layer.type === 'image') {
     layer.brightness = Number(els.brightnessInput.value)
     layer.contrast = Number(els.contrastInput.value)
@@ -799,17 +1368,140 @@ function updateLayerFromInspector() {
   renderLayers()
 }
 
-function makeFileFromCanvas(mimeType) {
-  return new Promise((resolve, reject) => {
-    const output = document.createElement('canvas')
-    output.width = state.doc.width
-    output.height = state.doc.height
-    const context = output.getContext('2d', { alpha: mimeType !== 'image/jpeg' })
-    if (mimeType === 'image/jpeg') {
-      context.fillStyle = '#ffffff'
-      context.fillRect(0, 0, output.width, output.height)
+function renderDocumentCanvas(flatten = false) {
+  const output = document.createElement('canvas')
+  output.width = state.doc.width
+  output.height = state.doc.height
+  const context = output.getContext('2d', { alpha: !flatten })
+  if (flatten) {
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, output.width, output.height)
+  }
+  for (const layer of state.doc.layers) drawLayer(context, layer)
+  return output
+}
+
+function xmlEscape(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character])
+}
+
+function shapeSvg(layer) {
+  const x = layer.x, y = layer.y, w = layer.width, h = layer.height
+  const kind = shapeKind(layer)
+  const fill = kind !== 'line' && layer.fillEnabled !== false ? xmlEscape(layer.color || '#4c91a9') : 'none'
+  const strokeWidth = Math.max(0, Number(layer.strokeWidth) || 0)
+  const stroke = kind === 'line' || strokeWidth > 0 ? xmlEscape(layer.strokeColor || layer.color || '#204b60') : 'none'
+  const strokeAttrs = `stroke="${stroke}" stroke-width="${kind === 'line' && !strokeWidth ? 5 : strokeWidth}" stroke-linecap="round" stroke-linejoin="round"`
+  if (kind === 'rect' || kind === 'square') return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" ${strokeAttrs}/>`
+  if (kind === 'ellipse' || kind === 'circle') return `<ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${w / 2}" ry="${h / 2}" fill="${fill}" ${strokeAttrs}/>`
+  const points = {
+    triangle: [[x + w / 2, y], [x + w, y + h], [x, y + h]],
+    arrow: [[x, y + h * .34], [x + w * .62, y + h * .34], [x + w * .62, y], [x + w, y + h / 2], [x + w * .62, y + h], [x + w * .62, y + h * .66], [x, y + h * .66]],
+    diamond: [[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]],
+    hexagon: [[x + w * .25, y], [x + w * .75, y], [x + w, y + h / 2], [x + w * .75, y + h], [x + w * .25, y + h], [x, y + h / 2]]
+  }
+  if (kind === 'star') {
+    const cx = x + w / 2, cy = y + h / 2, outer = Math.min(w, h) / 2, inner = outer * .42
+    points.star = Array.from({ length: 10 }, (_, i) => {
+      const radius = i % 2 === 0 ? outer : inner, angle = -Math.PI / 2 + i * Math.PI / 5
+      return [cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius]
+    })
+  }
+  if (kind === 'line') return `<path d="M ${x} ${y + h / 2} L ${x + w} ${y + h / 2}" fill="none" ${strokeAttrs}/>`
+  const vertices = points[kind]
+  if (!vertices) return ''
+  const data = vertices.map(([px, py]) => `${px},${py}`).join(' ')
+  return `<polygon points="${data}" fill="${fill}" ${strokeAttrs}/>`
+}
+
+async function makeSvgBlob() {
+  const context = document.createElement('canvas').getContext('2d')
+  const elements = []
+  for (const layer of state.doc.layers) {
+    const opacity = Math.max(0, Math.min(1, Number(layer.opacity ?? 100) / 100))
+    if (layer.type === 'image') {
+      const bitmap = imageBitmapForLayer(layer)
+      if (!bitmap) continue
+      const imageCanvas = document.createElement('canvas')
+      imageCanvas.width = bitmap.width
+      imageCanvas.height = bitmap.height
+      const imageContext = imageCanvas.getContext('2d')
+      imageContext.filter = `brightness(${layer.brightness ?? 100}%) contrast(${layer.contrast ?? 100}%) saturate(${layer.saturation ?? 100}%)`
+      imageContext.drawImage(bitmap, 0, 0)
+      const data = imageCanvas.toDataURL('image/png')
+      imageCanvas.width = 0
+      imageCanvas.height = 0
+      elements.push(`<image x="${layer.x}" y="${layer.y}" width="${layer.width}" height="${layer.height}" opacity="${opacity}" href="${data}"/>`)
+      continue
     }
-    for (const layer of state.doc.layers) drawLayer(context, layer)
+    if (isShapeLayer(layer)) {
+      elements.push(`<g opacity="${opacity}">${shapeSvg(layer)}</g>`)
+      continue
+    }
+    if (layer.type === 'brush') {
+      const points = layer.points || []
+      const scaleX = layer.width / Math.max(1, layer.baseWidth || layer.width)
+      const scaleY = layer.height / Math.max(1, layer.baseHeight || layer.height)
+      const strokeWidth = (layer.brushSize || 8) * Math.sqrt(scaleX * scaleY)
+      if (points.length === 1) {
+        elements.push(`<circle cx="${layer.x + points[0].x * layer.width}" cy="${layer.y + points[0].y * layer.height}" r="${strokeWidth / 2}" fill="${xmlEscape(layer.color || '#1d2932')}" opacity="${opacity}"/>`)
+      } else {
+        const path = points.map((point, index) => `${index ? 'L' : 'M'} ${layer.x + point.x * layer.width} ${layer.y + point.y * layer.height}`).join(' ')
+        elements.push(`<path d="${path}" fill="none" stroke="${xmlEscape(layer.color || '#1d2932')}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" opacity="${opacity}"/>`)
+      }
+      continue
+    }
+    if (layer.type === 'text') {
+      context.font = `${layer.bold ? '700' : '400'} ${layer.fontSize}px ${layer.fontFamily || 'Arial'}`
+      const lines = textLines(layer, context)
+      const spans = lines.map((line, index) => `<tspan x="${layer.x}" y="${layer.y + layer.fontSize * .9 + index * layer.fontSize * 1.22}">${xmlEscape(line)}</tspan>`).join('')
+      elements.push(`<text fill="${xmlEscape(layer.color || '#17232e')}" font-family="${xmlEscape(layer.fontFamily || 'Arial')}" font-size="${layer.fontSize}" font-weight="${layer.bold ? 700 : 400}" opacity="${opacity}">${spans}</text>`)
+    }
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${state.doc.width}" height="${state.doc.height}" viewBox="0 0 ${state.doc.width} ${state.doc.height}">${elements.join('')}</svg>`
+  return new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
+}
+
+function encodeBmp(canvas) {
+  const width = canvas.width, height = canvas.height
+  const stride = Math.ceil(width * 3 / 4) * 4
+  const pixelBytes = stride * height
+  const bytes = new Uint8Array(54 + pixelBytes)
+  const view = new DataView(bytes.buffer)
+  view.setUint8(0, 0x42); view.setUint8(1, 0x4d)
+  view.setUint32(2, bytes.byteLength, true)
+  view.setUint32(10, 54, true)
+  view.setUint32(14, 40, true)
+  view.setInt32(18, width, true); view.setInt32(22, height, true)
+  view.setUint16(26, 1, true); view.setUint16(28, 24, true)
+  view.setUint32(34, pixelBytes, true)
+  const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data
+  let offset = 54
+  for (let y = height - 1; y >= 0; y -= 1) {
+    const rowStart = offset
+    for (let x = 0; x < width; x += 1) {
+      const index = (y * width + x) * 4
+      const alpha = pixels[index + 3] / 255
+      bytes[offset++] = Math.round(pixels[index + 2] * alpha + 255 * (1 - alpha))
+      bytes[offset++] = Math.round(pixels[index + 1] * alpha + 255 * (1 - alpha))
+      bytes[offset++] = Math.round(pixels[index] * alpha + 255 * (1 - alpha))
+    }
+    offset = rowStart + stride
+  }
+  return new Blob([bytes], { type: 'image/bmp' })
+}
+
+async function makeFileFromCanvas(mimeType) {
+  if (mimeType === 'image/svg+xml') return makeSvgBlob()
+  const flatten = mimeType === 'image/jpeg' || mimeType === 'image/bmp'
+  const output = renderDocumentCanvas(flatten)
+  if (mimeType === 'image/bmp') {
+    const blob = encodeBmp(output)
+    output.width = 0
+    output.height = 0
+    return blob
+  }
+  return new Promise((resolve, reject) => {
     output.toBlob((blob) => {
       output.width = 0
       output.height = 0
@@ -822,12 +1514,12 @@ function makeFileFromCanvas(mimeType) {
 async function exportImage() {
   if (!state.doc) return
   const mimeType = els.exportFormat.value
-  if (!mimeType) { notify('Scegli PNG, JPEG o WebP.'); return }
+  if (!mimeType) { notify('Scegli un formato di esportazione.'); return }
   try {
     setStatus('Preparazione dell’esportazione…')
     const blob = await makeFileFromCanvas(mimeType)
     const bytes = new Uint8Array(await blob.arrayBuffer())
-    const extension = mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1]
+    const extension = ({ 'image/jpeg': 'jpg', 'image/svg+xml': 'svg' })[mimeType] || mimeType.split('/')[1]
     const defaultName = `${state.doc.name.replace(/\.[^.]+$/, '') || 'immagine'}-modificata.${extension}`
     if (window.studioImages?.saveImage) {
       const saved = await window.studioImages.saveImage({ bytes, mimeType, defaultName })
@@ -872,13 +1564,40 @@ function installEvents() {
   els.redoButton.addEventListener('click', redo)
   els.deleteLayerButton.addEventListener('click', deleteSelected)
   els.addTextButton.addEventListener('click', addTextLayer)
-  els.addRectButton.addEventListener('click', () => addShape('rect'))
-  els.addEllipseButton.addEventListener('click', () => addShape('ellipse'))
+  els.rotateLeftButton.addEventListener('click', () => transformSelectedImage('rotate-left'))
+  els.rotateRightButton.addEventListener('click', () => transformSelectedImage('rotate-right'))
+  els.flipHorizontalButton.addEventListener('click', () => transformSelectedImage('flip-horizontal'))
+  els.flipVerticalButton.addEventListener('click', () => transformSelectedImage('flip-vertical'))
+  els.addShapeButton.addEventListener('click', () => {
+    const open = els.shapeMenu.classList.contains('is-hidden')
+    els.shapeMenu.classList.toggle('is-hidden', !open)
+    els.addShapeButton.setAttribute('aria-expanded', String(open))
+  })
+  els.shapeMenu.querySelectorAll('[data-shape-kind]').forEach((button) => button.addEventListener('click', () => {
+    addShape(button.dataset.shapeKind)
+    els.shapeMenu.classList.add('is-hidden')
+    els.addShapeButton.setAttribute('aria-expanded', 'false')
+  }))
+  document.addEventListener('pointerdown', (event) => {
+    if (!event.target.closest('.shape-menu-wrap')) {
+      els.shapeMenu.classList.add('is-hidden')
+      els.addShapeButton.setAttribute('aria-expanded', 'false')
+    }
+  })
+  els.removeBackgroundButton.addEventListener('click', removeBackground)
   els.layerUpButton.addEventListener('click', () => moveSelectedLayer(1))
   els.layerDownButton.addEventListener('click', () => moveSelectedLayer(-1))
   els.resizeCanvasButton.addEventListener('click', resizeCanvas)
   els.cancelCropButton.addEventListener('click', () => setTool('select'))
   els.applyCropButton.addEventListener('click', applyCrop)
+  els.cancelLassoButton.addEventListener('click', () => setTool('select'))
+  els.isolateLassoButton.addEventListener('click', () => applyLassoSelection(false))
+  els.extractLassoButton.addEventListener('click', () => applyLassoSelection(true))
+  els.brushColorInput.addEventListener('input', () => { state.brushColor = els.brushColorInput.value })
+  els.brushSizeInput.addEventListener('input', () => {
+    state.brushSize = Number(els.brushSizeInput.value) || 8
+    els.brushSizeValue.textContent = `${state.brushSize} px`
+  })
   els.zoomOutButton.addEventListener('click', () => { if (state.doc) { state.zoom = Math.max(0.04, state.zoom / 1.2); render() } })
   els.zoomInButton.addEventListener('click', () => { if (state.doc) { state.zoom = Math.min(2, state.zoom * 1.2); render() } })
   els.fitButton.addEventListener('click', fitToStage)
@@ -922,7 +1641,7 @@ function installEvents() {
   els.artboard.addEventListener('dblclick', (event) => {
     const point = localPoint(event)
     const layer = [...(state.doc?.layers || [])].reverse().find((entry) => entry.type === 'text' && pointInLayer(point.x, point.y, entry))
-    if (layer) { state.selectedId = layer.id; renderInspector(); els.textValueInput.focus(); els.textValueInput.select() }
+    if (layer) { state.selectedId = layer.id; renderInspector(); updateToolControls(); els.textValueInput.focus(); els.textValueInput.select() }
   })
   els.stageScroll.addEventListener('dragover', (event) => { event.preventDefault(); els.stageScroll.classList.add('is-drop-target') })
   els.stageScroll.addEventListener('dragleave', (event) => { if (!els.stageScroll.contains(event.relatedTarget)) els.stageScroll.classList.remove('is-drop-target') })
@@ -936,7 +1655,8 @@ function installEvents() {
   const inspectorFields = [
     els.layerNameInput, els.layerXInput, els.layerYInput, els.layerWidthInput, els.layerHeightInput,
     els.opacityInput, els.textValueInput, els.fontSizeInput, els.textColorInput, els.boldInput,
-    els.shapeColorInput, els.brightnessInput, els.contrastInput, els.saturationInput
+    els.shapeFillEnabledInput, els.shapeColorInput, els.shapeStrokeColorInput, els.shapeStrokeWidthInput,
+    els.brightnessInput, els.contrastInput, els.saturationInput
   ]
   for (const field of inspectorFields) {
     field.addEventListener('focus', beginInspectorEdit)
@@ -946,6 +1666,7 @@ function installEvents() {
     field.addEventListener('blur', endInspectorEdit)
   }
   window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && (state.tool === 'lasso' || state.tool === 'crop')) { setTool('select'); return }
     const modifier = event.ctrlKey || event.metaKey
     if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); event.shiftKey ? redo() : undo() }
     if (modifier && event.key.toLowerCase() === 'y') { event.preventDefault(); redo() }

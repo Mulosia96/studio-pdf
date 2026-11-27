@@ -39,7 +39,10 @@ function registerImageHandlers() {
     const bytes = payload?.bytes
     if (!(bytes instanceof Uint8Array) && !(bytes instanceof ArrayBuffer)) throw new Error('I dati immagine non sono validi.')
     const mimeType = String(payload?.mimeType || '')
-    const extension = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' })[mimeType]
+    const extension = ({
+      'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp',
+      'image/bmp': 'bmp', 'image/svg+xml': 'svg'
+    })[mimeType]
     if (!extension) throw new Error('Formato di esportazione non supportato.')
     const defaultName = String(payload?.defaultName || `immagine.${extension}`).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
     const result = await dialog.showSaveDialog(mainWindow, {
