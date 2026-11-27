@@ -1,8 +1,10 @@
 packages:
   - apps/studio-video
+  - apps/studio-documenti
 
 allowBuilds:
   electron-winstaller: false
   tesseract.js: false
 minimumReleaseAgeExclude:
   - electron@45.5.0
+
