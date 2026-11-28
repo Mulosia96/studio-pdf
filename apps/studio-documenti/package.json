@@ -1,6 +1,6 @@
 {
   "name": "studio-documenti",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "packageManager": "pnpm@11.25.0",
   "description": "Editor di documenti desktop locale per Windows e macOS",
@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "docx": "9.16.1",
+    "docx-preview": "0.4.1",
     "mammoth": "1.13.0"
   },
   "devDependencies": {
@@ -33,4 +34,3 @@
     "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
   }
 }
-

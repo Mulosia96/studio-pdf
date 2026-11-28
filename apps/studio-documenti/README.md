@@ -1,15 +1,18 @@
-# Studio Documenti 0.1.0
+# Studio Documenti 0.2.0
 
-Editor di documenti desktop per Windows e macOS. I file e le bozze restano sul dispositivo.
+Editor desktop locale per Windows e macOS. I documenti e le bozze restano sul dispositivo.
 
-## Funzioni disponibili
+## Strumenti
 
-- Scrittura e modifica con titoli, grassetto, corsivo, sottolineato, barrato, colore, evidenziatore, allineamento ed elenchi.
-- Inserimento di tabelle, immagini, collegamenti, date e interruzioni di pagina.
-- Pagina A4, Letter o Legal con orientamento e margini regolabili.
-- Apertura di DOCX, TXT e HTML; esportazione DOCX e stampa/salvataggio PDF.
-- Salvataggio automatico locale della bozza e conteggio di parole e caratteri.
-- Elaborazione nel renderer locale; l’app non invia documenti a un servizio cloud.
+- Scrittura e formattazione di testo, titoli, elenchi, citazioni e tabelle.
+- Ricerca e sostituzione singola o multipla, con opzione maiuscole/minuscole.
+- Interlinea singola, 1,15, 1,5 o doppia applicabile ai paragrafi selezionati.
+- Inserimento e modifica di immagini, collegamenti, date e interruzioni di pagina.
+- Intestazione e piè di pagina ripetuti in esportazione, con numerazione automatica.
+- Indice generato dai titoli del documento e aggiornabile dopo le modifiche.
+- Apertura di DOCX, TXT e HTML; esportazione DOCX e stampa o salvataggio PDF.
+- Formato A4, Letter o Legal, orientamento, margini, zoom, struttura, conteggio parole e caratteri.
+- Salvataggio automatico locale e scorciatoie per aprire, salvare, formattare e cercare.
 
 ## Avvio e pacchetti
 
@@ -26,12 +29,14 @@ La build macOS va eseguita su macOS. Per una distribuzione pubblica servono firm
 
 ## Interoperabilità DOCX
 
-L’apertura converte il contenuto DOCX in HTML modificabile; l’esportazione crea un nuovo DOCX. Titoli, testo, elenchi, immagini e tabelle comuni sono supportati. Caratteristiche avanzate di Word, come layout a colonne, revisioni, campi, moduli, note complesse, grafici e impaginazioni articolate, possono non essere preservate. Il file originale non viene sovrascritto automaticamente.
+L’apertura mostra il DOCX come pagine modificabili e rende più fedelmente dimensioni, stili, tabelle, immagini, intestazioni, piè di pagina e note. Se il rendering principale non riesce, Studio Documenti prova una conversione compatibile. Salva sempre una copia: l’esportazione crea un nuovo DOCX a partire dal contenuto dell’editor e non modifica il pacchetto originale.
 
-## Dipendenze
+La compatibilità è migliorata, ma non equivale al round-trip completo di Word. Durante l’esportazione possono essere semplificati revisioni, macro, moduli, campi automatici, grafici, SmartArt, equazioni, caselle di testo, layout a colonne e impaginazioni complesse. Le note importate possono diventare testo normale; la paginazione del DOCX importato non viene ricalcolata in tempo reale mentre si modifica. Controlla il DOCX esportato o la stampa prima di inviarli.
 
-- [Mammoth](https://github.com/mwilliamson/mammoth.js), licenza BSD-2-Clause, per importare DOCX in HTML.
-- [docx](https://github.com/dolanmiu/docx), licenza MIT, per creare file DOCX.
+## Dipendenze principali
 
-Le librerie sono incluse nel pacchetto desktop e le versioni sono bloccate nel `package.json`.
+- [docx-preview](https://github.com/VolodymyrBaydalka/docxjs), Apache-2.0, per mostrare le pagine DOCX e relativi contenuti.
+- [Mammoth](https://github.com/mwilliamson/mammoth.js), BSD-2-Clause, come conversione di ripiego.
+- [docx](https://github.com/dolanmiu/docx), MIT, per creare file DOCX.
 
+Le librerie sono incluse nei pacchetti desktop e le versioni sono bloccate nel `package.json` e nel lockfile. I contenuti vengono elaborati localmente; il renderer disattiva gli altChunk HTML e rimuove le URL CSS durante l’importazione.

@@ -45,6 +45,9 @@ importers:
       docx:
         specifier: 9.16.1
         version: 9.16.1
+      docx-preview:
+        specifier: 0.4.1
+        version: 0.4.1
       mammoth:
         specifier: 1.13.0
         version: 1.13.0
@@ -758,6 +761,9 @@ packages:
 
   dmg-builder@26.18.0:
     resolution: {integrity: sha512-ozCGC54wi2C1RkS2v69y9lQxvoQ1Coh+iT8CmWiyY8y1ZuOKVvuNson2Hd+HEOs9+EZNNsOBbzKgQZ4SNqWd0w==}
+
+  docx-preview@0.4.1:
+    resolution: {integrity: sha512-Dv4g+LeE0swHpPvNC0lAT0YsR5Zq5pAxw7d3vHQ8EChBLgIrqqe9VPL5nVt2HBJap8bEZbXUI0TJob7kBeNU9w==}
 
   docx@9.16.1:
     resolution: {integrity: sha512-AL6ECiw4TIz74jTk5/DpLCDNyhONelWLyLy35rKAbhihhpX28AuirWStdUsNn9DuTtzxCv+sT7Ta4WBlF7JixQ==}
@@ -2495,6 +2501,10 @@ snapshots:
       - electron-builder-squirrel-windows
       - supports-color
 
+  docx-preview@0.4.1:
+    dependencies:
+      jszip: 3.10.2
+
   docx@9.16.1:
     dependencies:
       '@types/node': 26.6.6
@@ -3480,4 +3490,3 @@ snapshots:
   yocto-queue@0.1.0: {}
 
   zlibjs@0.3.1: {}
-

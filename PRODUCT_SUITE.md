@@ -12,7 +12,7 @@ La suite comprende prodotti distinti con un’identità condivisa: Studio Immagi
 |---|---|---|---|
 | 1 | Studio Immagini | Preparare e modificare immagini | Aprire, ritagliare, aggiungere livelli immagine, testo e forme, spostare e ridimensionare gli oggetti, regolare luce e colore, esportare PNG/JPEG/WebP |
 | 2 | Studio Video | Tagliare e assemblare clip | Importare clip, riordinarle, tagliare inizio e fine, aggiungere titoli semplici, esportare un video |
-| 3 | Studio Documenti | Scrivere e impaginare documenti | Modificare testo e stili, usare titoli, elenchi, tabelle e immagini, aprire e salvare DOCX |
+| 3 | Studio Documenti | Scrivere e impaginare documenti | Modificare testo e stili, cercare e sostituire, intestazioni e piè di pagina, indice, aprire e salvare DOCX |
 | 4 | Studio Fogli | Lavorare con dati e formule | Griglia modificabile, formule comuni, formattazione, filtri, grafici e interoperabilità XLSX |
 | 5 | Studio Presentazioni | Creare e presentare slide | Modificare layout, testo, immagini e forme, presentare a schermo intero, aprire e salvare PPTX |
 | 6 | Studio PDF | Leggere e preparare PDF | Prodotto già avviato; miglioramenti futuri solo dopo verifiche su documenti reali |
@@ -35,6 +35,5 @@ Ogni MVP deve poter aprire un file reale, eseguire il flusso principale, permett
 - Studio PDF: beta esistente, lasciata invariata su richiesta.
 - Studio Immagini: MVP 0.1 realizzato; include trasformazioni, pennello, gomma, contagocce, selezione libera, forme, rimozione sfondo ed esportazione raster/vettoriale.
 - Studio Video: MVP 0.2.0 realizzato; progetti portabili `.svproj`, export MP4/WebM, formati social e controlli audio. Build Windows e macOS riuscite; gli artefatti vanno installati e provati su dispositivi nativi.
-- Studio Documenti: MVP 0.1.0 in sviluppo; scrittura, formattazione, tabelle, immagini e flusso DOCX iniziale.
+- Studio Documenti: MVP 0.2.0; apertura DOCX con rendering di pagina, scrittura e formattazione, ricerca/sostituzione, interlinea, indice, intestazioni/piè di pagina, numero pagina, tabelle, immagini ed esportazione DOCX/PDF.
 - Studio Fogli e Studio Presentazioni: definiti nell’ordine sopra; sviluppo dopo il primo rilascio verificabile di Studio Documenti.
-

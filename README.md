@@ -7,7 +7,7 @@ Il repository contiene Studio PDF e gli altri prodotti desktop della suite Studi
 - Studio PDF: editor PDF desktop locale, progetto principale nella radice del repository.
 - Studio Immagini: editor raster in [`image-app`](image-app/) e demo browser privata su [studio-immagini-demo](https://studio-immagini-demo.smokyaloes9.chatgpt.site/).
 - Studio Video 0.2: progetti portabili, MP4/WebM, formati social e controlli audio; sorgenti desktop in [`apps/studio-video`](apps/studio-video/) e demo browser privata su [studio-video-demo](https://studio-video-demo.smokyaloes9.chatgpt.site/).
-- Studio Documenti 0.1: editor con apertura DOCX, titoli, stili, elenchi, tabelle, immagini, stampa PDF e salvataggio DOCX; sorgenti desktop in [`apps/studio-documenti`](apps/studio-documenti/).
+- Studio Documenti 0.2: apertura DOCX con rendering di pagina, ricerca/sostituzione, interlinea, indice, intestazioni/piè di pagina, numeri di pagina, tabelle, immagini, stampa PDF e salvataggio DOCX; sorgenti desktop in [`apps/studio-documenti`](apps/studio-documenti/).
 
 Le app della suite sono sviluppate come prodotti separati. Le funzioni non ancora disponibili sono indicate nel README di ciascun progetto.
 
@@ -71,4 +71,3 @@ La specifica di prodotto iniziale è disponibile in [`docs/Specifiche_prodotto_E
 - `src/main`: dialoghi file, scrittura della copia e finestra Electron.
 - `src/preload`: API IPC ristretta esposta al renderer.
 - `src/renderer`: interfaccia e motore PDF.js/pdf-lib.
-
