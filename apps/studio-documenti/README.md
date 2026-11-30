@@ -12,6 +12,8 @@ Editor desktop locale per Windows e macOS. I documenti e le bozze restano sul di
 - Indice generato dai titoli del documento e aggiornabile dopo le modifiche.
 - Apertura di DOCX, TXT e HTML; esportazione DOCX e stampa o salvataggio PDF.
 - Formato A4, Letter o Legal, orientamento, margini, zoom, struttura, conteggio parole e caratteri.
+- Caselle di testo, forme, icone, font comuni, evidenziazione, note a piè di pagina e interruzioni di pagina.
+- Guida integrata e controllo ortografico del browser nell’area di scrittura.
 - Salvataggio automatico locale e scorciatoie per aprire, salvare, formattare e cercare.
 
 ## Avvio e pacchetti
@@ -31,7 +33,7 @@ La build macOS va eseguita su macOS. Per una distribuzione pubblica servono firm
 
 L’apertura mostra il DOCX come pagine modificabili e rende più fedelmente dimensioni, stili, tabelle, immagini, intestazioni, piè di pagina e note. Se il rendering principale non riesce, Studio Documenti prova una conversione compatibile. Salva sempre una copia: l’esportazione crea un nuovo DOCX a partire dal contenuto dell’editor e non modifica il pacchetto originale.
 
-La compatibilità è migliorata, ma non equivale al round-trip completo di Word. Durante l’esportazione possono essere semplificati revisioni, macro, moduli, campi automatici, grafici, SmartArt, equazioni, caselle di testo, layout a colonne e impaginazioni complesse. Le note importate possono diventare testo normale; la paginazione del DOCX importato non viene ricalcolata in tempo reale mentre si modifica. Controlla il DOCX esportato o la stampa prima di inviarli.
+La compatibilità è migliorata, ma non equivale al round-trip completo di Word. Le note inserite sono note visive nel documento; non hanno ancora la relazione OOXML nativa delle note Word. Il controllo ortografico usa il dizionario del browser, non un correttore grammaticale dedicato. Durante l’esportazione possono essere semplificati revisioni, macro, moduli, campi automatici, grafici, SmartArt, equazioni e impaginazioni complesse. Le note importate possono diventare testo normale; la paginazione del DOCX importato non viene ricalcolata in tempo reale.
 
 ## Dipendenze principali
 

@@ -1,5 +1,6 @@
 import { columnName, displayValue, evaluateFormula, normalizeAddress, parseAddress } from './formula.js';
 import { parseCsv, readXlsx, writeCsv, writeXlsx } from './xlsx.js';
+import { installTutorial } from './tutorial.js';
 
 const $ = (selector) => document.querySelector(selector);
 const ROWS = 40;
@@ -23,6 +24,7 @@ const els = {
   bold: $('#boldButton'), fill: $('#fillColor'), format: $('#numberFormat'),
   toast: $('#toast'), chartDialog: $('#chartDialog'), chartPreview: $('#chartPreview')
 };
+let formatPainter = null;
 
 function starterState() {
   return {
@@ -59,6 +61,41 @@ const setStatus = (message) => { els.status.textContent = message; };
 function persist() {
   localStorage.setItem(storageKey, JSON.stringify(state));
   setStatus('Salvato sul dispositivo · ' + new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }).format(new Date()));
+}
+
+function applyPageLayout() {
+  const layout = activeSheet().pageLayout || { size: 'A4', orientation: 'portrait', margin: 12 };
+  $('#pageSize').value = layout.size;
+  $('#pageOrientation').value = layout.orientation;
+  $('#pageMargin').value = String(layout.margin);
+}
+
+function printActiveSheet() {
+  const size = ['A4', 'A3', 'Letter'].includes($('#pageSize').value) ? $('#pageSize').value : 'A4';
+  const orientation = $('#pageOrientation').value === 'landscape' ? 'landscape' : 'portrait';
+  const margin = Math.max(5, Math.min(35, Number($('#pageMargin').value) || 12));
+  remember();
+  const sheet = activeSheet();
+  const previousDimensions = { rows: sheet.rows || ROWS, cols: sheet.cols || COLS };
+  const populated = Object.entries(sheet.cells || {}).map(([address, cell]) => ({ point: parseAddress(address), cell })).filter(({ point, cell }) => point && String(cell.raw ?? '') !== '');
+  sheet.rows = Math.max(1, ...populated.map(({ point }) => point.row));
+  sheet.cols = Math.max(1, ...populated.map(({ point }) => point.column));
+  sheet.pageLayout = { size, orientation, margin };
+  let style = document.getElementById('activePrintLayout');
+  if (!style) { style = document.createElement('style'); style.id = 'activePrintLayout'; document.head.append(style); }
+  style.textContent = `@media print { @page { size: ${size} ${orientation}; margin: ${margin}mm; } }`;
+  persist();
+  $('#pageLayoutDialog').close();
+  const restoreGrid = () => {
+    sheet.rows = previousDimensions.rows;
+    sheet.cols = previousDimensions.cols;
+    renderGrid();
+    persist();
+    window.removeEventListener('afterprint', restoreGrid);
+  };
+  window.addEventListener('afterprint', restoreGrid, { once: true });
+  renderGrid();
+  window.print();
 }
 
 function flash(message) {
@@ -133,6 +170,14 @@ function renderSheets() {
 
 function renderGrid() {
   const sheet = activeSheet();
+  const filterSelect = $('#filterColumn');
+  const selectedFilter = filterSelect.value || 'A';
+  const filterChoices = Array.from({ length: Math.max(18, Math.min(sheet.cols || 18, 120)) }, (_, index) => {
+    const name = columnName(index + 1);
+    return `<option value="${name}">Colonna ${name}</option>`;
+  }).join('');
+  if (filterSelect.innerHTML !== filterChoices) filterSelect.innerHTML = filterChoices;
+  if ([...filterSelect.options].some((option) => option.value === selectedFilter)) filterSelect.value = selectedFilter;
   const table = document.createElement('table');
   table.className = 'grid';
   table.setAttribute('role', 'grid');
@@ -151,6 +196,10 @@ function renderGrid() {
   table.append(thead);
   const tbody = document.createElement('tbody');
   for (let row = 1; row <= sheet.rows; row++) {
+    const query = $('#filterQuery').value.trim().toLocaleLowerCase('it');
+    const filterColumn = $('#filterColumn').value || 'A';
+    const filterValue = String(displayValue(sheet.cells[filterColumn + row] || { raw: '' }, sheet)).toLocaleLowerCase('it');
+    if (row > 1 && query && !filterValue.includes(query)) continue;
     const tr = document.createElement('tr');
     const heading = document.createElement('th');
     heading.className = 'row-head';
@@ -163,18 +212,41 @@ function renderGrid() {
       if (address === selectedAddress) td.classList.add('selected');
       if (cell.style?.bold) td.classList.add('bold-cell');
       if (cell.style?.fill) td.style.backgroundColor = cell.style.fill;
+      if (cell.style?.conditionalFill && Number(displayValue(cell, sheet)) <= Number(cell.style?.conditionalThreshold)) td.style.backgroundColor = cell.style.conditionalFill;
+      const conditional = (sheet.conditionalRules || []).find((rule) => rule.column === column && Number.isFinite(Number(displayValue(cell, sheet)))
+        && (rule.operator === 'gt' ? Number(displayValue(cell, sheet)) > rule.threshold : Number(displayValue(cell, sheet)) < rule.threshold));
+      if (conditional) td.style.backgroundColor = conditional.fill;
       const input = document.createElement('input');
       input.className = 'cell-input';
       input.dataset.address = address;
       input.setAttribute('aria-label', address + ' ' + displayValue(cell, sheet));
       input.value = displayValue(cell, sheet);
-      input.spellcheck = false;
+      input.spellcheck = true;
+      input.style.fontFamily = cell.style?.fontFamily || 'inherit';
+      input.style.fontSize = cell.style?.fontSize ? `${cell.style.fontSize}px` : 'inherit';
+      input.style.fontStyle = cell.style?.italic ? 'italic' : 'normal';
+      input.style.color = cell.style?.color || '';
+      input.style.textAlign = cell.style?.align || 'inherit';
+      if (cell.style?.hyperlink) { input.style.textDecoration = 'underline'; input.style.color = '#72b5ff'; input.title = `Collegamento: ${cell.style.hyperlink} · Ctrl/Cmd+clic per aprire`; }
+      if (cell.comment) input.title = [input.title, cell.comment].filter(Boolean).join('\nNota: ');
       input.addEventListener('focus', () => {
         selectedAddress = address;
         updateFormulaBar();
         table.querySelectorAll('.selected').forEach((node) => node.classList.remove('selected'));
         td.classList.add('selected');
         input.classList.toggle('formula-error', input.value.startsWith('#'));
+        if (formatPainter) {
+          remember();
+          sheet.cells[address] = { raw: cell.raw ?? '', style: { ...(cell.style || {}), ...formatPainter } };
+          formatPainter = null;
+          $('#copyFormatButton').classList.remove('active');
+          persist();
+          renderGrid();
+          els.gridHost.querySelector(`[data-address="${address}"]`)?.focus();
+        }
+      });
+      input.addEventListener('click', (event) => {
+        if ((event.ctrlKey || event.metaKey) && cell.style?.hyperlink) window.open(cell.style.hyperlink, '_blank', 'noopener,noreferrer');
       });
       input.addEventListener('dblclick', () => { input.value = String(cell.raw ?? ''); input.select(); });
       input.addEventListener('change', () => commitCell(address, input.value));
@@ -199,6 +271,23 @@ function renderGrid() {
   }
   table.append(tbody);
   els.gridHost.replaceChildren(table);
+  for (const object of sheet.objects || []) {
+    const node = object.type === 'image' ? document.createElement('img') : document.createElement('div');
+    node.className = 'sheet-object';
+    if (object.type === 'image') { node.src = object.src; node.alt = object.name || 'Immagine nel foglio'; node.style.width = `${object.width || 160}px`; node.style.height = 'auto'; }
+    else { node.classList.add('sheet-shape'); node.textContent = object.text || 'Forma'; node.style.width = `${object.width || 110}px`; node.style.height = `${object.height || 70}px`; node.style.borderColor = object.color || '#69b997'; node.style.color = object.color || '#69b997'; }
+    node.style.left = `${object.x || 48}px`; node.style.top = `${object.y || 50}px`;
+    node.title = 'Trascina per riposizionare';
+    node.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      const originX = event.clientX, originY = event.clientY, startX = Number(object.x) || 48, startY = Number(object.y) || 50;
+      node.setPointerCapture(event.pointerId);
+      const move = (moveEvent) => { object.x = Math.max(0, startX + moveEvent.clientX - originX); object.y = Math.max(0, startY + moveEvent.clientY - originY); node.style.left = `${object.x}px`; node.style.top = `${object.y}px`; };
+      const end = () => { node.removeEventListener('pointermove', move); node.removeEventListener('pointerup', end); persist(); };
+      node.addEventListener('pointermove', move); node.addEventListener('pointerup', end, { once: true });
+    });
+    els.gridHost.append(node);
+  }
   els.dimensions.textContent = sheet.rows + ' righe × ' + sheet.cols + ' colonne';
   updateFormulaBar();
 }
@@ -216,6 +305,89 @@ function applyStyle(patch) {
   sheet.cells[selectedAddress] = { raw: cell.raw ?? '', style: { ...(cell.style || {}), ...patch } };
   persist();
   renderGrid();
+}
+
+function setCellComment() {
+  const sheet = activeSheet(), cell = getCell(selectedAddress, sheet);
+  const comment = prompt('Nota o commento per la cella', cell.comment || '');
+  if (comment === null) return;
+  remember();
+  sheet.cells[selectedAddress] = { ...cell, comment: comment.trim(), style: { ...(cell.style || {}) } };
+  persist(); renderGrid();
+}
+
+function removeDuplicates() {
+  const sheet = activeSheet();
+  const seen = new Set(); const remove = [];
+  for (let row = 2; row <= sheet.rows; row++) {
+    const values = Array.from({ length: sheet.cols }, (_, index) => sheet.cells[columnName(index + 1) + row]?.raw ?? '');
+    if (values.every((value) => value === '')) continue;
+    const key = JSON.stringify(values);
+    if (seen.has(key)) remove.push(row); else seen.add(key);
+  }
+  if (!remove.length) return flash('Non ho trovato righe duplicate.');
+  if (!confirm(`Rimuovere ${remove.length} riga duplicate?`)) return;
+  remember();
+  for (const row of remove.reverse()) {
+    for (let current = row; current < sheet.rows; current++) {
+      for (let column = 1; column <= sheet.cols; column++) {
+        const from = columnName(column) + (current + 1), to = columnName(column) + current;
+        if (sheet.cells[from]) sheet.cells[to] = sheet.cells[from]; else delete sheet.cells[to];
+      }
+    }
+    for (let column = 1; column <= sheet.cols; column++) delete sheet.cells[columnName(column) + sheet.rows];
+    sheet.rows--;
+  }
+  persist(); renderGrid(); flash(`Rimosse ${remove.length} righe duplicate.`);
+}
+
+function findCell() {
+  const query = $('#findQuery').value.trim().toLocaleLowerCase('it');
+  if (!query) return flash('Scrivi il testo da cercare.');
+  const sheet = activeSheet();
+  const addresses = Object.keys(sheet.cells).sort((a, b) => { const x = parseAddress(a), y = parseAddress(b); return x.row - y.row || x.column - y.column; });
+  const match = addresses.find((address) => String(displayValue(sheet.cells[address], sheet)).toLocaleLowerCase('it').includes(query));
+  if (!match) return flash('Nessuna corrispondenza nel foglio.');
+  selectedAddress = match; $('#filterQuery').value = ''; renderGrid(); els.gridHost.querySelector(`[data-address="${match}"]`)?.focus();
+  flash(`Trovato in ${match}.`);
+}
+
+function applyConditionalFormat() {
+  const point = parseAddress(selectedAddress);
+  const threshold = Number(prompt(`Evidenzia le celle della colonna ${columnName(point.column)} inferiori a`, '100'));
+  if (!Number.isFinite(threshold)) return;
+  const fill = prompt('Colore esadecimale (es. #FFE2DE)', '#FFE2DE');
+  if (!/^#[0-9a-f]{6}$/i.test(fill || '')) return flash('Inserisci un colore esadecimale valido.');
+  remember();
+  const sheet = activeSheet();
+  sheet.conditionalRules ||= [];
+  sheet.conditionalRules = sheet.conditionalRules.filter((rule) => rule.column !== point.column);
+  sheet.conditionalRules.push({ column: point.column, operator: 'lt', threshold, fill });
+  persist(); renderGrid();
+}
+
+function makePivotSummary() {
+  const source = activeSheet();
+  const groups = new Map();
+  for (let row = 2; row <= source.rows; row++) {
+    const key = String(source.cells['A' + row]?.raw ?? '').trim();
+    const value = Number(String(source.cells['B' + row]?.raw ?? '').startsWith('=') ? evaluateFormula(source.cells['B' + row].raw, source) : source.cells['B' + row]?.raw);
+    if (!key || !Number.isFinite(value)) continue;
+    groups.set(key, (groups.get(key) || 0) + value);
+  }
+  if (!groups.size) return flash('Per il riepilogo servono categorie in A e numeri in B.');
+  addSheet();
+  const target = activeSheet();
+  target.name = (source.name + ' · Riepilogo').slice(0, 31);
+  target.cells = { A1: { raw: 'Categoria', style: { bold: true, fill: '#E4F4EC' } }, B1: { raw: 'Somma', style: { bold: true, fill: '#E4F4EC' } } };
+  [...groups.entries()].forEach(([name, value], index) => { target.cells['A' + (index + 2)] = { raw: name, style: {} }; target.cells['B' + (index + 2)] = { raw: value, style: { format: 'number' } }; });
+  target.rows = Math.max(ROWS, groups.size + 1); persist(); render(); flash('Creato un riepilogo pivot per categoria.');
+}
+
+function addVisualObject(type, data = {}) {
+  const sheet = activeSheet(); sheet.objects ||= [];
+  sheet.objects.push({ id: crypto.randomUUID(), type, x: 48, y: 50, ...data });
+  persist(); renderGrid();
 }
 
 function addSheet() {
@@ -319,16 +491,58 @@ function makeChart() {
     if (Number.isFinite(value)) data.push({ label: String(label).slice(0, 14), value });
   }
   if (!data.length || usedCols < 2) return flash('Inserisci etichette in A e numeri in B per creare un grafico.');
-  const width = 500, height = 220, base = 182, max = Math.max(1, ...data.map((item) => item.value));
-  const barWidth = Math.max(14, Math.min(38, 360 / data.length));
-  const gap = Math.max(6, Math.min(20, (370 - data.length * barWidth) / Math.max(1, data.length)));
-  const bars = data.map((item, index) => {
-    const x = 62 + index * (barWidth + gap);
-    const barHeight = Math.max(3, item.value / max * 138);
-    return '<rect x="' + x + '" y="' + (base - barHeight) + '" width="' + barWidth + '" height="' + barHeight + '" rx="4" fill="#72d5a4"/><text x="' + (x + barWidth / 2) + '" y="' + (base + 16) + '" text-anchor="middle" fill="#9aa8ba" font-size="10">' + escapeText(item.label) + '</text><text x="' + (x + barWidth / 2) + '" y="' + (base - barHeight - 7) + '" text-anchor="middle" fill="#dce8f2" font-size="9">' + escapeText(new Intl.NumberFormat('it-IT', { maximumFractionDigits: 1 }).format(item.value)) + '</text>';
-  }).join('');
-  els.chartPreview.innerHTML = '<svg viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="Grafico a colonne"><line x1="54" y1="' + base + '" x2="475" y2="' + base + '" stroke="#405065"/><line x1="54" y1="30" x2="54" y2="' + base + '" stroke="#405065"/>' + bars + '</svg>';
-  els.chartDialog.showModal();
+  const width = 500, height = 260, base = 220, max = Math.max(1, ...data.map((item) => item.value));
+  const type = $('#chartType').value;
+  const palette = ['#72d5a4', '#75a9ff', '#f5ba6b', '#d68cff', '#ff8181', '#64d1d8', '#bdcf63', '#f08ab4'];
+  let content = '';
+  if (type === 'pie' || type === 'doughnut') {
+    const positive = data.filter((item) => item.value > 0);
+    const total = positive.reduce((sum, item) => sum + item.value, 0);
+    if (!positive.length || total <= 0) return flash('Per il grafico a torta servono valori positivi.');
+    let angle = -Math.PI / 2;
+    content = positive.map((item, index) => {
+      const next = angle + item.value / total * Math.PI * 2;
+      const x1 = 175 + 90 * Math.cos(angle), y1 = 126 + 90 * Math.sin(angle);
+      const x2 = 175 + 90 * Math.cos(next), y2 = 126 + 90 * Math.sin(next);
+      const large = next - angle > Math.PI ? 1 : 0;
+      const path = `<path d="M 175 126 L ${x1.toFixed(1)} ${y1.toFixed(1)} A 90 90 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" fill="${palette[index % palette.length]}"/>`;
+      angle = next;
+      return path + `<rect x="300" y="${32 + index * 24}" width="12" height="12" rx="3" fill="${palette[index % palette.length]}"/><text x="320" y="${42 + index * 24}" fill="#dce8f2" font-size="11">${escapeText(item.label)} (${new Intl.NumberFormat('it-IT', { maximumFractionDigits: 1 }).format(item.value)})</text>`;
+    }).join('');
+    if (type === 'doughnut') content += '<circle cx="175" cy="126" r="44" fill="#161d27"/>';
+  } else if (type === 'line') {
+    const points = data.map((item, index) => ({ x: 58 + (data.length === 1 ? 0 : index * 382 / (data.length - 1)), y: 198 - item.value / max * 142 }));
+    content = '<line x1="48" y1="200" x2="466" y2="200" stroke="#405065"/><polyline fill="none" stroke="#72d5a4" stroke-width="3" points="' + points.map((point) => `${point.x},${point.y}`).join(' ') + '"/>' + points.map((point, index) => `<circle cx="${point.x}" cy="${point.y}" r="4" fill="#72d5a4"/><text x="${point.x}" y="218" text-anchor="middle" fill="#9aa8ba" font-size="9">${escapeText(data[index].label)}</text>`).join('');
+  } else if (type === 'bar') {
+    const barHeight = Math.max(8, Math.min(22, 170 / data.length));
+    content = data.map((item, index) => {
+      const y = 28 + index * (barHeight + 5), barWidth = item.value / max * 320;
+      return `<text x="46" y="${y + barHeight - 2}" text-anchor="end" fill="#9aa8ba" font-size="10">${escapeText(item.label)}</text><rect x="54" y="${y}" width="${barWidth}" height="${barHeight}" rx="4" fill="${palette[index % palette.length]}"/><text x="${62 + barWidth}" y="${y + barHeight - 2}" fill="#dce8f2" font-size="9">${escapeText(String(item.value))}</text>`;
+    }).join('');
+  } else {
+    const barWidth = Math.max(14, Math.min(38, 360 / data.length));
+    const gap = Math.max(6, Math.min(20, (370 - data.length * barWidth) / Math.max(1, data.length)));
+    content = data.map((item, index) => {
+      const x = 62 + index * (barWidth + gap), barHeight = Math.max(3, item.value / max * 158);
+      return `<rect x="${x}" y="${base - barHeight}" width="${barWidth}" height="${barHeight}" rx="4" fill="${palette[index % palette.length]}"/><text x="${x + barWidth / 2}" y="${base + 16}" text-anchor="middle" fill="#9aa8ba" font-size="10">${escapeText(item.label)}</text><text x="${x + barWidth / 2}" y="${base - barHeight - 7}" text-anchor="middle" fill="#dce8f2" font-size="9">${escapeText(String(item.value))}</text>`;
+    }).join('');
+    content = '<line x1="54" y1="' + base + '" x2="475" y2="' + base + '" stroke="#405065"/><line x1="54" y1="30" x2="54" y2="' + base + '" stroke="#405065"/>' + content;
+  }
+  els.chartPreview.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Grafico ${type}">${content}</svg>`;
+  if (!els.chartDialog.open) els.chartDialog.showModal();
+}
+
+function showFormulaCatalog() {
+  const groups = {
+    'Matematica': ['SUM', 'PRODUCT', 'ABS', 'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'TRUNC', 'MOD', 'INT', 'SIGN', 'CEILING', 'FLOOR', 'SQRT', 'POWER', 'EXP', 'LOG', 'LN', 'LOG10', 'PI', 'SIN', 'COS', 'TAN', 'ASIN', 'ACOS', 'ATAN', 'ATAN2', 'RADIANS', 'DEGREES', 'GCD', 'LCM'],
+    'Statistiche': ['AVERAGE', 'COUNT', 'COUNTA', 'COUNTBLANK', 'MIN', 'MAX', 'MEDIAN', 'LARGE', 'SMALL', 'COUNTIF', 'COUNTIFS', 'SUMIF', 'SUMIFS', 'AVERAGEIF', 'MAXIFS', 'MINIFS', 'SUMPRODUCT'],
+    'Logica': ['IF', 'IFERROR', 'AND', 'OR', 'NOT', 'TRUE', 'FALSE'],
+    'Ricerca': ['VLOOKUP', 'HLOOKUP', 'INDEX', 'MATCH'],
+    'Testo': ['LEN', 'LEFT', 'RIGHT', 'MID', 'LOWER', 'UPPER', 'PROPER', 'TRIM', 'CONCAT', 'CONCATENATE', 'TEXTJOIN', 'SUBSTITUTE', 'REPLACE', 'FIND', 'SEARCH', 'EXACT', 'VALUE'],
+    'Date e orari': ['TODAY', 'NOW', 'DATE', 'YEAR', 'MONTH', 'DAY', 'WEEKDAY', 'EOMONTH', 'TIME', 'TIMEVALUE']
+  };
+  $('#formulaCatalog').innerHTML = Object.entries(groups).map(([group, names]) => `<section><h3>${group}</h3><div>${names.map((name) => `<button type="button" data-formula="${name}">${name}</button>`).join('')}</div></section>`).join('');
+  if (!$('#formulaDialog').open) $('#formulaDialog').showModal();
 }
 
 $('#newButton').addEventListener('click', () => {
@@ -339,6 +553,8 @@ $('#newButton').addEventListener('click', () => {
   persist();
   render();
 });
+$('#pageLayoutButton').addEventListener('click', () => { applyPageLayout(); $('#pageLayoutDialog').showModal(); });
+$('#printSheetButton').addEventListener('click', printActiveSheet);
 $('#openButton').addEventListener('click', () => els.fileInput.click());
 $('#fileInput').addEventListener('change', () => { if (els.fileInput.files[0]) openWorkbook(els.fileInput.files[0]); });
 $('#xlsxButton').addEventListener('click', exportXlsx);
@@ -347,13 +563,62 @@ $('#addSheet').addEventListener('click', addSheet);
 $('#undoButton').addEventListener('click', undo);
 $('#redoButton').addEventListener('click', redo);
 $('#boldButton').addEventListener('click', () => applyStyle({ bold: !getCell(selectedAddress).style?.bold }));
+$('#italicButton').addEventListener('click', () => applyStyle({ italic: !getCell(selectedAddress).style?.italic }));
 $('#fillColor').addEventListener('input', (event) => applyStyle({ fill: event.target.value.toUpperCase() }));
+$('#textColor').addEventListener('input', (event) => applyStyle({ color: event.target.value.toUpperCase() }));
+$('#fontFamily').addEventListener('change', (event) => applyStyle({ fontFamily: event.target.value.replaceAll('"', '') }));
+$('#fontSize').addEventListener('change', (event) => applyStyle({ fontSize: Number(event.target.value) }));
+$('#cellAlignment').addEventListener('change', (event) => applyStyle({ align: event.target.value }));
 $('#numberFormat').addEventListener('change', (event) => applyStyle({ format: event.target.value }));
+$('#copyFormatButton').addEventListener('click', () => {
+  formatPainter = { ...(getCell(selectedAddress).style || {}) };
+  $('#copyFormatButton').classList.toggle('active', Boolean(formatPainter));
+  flash('Formato copiato. Seleziona la cella di destinazione.');
+});
+$('#filterQuery').addEventListener('input', renderGrid);
+$('#filterColumn').addEventListener('change', renderGrid);
+$('#findButton').addEventListener('click', findCell);
+$('#findQuery').addEventListener('keydown', (event) => { if (event.key === 'Enter') findCell(); });
+$('#conditionalButton').addEventListener('click', applyConditionalFormat);
+$('#removeDuplicatesButton').addEventListener('click', removeDuplicates);
+$('#hyperlinkButton').addEventListener('click', () => {
+  const url = prompt('Indirizzo web https:// o mailto:');
+  if (!url) return;
+  if (!/^(https?:\/\/|mailto:)/i.test(url)) return flash('Il collegamento deve iniziare con https:// o mailto:.');
+  const cell = getCell(selectedAddress); remember(); activeSheet().cells[selectedAddress] = { ...cell, style: { ...(cell.style || {}), hyperlink: url } }; persist(); renderGrid();
+});
+$('#commentButton').addEventListener('click', setCellComment);
+$('#visualButton').addEventListener('click', () => {
+  const choice = (prompt('Inserisci forma o simbolo: rettangolo, ellisse, triangolo, freccia, stella oppure un’icona Unicode', 'rettangolo') || '').trim();
+  if (!choice) return;
+  const shape = ['rettangolo', 'ellisse', 'triangolo'].includes(choice.toLocaleLowerCase('it'));
+  addVisualObject('shape', { text: shape ? choice : choice.slice(0, 12), shape: shape ? choice.toLocaleLowerCase('it') : 'label' });
+});
+$('#imageButton').addEventListener('click', () => $('#imageInput').click());
+$('#imageInput').addEventListener('change', () => {
+  const file = $('#imageInput').files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => addVisualObject('image', { src: String(reader.result), name: file.name });
+  reader.onerror = () => flash('Non riesco a leggere questo file immagine.');
+  reader.readAsDataURL(file); $('#imageInput').value = '';
+});
+$('#pivotButton').addEventListener('click', makePivotSummary);
 $('#sumButton').addEventListener('click', () => addFunction('SUM'));
 $('#averageButton').addEventListener('click', () => addFunction('AVERAGE'));
 $('#addRowButton').addEventListener('click', () => { remember(); activeSheet().rows = Math.min(1000, activeSheet().rows + 1); persist(); renderGrid(); });
 $('#addColumnButton').addEventListener('click', () => { remember(); activeSheet().cols = Math.min(120, activeSheet().cols + 1); persist(); renderGrid(); });
 $('#chartButton').addEventListener('click', makeChart);
+$('#chartType').addEventListener('change', () => { if (els.chartDialog.open) makeChart(); });
+$('#formulaHelpButton').addEventListener('click', showFormulaCatalog);
+$('#formulaCatalog').addEventListener('click', (event) => {
+  const functionButton = event.target.closest('[data-formula]');
+  if (!functionButton) return;
+  els.formula.value = '=' + functionButton.dataset.formula + '(';
+  $('#formulaDialog').close();
+  els.formula.focus();
+  els.formula.setSelectionRange(els.formula.value.length, els.formula.value.length);
+});
 $('#workbookName').addEventListener('change', () => { state.name = els.workbookName.value.trim() || 'Cartella di lavoro'; persist(); });
 els.formula.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter') return;
@@ -379,4 +644,10 @@ document.addEventListener('keydown', (event) => {
 });
 window.addEventListener('beforeunload', persist);
 render();
-
+installTutorial('Studio Fogli', [
+  'Inserisci i dati nella griglia; usa il campo fx per formule e riferimenti come =SUM(B2:B8).',
+  'Seleziona una cella per formattare carattere, colore, allineamento e formato numero. Copia formato applica lo stile a una cella successiva.',
+  'Filtra la colonna scelta, cerca nel foglio, aggiungi note, collegamenti, immagini o forme e rimuovi righe duplicate.',
+  'Il riepilogo pivot crea una nuova tabella di somme per categoria prendendo le categorie dalla colonna A e i numeri dalla B.',
+  'Esporta in XLSX o CSV. Le formule supportate sono incrementali e la compatibilità XLSX dipende dalle funzioni del file.'
+]);

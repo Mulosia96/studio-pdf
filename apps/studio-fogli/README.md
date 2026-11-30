@@ -5,10 +5,12 @@ Editor locale per fogli di calcolo, realizzato con Electron e Vite.
 ## Disponibile nella beta
 
 - Celle modificabili, più fogli, rinomina, inserimento di righe e colonne.
-- Formule locali: SUM, AVERAGE, COUNT, COUNTA, MIN, MAX, ABS, ROUND, IF, CONCAT, riferimenti e intervalli.
-- Formattazione di base: grassetto, colore di riempimento, numero, percentuale e valuta.
-- Grafico rapido a colonne, annulla/ripeti e salvataggio automatico locale.
-- Importazione ed esportazione di CSV e cartelle XLSX con celle, formule e formattazione essenziale.
+- Formule locali: funzioni matematiche, statistiche, logiche, testo, date e ricerca (tra cui SUMIFS, COUNTIFS, VLOOKUP, HLOOKUP, INDEX e MATCH), oltre a riferimenti e intervalli.
+- Formattazione: font, dimensioni, grassetto/corsivo, colori, allineamento, formato numero e copia formato.
+- Filtri per colonna, ricerca, note, collegamenti, rimozione duplicati, regole condizionali e oggetti visuali locali.
+- Grafici a colonne, barre, linee, torta e anello, oltre a riepiloghi per categoria.
+- Importazione/esportazione CSV e XLSX con formule, stili di cella, allineamento e colore del testo.
+- Guida integrata e controllo ortografico del browser nei campi di testo.
 
 ## Avvio
 
@@ -24,5 +26,4 @@ Per generare gli installer:
 
 ## Compatibilità
 
-La beta gestisce cartelle XLSX standard con dati, formule e stili semplici. Tabelle pivot, macro, grafici incorporati, query esterne, convalida, celle unite e alcune funzioni avanzate di Excel non vengono preservati. I file sono elaborati nel dispositivo; i dati di lavoro restano nel browser/app fino all’esportazione.
-
+La beta non implementa ancora il motore completo di Excel: le formule non incluse restituiscono `#NAME?`. Il riepilogo per categoria è statico e non una tabella pivot interattiva; grafici e oggetti visuali, note e collegamenti non sono ancora esportati tutti in XLSX. Macro, query esterne, convalida e celle unite non sono preservate. I file sono elaborati nel dispositivo.

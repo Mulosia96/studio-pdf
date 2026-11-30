@@ -1,10 +1,11 @@
 import { exportPptx, importPptx } from './pptx.js';
+import { installTutorial } from './tutorial.js';
 import './style.css';
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'studio-presentazioni-document-v1';
 const palettes = { midnight: ['#f4f7fb', '#172235'], meadow: ['#f2f8f3', '#153c31'], lavender: ['#f6f2fb', '#382a53'] };
-const ids = ['projectName', 'slideList', 'slideCounter', 'slideStage', 'stageScroll', 'speakerNotes', 'statusMessage', 'objectSummary', 'inspectorEmpty', 'inspectorFields', 'objectText', 'textColor', 'objectFill', 'fontSize', 'fontSizeLabel', 'textAlign', 'objectWidth', 'objectHeight', 'backgroundColor', 'themeSelect', 'pptxInput', 'imageInput', 'toast', 'presentOverlay', 'presentStage', 'presentCounter'];
+const ids = ['projectName', 'slideList', 'slideCounter', 'slideStage', 'stageScroll', 'speakerNotes', 'statusMessage', 'objectSummary', 'inspectorEmpty', 'inspectorFields', 'objectText', 'textColor', 'objectFill', 'fontSize', 'fontSizeLabel', 'textAlign', 'objectWidth', 'objectHeight', 'backgroundColor', 'themeSelect', 'pptxInput', 'imageInput', 'toast', 'presentOverlay', 'presentStage', 'presentCounter', 'fontFamily', 'objectFontFamily', 'highlightColor', 'objectAnimation', 'objectRotation', 'transitionSelect', 'toolbarTextAlign'];
 const el = Object.fromEntries(ids.map((id) => [id, $(id)]));
 if (location.hostname.endsWith('chatgpt.site')) {
   const brandLink = document.querySelector('.brand');
@@ -72,6 +73,7 @@ function render() {
   el.slideCounter.textContent = 'Diapositiva ' + (state.slides.findIndex((slide) => slide.id === activeSlideId) + 1) + ' di ' + state.slides.length;
   el.backgroundColor.value = activeSlide().background || '#f4f7fb';
   el.speakerNotes.value = activeSlide().notes || '';
+  el.transitionSelect.value = activeSlide().transition || 'none';
   renderSlides();
   renderStage(el.slideStage, activeSlide(), true);
   renderInspector();
@@ -124,6 +126,11 @@ function renderStage(host, slide, editable) {
       node.style.color = object.color || '#172235';
       node.style.fontSize = (object.fontSize || 28) + 'px';
       node.style.textAlign = object.align || 'left';
+      node.style.fontFamily = object.fontFamily || 'Arial, sans-serif';
+      node.style.fontWeight = object.bold ? '700' : '400';
+      node.style.fontStyle = object.italic ? 'italic' : 'normal';
+      node.style.textDecoration = object.underline ? 'underline' : 'none';
+      node.style.backgroundColor = object.highlight || 'transparent';
       node.style.background = object.transparent ? 'transparent' : object.fill || 'transparent';
       node.textContent = object.text || '';
     } else {
@@ -131,7 +138,12 @@ function renderStage(host, slide, editable) {
       node.style.borderColor = object.color || '#3478f6';
       if (object.shape === 'triangle') node.style.clipPath = 'polygon(50% 0, 100% 100%, 0 100%)';
       if (object.shape === 'ellipse') node.style.borderRadius = '50%';
+      if (object.shape === 'arrow') node.style.clipPath = 'polygon(0 30%, 65% 30%, 65% 0, 100% 50%, 65% 100%, 65% 70%, 0 70%)';
+      if (object.shape === 'diamond') node.style.clipPath = 'polygon(50% 0, 100% 50%, 50% 100%, 0 50%)';
+      if (object.shape === 'star') node.style.clipPath = 'polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 94%,50% 72%,21% 94%,32% 57%,2% 35%,39% 35%)';
     }
+    if (!editable && object.animation && object.animation !== 'none') node.classList.add(`animate-${object.animation}`);
+    node.style.transform = `rotate(${Number(object.rotation) || 0}deg)`;
     if (editable) {
       node.addEventListener('pointerdown', (event) => {
         if (event.target.classList.contains('object-grip')) return;
@@ -145,6 +157,10 @@ function renderStage(host, slide, editable) {
       grip.setAttribute('aria-label', 'Sposta elemento');
       grip.addEventListener('pointerdown', (event) => startMove(event, object));
       node.append(grip);
+    } else if (object.hyperlink) {
+      node.tabIndex = 0;
+      node.title = 'Apri collegamento: ' + object.hyperlink;
+      node.addEventListener('click', () => window.open(object.hyperlink, '_blank', 'noopener,noreferrer'));
     }
     host.append(node);
   });
@@ -185,6 +201,10 @@ function renderInspector() {
   el.fontSize.value = String(object.fontSize || 28);
   el.fontSizeLabel.textContent = (object.fontSize || 28) + ' pt';
   el.textAlign.value = object.align || 'left';
+  el.objectFontFamily.value = object.fontFamily || 'Arial';
+  el.objectAnimation.value = object.animation || 'none';
+  el.objectRotation.value = String(Number(object.rotation) || 0);
+  $('rotationLabel').textContent = `${Number(object.rotation) || 0}°`;
   el.objectWidth.value = Math.round(object.w || 20);
   el.objectHeight.value = Math.round(object.h || 15);
 }
@@ -197,6 +217,46 @@ function addObject(object) {
 }
 function addText(text, title = false) {
   addObject({ type: 'text', text, x: 10, y: title ? 16 : 42, w: title ? 72 : 66, h: title ? 25 : 24, fontSize: title ? 38 : 24, color: '#172235', fill: '#ffffff', transparent: true, align: 'left' });
+}
+function addShape() {
+  const selected = (prompt('Scegli una forma: rettangolo, ellisse, triangolo, freccia, rombo, stella', 'rettangolo') || '').toLocaleLowerCase('it');
+  const shape = ({ rettangolo: 'rect', ellisse: 'ellipse', triangolo: 'triangle', freccia: 'arrow', rombo: 'diamond', stella: 'star' })[selected];
+  if (!shape) return notify('Scegli una delle forme proposte.');
+  addObject({ type: 'shape', shape, x: 36, y: 34, w: 24, h: 23, color: '#3478f6', fill: '#dce8fa', transparent: false });
+}
+function addIcon() {
+  const symbols = ['★', '✓', '→', '✉', '⚙', '♥', '✦', '☀', '●', '◆', '⌂'];
+  const icon = (prompt(`Scegli un simbolo: ${symbols.join(' ')}`, '✦') || '').trim();
+  if (!symbols.includes(icon)) return notify('Scegli uno dei simboli elencati.');
+  addText(icon); const object = selectedObject();
+  Object.assign(object, { fontSize: 54, color: '#3478f6', x: 40, y: 35, w: 18, h: 22 }); persist(); render();
+}
+function addTable() {
+  const rows = Math.max(1, Math.min(6, Number(prompt('Numero righe della tabella (1–6)', '3')) || 3));
+  const cols = Math.max(1, Math.min(6, Number(prompt('Numero colonne (1–6)', '3')) || 3));
+  const cellW = Math.min(22, 66 / cols), cellH = Math.min(12, 36 / rows), startX = (100 - cellW * cols) / 2, startY = (100 - cellH * rows) / 2;
+  for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) addObject({ type: 'text', text: row === 0 ? `Intestazione ${col + 1}` : 'Cella', x: startX + col * cellW, y: startY + row * cellH, w: cellW, h: cellH, fontSize: 13, color: '#26384c', fill: row === 0 ? '#dfe9f4' : '#ffffff', transparent: false, align: 'center' });
+  notify(`Tabella ${rows} × ${cols} inserita come celle modificabili e spostabili.`);
+}
+async function toggleRecording() {
+  const button = $('recordPresentButton');
+  if (window.presentationRecorder?.state === 'recording') { window.presentationRecorder.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true });
+    const chunks = [];
+    const mimeType = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((type) => MediaRecorder.isTypeSupported(type));
+    const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    window.presentationRecorder = recorder;
+    recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+    recorder.onstop = () => {
+      stream.getTracks().forEach((track) => track.stop());
+      const blob = new Blob(chunks, { type: recorder.mimeType || 'video/webm' });
+      const url = URL.createObjectURL(blob), anchor = document.createElement('a');
+      anchor.href = url; anchor.download = `${(state.name || 'presentazione').replace(/[\\/:*?"<>|]/g, '-')}-registrazione.webm`; anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500); button.textContent = '● Registra'; notify('Registrazione esportata in formato WebM.');
+    };
+    recorder.start(500); button.textContent = '■ Ferma registrazione'; notify('Registrazione avviata. Scegli lo schermo o la finestra da catturare.');
+  } catch (error) { notify(`Registrazione non avviata: ${error.message}`); }
 }
 function newSlide() {
   const slide = { id: crypto.randomUUID(), background: '#f4f7fb', notes: '', objects: [] };
@@ -218,11 +278,17 @@ function showPresent() {
   presentIndex = state.slides.findIndex((slide) => slide.id === activeSlideId);
   el.presentOverlay.hidden = false;
   renderPresent();
+  el.presentOverlay.requestFullscreen?.().catch(() => {});
+}
+function stopPresent() {
+  el.presentOverlay.hidden = true;
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
 }
 function renderPresent() {
   const slide = state.slides[presentIndex];
   if (!slide) return;
   renderStage(el.presentStage, slide, false);
+  el.presentStage.className = `present-stage transition-${slide.transition || 'none'}`;
   el.presentCounter.textContent = (presentIndex + 1) + ' / ' + state.slides.length;
 }
 function movePresent(delta) {
@@ -280,12 +346,15 @@ $('duplicateSlideButton').addEventListener('click', duplicateSlide);
 $('deleteSlideButton').addEventListener('click', deleteSlide);
 $('addTitleButton').addEventListener('click', () => addText('Titolo della diapositiva', true));
 $('addTextButton').addEventListener('click', () => addText('Scrivi il tuo testo qui'));
-$('addShapeButton').addEventListener('click', () => addObject({ type: 'shape', shape: 'rect', x: 36, y: 34, w: 24, h: 23, fontSize: 24, color: '#3478f6', fill: '#dce8fa', transparent: false, align: 'center' }));
+$('addShapeButton').addEventListener('click', addShape);
+$('addIconButton').addEventListener('click', addIcon);
+$('addTableButton').addEventListener('click', addTable);
 $('addImageButton').addEventListener('click', () => el.imageInput.click());
 $('exportButton').addEventListener('click', exportFile);
 $('openButton').addEventListener('click', () => el.pptxInput.click());
 $('presentButton').addEventListener('click', showPresent);
-$('exitPresentButton').addEventListener('click', () => { el.presentOverlay.hidden = true; });
+$('exitPresentButton').addEventListener('click', stopPresent);
+$('recordPresentButton').addEventListener('click', toggleRecording);
 $('previousSlideButton').addEventListener('click', () => movePresent(-1));
 $('nextSlideButton').addEventListener('click', () => movePresent(1));
 $('removeObjectButton').addEventListener('click', () => {
@@ -320,6 +389,21 @@ el.fontSize.addEventListener('input', () => {
   persist(); renderStage(el.slideStage, activeSlide(), true);
 });
 el.textAlign.addEventListener('change', () => { if (selectedObject()) { selectedObject().align = el.textAlign.value; persist(); renderStage(el.slideStage, activeSlide(), true); } });
+el.toolbarTextAlign.addEventListener('change', () => { if (selectedObject()) { selectedObject().align = el.toolbarTextAlign.value; el.textAlign.value = el.toolbarTextAlign.value; persist(); renderStage(el.slideStage, activeSlide(), true); } });
+el.fontFamily.addEventListener('change', () => { if (selectedObject()) { selectedObject().fontFamily = el.fontFamily.value; el.objectFontFamily.value = el.fontFamily.value; persist(); renderStage(el.slideStage, activeSlide(), true); } });
+el.objectFontFamily.addEventListener('change', () => { if (selectedObject()) { selectedObject().fontFamily = el.objectFontFamily.value; el.fontFamily.value = el.objectFontFamily.value; persist(); renderStage(el.slideStage, activeSlide(), true); } });
+for (const [buttonId, property] of [['boldTextButton', 'bold'], ['italicTextButton', 'italic'], ['underlineTextButton', 'underline']]) {
+  $(buttonId).addEventListener('click', () => { if (!selectedObject() || selectedObject().type !== 'text') return notify('Seleziona prima un elemento di testo.'); selectedObject()[property] = !selectedObject()[property]; persist(); renderStage(el.slideStage, activeSlide(), true); renderInspector(); });
+}
+el.highlightColor.addEventListener('input', () => { if (selectedObject()?.type === 'text') { selectedObject().highlight = el.highlightColor.value; persist(); renderStage(el.slideStage, activeSlide(), true); } });
+el.objectAnimation.addEventListener('change', () => { if (selectedObject()) { selectedObject().animation = el.objectAnimation.value; persist(); } });
+el.objectRotation.addEventListener('input', () => { if (!selectedObject()) return; selectedObject().rotation = Number(el.objectRotation.value); $('rotationLabel').textContent = `${selectedObject().rotation}°`; persist(); renderStage(el.slideStage, activeSlide(), true); });
+el.transitionSelect.addEventListener('change', () => { activeSlide().transition = el.transitionSelect.value; persist(); });
+$('alignCenterButton').addEventListener('click', () => { const object = selectedObject(); if (!object) return notify('Seleziona un elemento da centrare.'); object.x = (100 - (object.w || 20)) / 2; object.y = (100 - (object.h || 15)) / 2; persist(); render(); });
+$('rotateLeftButton').addEventListener('click', () => { if (!selectedObject()) return notify('Seleziona un elemento da ruotare.'); selectedObject().rotation = ((Number(selectedObject().rotation) || 0) - 15) % 360; persist(); render(); });
+$('addLinkButton').addEventListener('click', () => { const object = selectedObject(); if (!object) return notify('Seleziona prima un elemento.'); const url = prompt('Indirizzo https:// o mailto:'); if (!url) return; if (!/^(https?:\/\/|mailto:)/i.test(url)) return notify('Il link deve iniziare con https:// o mailto:.'); object.hyperlink = url; persist(); notify('Collegamento associato all’elemento (attivo durante la presentazione).'); });
+$('addHeaderButton').addEventListener('click', () => addObject({ type: 'text', text: prompt('Testo intestazione', state.name) || 'Intestazione', x: 5, y: 3, w: 90, h: 8, fontSize: 14, color: '#617187', transparent: true, align: 'center' }));
+$('addFooterButton').addEventListener('click', () => addObject({ type: 'text', text: prompt('Testo piè di pagina', state.name) || 'Piè di pagina', x: 5, y: 90, w: 90, h: 7, fontSize: 12, color: '#617187', transparent: true, align: 'center' }));
 for (const [field, prop] of [[el.objectWidth, 'w'], [el.objectHeight, 'h']]) {
   field.addEventListener('change', () => {
     if (!selectedObject()) return;
@@ -347,7 +431,7 @@ el.pptxInput.addEventListener('change', async () => {
 });
 window.addEventListener('keydown', (event) => {
   if (!el.presentOverlay.hidden) {
-    if (event.key === 'Escape') el.presentOverlay.hidden = true;
+    if (event.key === 'Escape') stopPresent();
     if (event.key === 'ArrowRight' || event.key === ' ') movePresent(1);
     if (event.key === 'ArrowLeft') movePresent(-1);
     return;
@@ -355,4 +439,10 @@ window.addEventListener('keydown', (event) => {
   if ((event.key === 'Delete' || event.key === 'Backspace') && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) $('removeObjectButton').click();
 });
 render();
-
+installTutorial('Studio Presentazioni', [
+  'Aggiungi diapositive e inserisci titoli, testi, forme, icone, immagini o una tabella.',
+  'Seleziona un oggetto per cambiare font, stile, colore, allineamento, dimensioni, rotazione e animazione. Trascina il punto per riposizionarlo.',
+  'Scegli un tema e una transizione dal menu in alto. Le transizioni e le animazioni sono anteprime locali e possono essere semplificate nell’esportazione PPTX.',
+  'Avvia Presenta per usare lo schermo intero. Registra chiede di condividere una finestra o lo schermo e salva un video WebM.',
+  'Esporta PPTX per creare una copia modificabile. Verifica in PowerPoint gli elementi avanzati dopo l’esportazione.'
+]);

@@ -1,10 +1,11 @@
-name: Studio Office desktop packages
+name: Studio desktop packages
 
 on:
   push:
     branches: [main]
     paths:
       - 'apps/studio-fogli/**'
+      - 'apps/studio-immagini/**'
       - 'apps/studio-presentazioni/**'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -24,7 +25,7 @@ jobs:
             target: win
           - os: macos-latest
             target: mac
-    runs-on: [object Object]{{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -33,14 +34,15 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --no-frozen-lockfile
-      - run: pnpm --filter studio-fogli dist:[object Object]{{ matrix.target }}
-      - run: pnpm --filter studio-presentazioni dist:[object Object]{{ matrix.target }}
+      - run: pnpm --filter studio-fogli dist:${{ matrix.target }}
+      - run: pnpm --filter studio-immagini dist:${{ matrix.target }}
+      - run: pnpm --filter studio-presentazioni dist:${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
-          name: studio-office-[object Object]{{ matrix.target }}
+          name: studio-suite-${{ matrix.target }}
           path: |
             apps/studio-fogli/release/*
+            apps/studio-immagini/release/*
             apps/studio-presentazioni/release/*
           if-no-files-found: error
           retention-days: 14
-

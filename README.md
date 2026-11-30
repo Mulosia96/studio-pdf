@@ -6,11 +6,12 @@ Il repository contiene Studio PDF e gli altri prodotti desktop della suite Studi
 
 - Studio Suite: dashboard privata con accesso a tutti e sei i prodotti; demo su [Studio Suite](https://studio-suite-dashboard.smokyaloes9.chatgpt.site/) e sorgente in apps/studio-dashboard.
 - Studio PDF: editor PDF desktop locale, progetto principale nella radice del repository.
-- Studio Immagini: editor raster in [`image-app`](image-app/) e demo browser privata su [studio-immagini-demo](https://studio-immagini-demo.smokyaloes9.chatgpt.site/).
+- Studio Immagini: editor raster in [`apps/studio-immagini`](apps/studio-immagini/) e demo browser privata su [studio-immagini-demo](https://studio-immagini-demo.smokyaloes9.chatgpt.site/).
 - Studio Video 0.2: progetti portabili, MP4/WebM, formati social e controlli audio; sorgenti desktop in [`apps/studio-video`](apps/studio-video/) e demo browser privata su [studio-video-demo](https://studio-video-demo.smokyaloes9.chatgpt.site/).
 - Studio Documenti 0.2: apertura DOCX con rendering di pagina, ricerca/sostituzione, interlinea, indice, intestazioni/piè di pagina, numeri di pagina, tabelle, immagini, stampa PDF e salvataggio DOCX; sorgenti desktop in [`apps/studio-documenti`](apps/studio-documenti/).
-- Studio Fogli: editor locale con formule, più fogli, formattazione, grafici rapidi e import/export CSV/XLSX; sorgenti desktop in [`apps/studio-fogli`](apps/studio-fogli/) e demo nella dashboard.
-- Studio Presentazioni: editor locale per slide con testo, forme, immagini, presentazione e import/export PPTX di base; sorgenti desktop in [`apps/studio-presentazioni`](apps/studio-presentazioni/) e demo nella dashboard.
+- Studio Fogli: editor locale con formule, stili, filtri, ricerca, formattazione condizionale, grafici e import/export CSV/XLSX; sorgenti desktop in [`apps/studio-fogli`](apps/studio-fogli/) e demo nella dashboard.
+- Studio Presentazioni: editor locale per slide con oggetti, temi, transizioni, presentazione e import/export PPTX di base; sorgenti desktop in [`apps/studio-presentazioni`](apps/studio-presentazioni/) e demo nella dashboard.
+- Proposte di nomi per i sei prodotti: [`docs/idee-naming-suite.md`](docs/idee-naming-suite.md).
 
 Le app della suite sono sviluppate come prodotti separati. Le funzioni non ancora disponibili e i limiti di compatibilità sono indicati nel README di ciascun progetto.
 
@@ -74,4 +75,3 @@ La specifica di prodotto iniziale è disponibile in [`docs/Specifiche_prodotto_E
 - `src/main`: dialoghi file, scrittura della copia e finestra Electron.
 - `src/preload`: API IPC ristretta esposta al renderer.
 - `src/renderer`: interfaccia e motore PDF.js/pdf-lib.
-

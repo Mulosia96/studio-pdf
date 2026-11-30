@@ -16,6 +16,8 @@
       <button class="button quiet project-action" id="openProjectButton" title="Apri un progetto Studio Video">Apri progetto</button>
       <button class="button quiet project-action" id="saveProjectButton" title="Salva clip e modifiche in un progetto">Salva progetto</button>
         <button class="button quiet" id="importButton"><span class="button-icon">＋</span> Importa clip</button>
+        <button class="button quiet" id="importImageButton">＋ Immagine</button>
+        <button class="button quiet" id="importAudioButton">＋ Audio</button>
         <button class="button primary" id="exportButton" disabled><span class="button-icon">↗</span> Esporta video</button>
       </div>
     </header>
@@ -30,7 +32,7 @@
       </aside>
 
       <section class="editor-column">
-        <div class="preview-heading"><div><div class="eyebrow">ANTEPRIMA</div><h2>Monitor</h2></div><div class="preview-meta"><label class="mini-select"><span>FORMATO</span><select id="aspectRatio" aria-label="Formato video"><option value="16:9">16:9</option><option value="9:16">9:16</option><option value="1:1">1:1</option></select></label><label class="mini-select"><span>ESPORTA</span><select id="exportFormat" aria-label="Formato esportazione"><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><span id="previewResolution">1280 × 720</span></div></div>
+        <div class="preview-heading"><div><div class="eyebrow">ANTEPRIMA</div><h2>Monitor</h2></div><div class="preview-meta"><label class="mini-select"><span>EFFETTO</span><select id="videoEffect"><option value="none">Normale</option><option value="grayscale">Bianco e nero</option><option value="sepia">Seppia</option><option value="blur">Fuoco morbido</option></select></label><label class="mini-select"><span>FORMATO</span><select id="aspectRatio" aria-label="Formato video"><option value="16:9">16:9</option><option value="9:16">9:16</option><option value="1:1">1:1</option></select></label><label class="mini-select"><span>ESPORTA</span><select id="exportFormat" aria-label="Formato esportazione"><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><span id="previewResolution">1280 × 720</span></div></div>
         <div class="preview-stage" id="previewStage">
           <canvas id="previewCanvas" width="1280" height="720"></canvas>
           <div class="empty-preview" id="emptyPreview"><div class="play-glyph">▶</div><strong>La tua storia inizia qui</strong><span>Importa una clip per iniziare a montare.</span><button class="button primary" id="emptyImportButton">Importa video</button></div>
@@ -40,7 +42,7 @@
         <div class="transport-bar">
           <div class="transport-left"><button class="icon-button transport" id="skipBackButton" title="Inizio">|◀</button><button class="play-button" id="playButton" title="Riproduci / Pausa" disabled>▶</button><button class="icon-button transport" id="skipForwardButton" title="Fine">▶|</button><button class="icon-button transport" id="splitButton" title="Dividi la clip al cursore" disabled>✂</button></div>
           <div class="time-readout"><strong id="currentTime">00:00:00</strong><span> / </span><span id="durationTime">00:00:00</span></div>
-          <div class="transport-right"><button class="icon-button transport" id="addTitleButton" title="Aggiungi titolo" disabled>T<span>+</span></button><button class="icon-button transport" id="deleteButton" title="Elimina elemento" disabled>⌫</button><span class="zoom-label">ZOOM</span><input id="timelineZoom" type="range" min="35" max="140" value="75" aria-label="Zoom timeline" /></div>
+          <div class="transport-right"><button class="icon-button transport" id="addTitleButton" title="Aggiungi titolo" disabled>T<span>+</span></button><button class="icon-button transport" id="addShapeOverlayButton" title="Aggiungi forma" disabled>◇</button><button class="icon-button transport" id="deleteButton" title="Elimina elemento" disabled>⌫</button><span class="zoom-label">ZOOM</span><input id="timelineZoom" type="range" min="35" max="140" value="75" aria-label="Zoom timeline" /></div>
         </div>
         <section class="timeline-panel panel">
           <div class="timeline-top"><div class="timeline-title"><span class="eyebrow">MONTAGGIO</span><h2>Timeline <small id="timelineSummary">—</small></h2></div><div class="timeline-tools"><span class="snap-indicator"><i></i> Aggancio attivo</span><button class="icon-button small-icon" id="removeClipButton" title="Rimuovi clip selezionata" disabled>−</button></div></div>
@@ -48,6 +50,7 @@
             <div class="ruler-row"><div class="track-gutter ruler-gutter">TEMPO</div><div class="ruler" id="ruler"></div></div>
             <div class="timeline-lane"><div class="track-gutter"><span class="track-symbol video-symbol">▶</span><span>VIDEO</span><button class="lane-add" id="laneImportButton" title="Aggiungi clip video">＋</button></div><div class="track-area" id="videoTrack"><div class="lane-empty">Importa clip per aggiungerle alla timeline</div></div></div>
             <div class="timeline-lane title-lane"><div class="track-gutter"><span class="track-symbol title-symbol">T</span><span>TITOLI</span><button class="lane-add" id="laneTitleButton" title="Aggiungi titolo" disabled>＋</button></div><div class="track-area" id="titleTrack"><div class="lane-empty">I titoli compariranno qui</div></div></div>
+            <div class="timeline-lane audio-lane"><div class="track-gutter"><span class="track-symbol audio-symbol">♪</span><span>AUDIO</span><button class="lane-add" id="laneImportAudioButton" title="Aggiungi traccia audio">＋</button></div><div class="track-area" id="audioTrack"><div class="lane-empty">Importa audio per aggiungere musica o voce</div></div></div>
             <div class="playhead-line" id="playheadLine"><div class="playhead-cap"></div></div>
           </div>
           <div class="timeline-footer"><span>Trascina le clip per riordinarle</span><span><kbd>Spazio</kbd> riproduci &nbsp; <kbd>Delete</kbd> elimina elemento</span></div>
@@ -62,6 +65,8 @@
     </main>
     <footer class="statusbar"><span><i class="status-dot"></i> Pronto</span><span id="statusMessage">Studio Video elabora i file in locale.</span><span>VERSIONE 0.2.0</span></footer>
     <input type="file" id="videoInput" accept="video/*" multiple hidden />
+    <input type="file" id="imageInput" accept="image/*" multiple hidden />
+    <input type="file" id="audioInput" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac" multiple hidden />
     <input type="file" id="projectInput" accept=".svproj,application/json" hidden />
     <div class="media-pool" id="mediaPool" aria-hidden="true"></div>
     <div class="toast" id="toast" role="status"></div>

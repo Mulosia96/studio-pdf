@@ -6,9 +6,12 @@ Editor visuale locale di presentazioni per Windows e macOS.
 
 - Creazione, duplicazione, eliminazione e riordino delle diapositive.
 - Inserimento e riposizionamento di titoli, testi, forme e immagini.
-- Modifica di colore, riempimento, dimensioni, allineamento e ordine degli oggetti.
-- Temi e sfondi, note locali per chi presenta e modalità presentazione.
+- Modifica di font, stile, colore, riempimento, allineamento, rotazione e ordine degli oggetti.
+- Forme, icone, caselle di testo, tabelle semplici, collegamenti, intestazioni e piè di pagina.
+- Temi, transizioni, animazioni di anteprima, note locali e modalità presentazione a schermo intero.
+- Registrazione della presentazione in WebM tramite acquisizione dello schermo.
 - Importazione/esportazione PPTX con testo, immagini e forme semplici.
+- Guida integrata e controllo ortografico nei campi di testo.
 - Salvataggio automatico della bozza nel dispositivo.
 
 ## Avvio
@@ -23,5 +26,4 @@ Per creare gli installer Windows o macOS:
 
 ## Compatibilità
 
-Il supporto PPTX è pensato per presentazioni standard. Durante l’importazione, temi complessi, transizioni, animazioni, grafici, video, layout avanzati e alcune formattazioni possono essere semplificati. Le note vengono salvate nella bozza locale; non sono incluse nel PPTX esportato in questa beta.
-
+Il supporto PPTX è pensato per presentazioni standard. Tabelle e animazioni sono prototipi visivi; la registrazione crea WebM dallo schermo e dall’audio catturato, quando disponibile. Durante importazione/esportazione, temi complessi, grafici, video, layout avanzati, transizioni e formattazioni possono essere semplificati. Le note restano nella bozza locale.

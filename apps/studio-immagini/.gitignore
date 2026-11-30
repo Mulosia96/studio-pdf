@@ -1,0 +1,7 @@
+node_modules/
+out/
+release/
+renderer-public/codecs/heic/
+.tmp/
+.electron-builder-cache/
+.pnpm/

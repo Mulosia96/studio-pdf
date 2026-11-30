@@ -32,11 +32,21 @@
           <button class="tool-button" id="addTextButton">T<span>Testo</span></button>
           <button class="tool-button" id="addShapeButton">◇<span>Forma</span></button>
           <button class="tool-button" id="addImageButton">▧<span>Immagine</span></button>
+          <button class="tool-button" id="addTableButton">▦<span>Tabella</span></button>
+          <button class="tool-button" id="addIconButton">✦<span>Icona</span></button>
         </div>
+        <span class="tool-divider"></span>
+        <div class="tool-group text-tools"><select id="fontFamily" aria-label="Carattere"><option>Arial</option><option>Arial Black</option><option>Arial Narrow</option><option>Aptos</option><option>Calibri</option><option>Calibri Light</option><option>Cambria</option><option>Candara</option><option>Century Gothic</option><option>Comic Sans MS</option><option>Consolas</option><option>Franklin Gothic Medium</option><option>Georgia</option><option>Impact</option><option>Lucida Console</option><option>Lucida Sans Unicode</option><option>Palatino Linotype</option><option>Tahoma</option><option>Trebuchet MS</option><option>Verdana</option><option>"Courier New"</option><option>"Segoe UI"</option><option>"Times New Roman"</option></select><button class="tool-button" id="boldTextButton" title="Grassetto">B</button><button class="tool-button" id="italicTextButton" title="Corsivo">I</button><button class="tool-button" id="underlineTextButton" title="Sottolineato">U</button><label class="background-label" title="Evidenziatore">▰<input type="color" id="highlightColor" value="#fff09c"></label><select id="toolbarTextAlign" aria-label="Allineamento testo"><option value="left">Sinistra</option><option value="center">Centro</option><option value="right">Destra</option><option value="justify">Giustifica</option></select></div>
         <span class="tool-divider"></span>
         <label class="theme-label">Tema<select id="themeSelect"><option value="midnight">Blu notte</option><option value="meadow">Verde chiaro</option><option value="lavender">Lavanda</option></select></label>
         <label class="background-label">Sfondo<input type="color" id="backgroundColor" value="#f4f7fb"></label>
         <span class="toolbar-spacer"></span>
+        <label class="theme-label">Transizione<select id="transitionSelect"><option value="none">Nessuna</option><option value="fade">Dissolvenza</option><option value="slide">Scorrimento</option><option value="zoom">Zoom</option></select></label>
+        <button class="tool-button compact" id="alignCenterButton" title="Centra elemento">◎<span>Centra</span></button>
+        <button class="tool-button compact" id="rotateLeftButton" title="Ruota di 15°">↶<span>Ruota</span></button>
+        <button class="tool-button compact" id="addLinkButton" title="Collegamento ipertestuale">↗<span>Link</span></button>
+        <button class="tool-button compact" id="addHeaderButton" title="Inserisci intestazione">⌃<span>Intestazione</span></button>
+        <button class="tool-button compact" id="addFooterButton" title="Inserisci piè di pagina">⌄<span>Piè di pagina</span></button>
         <button class="tool-button compact" id="sendBackButton" title="Porta indietro">↓<span>Indietro</span></button>
         <button class="tool-button compact" id="bringFrontButton" title="Porta avanti">↑<span>Avanti</span></button>
         <button class="tool-button compact" id="removeObjectButton" title="Elimina elemento">⌫<span>Elimina</span></button>
@@ -53,6 +63,9 @@
       <div class="inspector-empty" id="inspectorEmpty"><div class="select-mark">↖</div><strong>Seleziona un elemento</strong><p>Puoi modificarne testo, posizione, colore e dimensione.</p></div>
       <div class="inspector-fields" id="inspectorFields" hidden>
         <label class="field-label">Testo<textarea id="objectText" rows="5" placeholder="Scrivi qui il testo"></textarea></label>
+        <label class="field-label">Carattere oggetto<select id="objectFontFamily"><option>Arial</option><option>Aptos</option><option>Calibri</option><option>Georgia</option><option>Verdana</option><option>"Times New Roman"</option></select></label>
+        <label class="field-label">Animazione<select id="objectAnimation"><option value="none">Nessuna</option><option value="fade">Dissolvenza</option><option value="rise">Entrata dal basso</option><option value="zoom">Zoom</option></select></label>
+        <label class="field-label">Rotazione <span id="rotationLabel">0°</span><input type="range" id="objectRotation" min="-180" max="180" value="0"></label>
         <div class="two-fields"><label class="field-label">Colore testo<input type="color" id="textColor" value="#172235"></label><label class="field-label">Riempimento<input type="color" id="objectFill" value="#9be7c2"></label></div>
         <label class="field-label">Dimensione carattere <span id="fontSizeLabel">28 pt</span><input type="range" id="fontSize" min="12" max="68" value="28"></label>
         <label class="field-label">Allineamento<select id="textAlign"><option value="left">Sinistra</option><option value="center">Centro</option><option value="right">Destra</option></select></label>
@@ -65,8 +78,7 @@
   <input type="file" id="pptxInput" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden>
   <input type="file" id="imageInput" accept="image/*" hidden>
   <div class="toast" id="toast" role="status"></div>
-  <div class="present-overlay" id="presentOverlay" hidden><button id="exitPresentButton" class="exit-present">Esci dalla presentazione · Esc</button><div id="presentStage" class="present-stage"></div><div class="present-controls"><button id="previousSlideButton" aria-label="Diapositiva precedente">‹</button><span id="presentCounter">1 / 2</span><button id="nextSlideButton" aria-label="Diapositiva successiva">›</button></div></div>
+  <div class="present-overlay" id="presentOverlay" hidden><button id="exitPresentButton" class="exit-present">Esci dalla presentazione · Esc</button><button id="recordPresentButton" class="exit-present record-present">● Registra</button><div id="presentStage" class="present-stage"></div><div class="present-controls"><button id="previousSlideButton" aria-label="Diapositiva precedente">‹</button><span id="presentCounter">1 / 2</span><button id="nextSlideButton" aria-label="Diapositiva successiva">›</button></div></div>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>
-

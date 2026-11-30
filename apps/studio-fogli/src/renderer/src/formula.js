@@ -44,7 +44,8 @@ function tokenize(source) {
   return tokens;
 }
 
-const flatten = (values) => values.flat(Infinity);
+const isRange = (value) => Boolean(value && typeof value === 'object' && value.__studioRange);
+const flatten = (values) => values.flat(Infinity).flatMap((value) => isRange(value) ? flatten(value.values) : [value]);
 
 function numberValue(value) {
   if (typeof value === 'number') return value;
@@ -81,11 +82,13 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
       const top = Math.min(a.row, b.row), bottom = Math.max(a.row, b.row);
       const left = Math.min(a.column, b.column), right = Math.max(a.column, b.column);
       if ((bottom - top + 1) * (right - left + 1) > 5000) return '#VALUE!';
-      const cells = [];
+      const values = [];
       for (let row = top; row <= bottom; row++) {
-        for (let column = left; column <= right; column++) cells.push(resolve(columnName(column) + row));
+        const current = [];
+        for (let column = left; column <= right; column++) current.push(resolve(columnName(column) + row));
+        values.push(current);
       }
-      return cells;
+      return { __studioRange: true, values, rows: bottom - top + 1, cols: right - left + 1 };
     };
     const resolve = (address) => {
       if (stack.has(address)) return '#CYCLE!';
@@ -117,8 +120,10 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
         return resolve(token.value);
       }
       if (token.type === 'name') {
-        if (token.value === 'TRUE') return true;
-        if (token.value === 'FALSE') return false;
+        if (token.value === 'TRUE' || token.value === 'FALSE') {
+          if (eat('(')) eat(')');
+          return token.value === 'TRUE';
+        }
         if (!eat('(')) throw new Error('#NAME?');
         const args = [];
         if (!eat(')')) {
@@ -183,20 +188,129 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
 function callFunction(name, args) {
   const values = flatten(args);
   const error = values.find((value) => typeof value === 'string' && value.startsWith('#'));
-  if (error) return error;
+  if (error && name !== 'IFERROR') return error;
   const numbers = values.map(numberValue).filter(Number.isFinite);
+  const range = args[0];
+  const matrix = isRange(range) ? range.values : Array.isArray(range) ? range : null;
+  const criterionMatches = (value, criterion) => {
+    const expression = String(criterion ?? '');
+    const match = /^(>=|<=|<>|>|<|=)(.*)$/.exec(expression);
+    if (!match) return String(value ?? '').toLocaleLowerCase() === expression.toLocaleLowerCase();
+    const right = numberValue(match[2]);
+    const left = numberValue(value);
+    if (!Number.isFinite(left) || !Number.isFinite(right)) return ({ '=': String(value) === match[2], '<>': String(value) !== match[2] })[match[1]] || false;
+    return ({ '>': left > right, '<': left < right, '>=': left >= right, '<=': left <= right, '=': left === right, '<>': left !== right })[match[1]];
+  };
+  const dateSerial = (date) => (date.getTime() - Date.UTC(1899, 11, 30)) / 86400000;
+  const numeric = (index, fallback = 0) => numberValue(args[index] ?? fallback);
   switch (name) {
     case 'SUM': return numbers.reduce((sum, value) => sum + value, 0);
     case 'AVERAGE': return numbers.length ? numbers.reduce((sum, value) => sum + value, 0) / numbers.length : '#DIV/0!';
     case 'COUNT': return values.filter((value) => value !== '' && Number.isFinite(numberValue(value))).length;
     case 'COUNTA': return values.filter((value) => value !== '' && value != null).length;
+    case 'COUNTBLANK': return flatten([args[0]]).filter((value) => value === '' || value == null).length;
     case 'MIN': return numbers.length ? Math.min(...numbers) : 0;
     case 'MAX': return numbers.length ? Math.max(...numbers) : 0;
+    case 'MEDIAN': { const sorted = numbers.sort((a, b) => a - b); const middle = Math.floor(sorted.length / 2); return sorted.length ? (sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2) : '#NUM!'; }
+    case 'LARGE': { const sorted = [...numbers].sort((a, b) => b - a); return sorted[numeric(1, 1) - 1] ?? '#NUM!'; }
+    case 'SMALL': { const sorted = [...numbers].sort((a, b) => a - b); return sorted[numeric(1, 1) - 1] ?? '#NUM!'; }
+    case 'AVERAGEIF': { const criteria = flatten([args[0]]), matched = criteria.map((value, index) => criterionMatches(value, args[1]) ? numberValue(flatten([args[2] ?? args[0]])[index]) : NaN).filter(Number.isFinite); return matched.length ? matched.reduce((sum, value) => sum + value, 0) / matched.length : '#DIV/0!'; }
+    case 'SUMIFS': case 'COUNTIFS': {
+      const base = flatten([name === 'SUMIFS' ? args[0] : null]);
+      const ranges = [];
+      for (let index = name === 'SUMIFS' ? 1 : 0; index + 1 < args.length; index += 2) ranges.push({ values: flatten([args[index]]), criterion: args[index + 1] });
+      const length = name === 'SUMIFS' ? base.length : Math.min(...ranges.map((range) => range.values.length));
+      if (!ranges.length) return '#VALUE!';
+      const matches = Array.from({ length }, (_, index) => ranges.every((range) => criterionMatches(range.values[index], range.criterion)) ? index : -1).filter((index) => index >= 0);
+      return name === 'COUNTIFS' ? matches.length : matches.reduce((sum, index) => sum + numberValue(base[index]), 0);
+    }
+    case 'MAXIFS': case 'MINIFS': {
+      const target = flatten([args[0]]), ranges = [];
+      for (let index = 1; index + 1 < args.length; index += 2) ranges.push({ values: flatten([args[index]]), criterion: args[index + 1] });
+      const matched = target.filter((_value, index) => ranges.every((range) => criterionMatches(range.values[index], range.criterion))).map(numberValue).filter(Number.isFinite);
+      return matched.length ? (name === 'MAXIFS' ? Math.max(...matched) : Math.min(...matched)) : 0;
+    }
     case 'ABS': return Math.abs(numberValue(args[0]));
     case 'ROUND': {
       const scale = 10 ** Math.max(0, Math.min(10, numberValue(args[1] ?? 0)));
       return Math.round(numberValue(args[0]) * scale) / scale;
     }
+    case 'ROUNDUP': { const scale = 10 ** Math.max(0, Math.min(10, numeric(1))); return Math.sign(numeric(0)) * Math.ceil(Math.abs(numeric(0)) * scale) / scale; }
+    case 'ROUNDDOWN': { const scale = 10 ** Math.max(0, Math.min(10, numeric(1))); return Math.sign(numeric(0)) * Math.floor(Math.abs(numeric(0)) * scale) / scale; }
+    case 'PRODUCT': return numbers.reduce((product, value) => product * value, 1);
+    case 'MOD': return numeric(1) === 0 ? '#DIV/0!' : numeric(0) % numeric(1);
+    case 'INT': return Math.floor(numeric(0));
+    case 'TRUNC': { const factor = 10 ** Math.max(0, Math.min(10, numeric(1))); return Math.trunc(numeric(0) * factor) / factor; }
+    case 'SIGN': return Math.sign(numeric(0));
+    case 'CEILING': return numeric(1) === 0 ? 0 : Math.ceil(numeric(0) / numeric(1)) * numeric(1);
+    case 'FLOOR': return numeric(1) === 0 ? 0 : Math.floor(numeric(0) / numeric(1)) * numeric(1);
+    case 'GCD': return numbers.reduce((a, b) => { let x = Math.abs(a), y = Math.abs(b); while (y) [x, y] = [y, x % y]; return x; }, 0);
+    case 'LCM': return numbers.reduce((a, b) => { if (!a || !b) return 0; let x = Math.abs(a), y = Math.abs(b); while (y) [x, y] = [y, x % y]; return Math.abs(a * b) / x; }, 1);
+    case 'SQRT': return numeric(0) < 0 ? '#NUM!' : Math.sqrt(numeric(0));
+    case 'POWER': return numeric(0) ** numeric(1);
+    case 'EXP': return Math.exp(numeric(0));
+    case 'LOG': return Math.log(numeric(0)) / Math.log(numeric(1, 10));
+    case 'LN': return numeric(0) <= 0 ? '#NUM!' : Math.log(numeric(0));
+    case 'LOG10': return numeric(0) <= 0 ? '#NUM!' : Math.log10(numeric(0));
+    case 'SIN': return Math.sin(numeric(0));
+    case 'COS': return Math.cos(numeric(0));
+    case 'TAN': return Math.tan(numeric(0));
+    case 'ASIN': return Math.asin(numeric(0));
+    case 'ACOS': return Math.acos(numeric(0));
+    case 'ATAN': return Math.atan(numeric(0));
+    case 'ATAN2': return Math.atan2(numeric(0), numeric(1));
+    case 'RADIANS': return numeric(0) * Math.PI / 180;
+    case 'DEGREES': return numeric(0) * 180 / Math.PI;
+    case 'SUMPRODUCT': { const arrays = args.map((arg) => flatten([arg])); if (!arrays.length) return 0; const length = Math.min(...arrays.map((array) => array.length)); return Array.from({ length }, (_, index) => arrays.reduce((product, array) => product * numberValue(array[index]), 1)).reduce((sum, value) => sum + value, 0); }
+    case 'PI': return Math.PI;
+    case 'AND': return args.every(Boolean);
+    case 'OR': return args.some(Boolean);
+    case 'NOT': return !args[0];
+    case 'IFERROR': return typeof args[0] === 'string' && args[0].startsWith('#') ? args[1] ?? '' : args[0];
+    case 'COUNTIF': return flatten([args[0]]).filter((value) => criterionMatches(value, args[1])).length;
+    case 'SUMIF': return flatten([args[0]]).reduce((sum, value, index) => criterionMatches(value, args[1]) ? sum + numberValue(flatten([args[2] ?? args[0]])[index]) : sum, 0);
+    case 'VLOOKUP': {
+      if (!matrix) return '#VALUE!';
+      const row = matrix.find((entry) => criterionMatches(entry[0], args[1]));
+      const index = Math.max(1, numeric(2, 1)) - 1;
+      return row?.[index] ?? (args[3] === false ? '#N/A' : '');
+    }
+    case 'HLOOKUP': {
+      if (!matrix) return '#VALUE!';
+      const col = matrix[0]?.findIndex((value) => criterionMatches(value, args[1])) ?? -1;
+      const index = Math.max(1, numeric(2, 1)) - 1;
+      return col < 0 ? (args[3] === false ? '#N/A' : '') : matrix[index]?.[col] ?? '#REF!';
+    }
+    case 'INDEX': {
+      if (!matrix) return '#VALUE!';
+      return matrix[Math.max(1, numeric(1, 1)) - 1]?.[Math.max(1, numeric(2, 1)) - 1] ?? '#REF!';
+    }
+    case 'MATCH': return flatten([args[1]]).findIndex((value) => criterionMatches(value, args[0])) + 1 || '#N/A';
+    case 'LEN': return String(args[0] ?? '').length;
+    case 'LEFT': return String(args[0] ?? '').slice(0, Math.max(0, numeric(1, 1)));
+    case 'RIGHT': return String(args[0] ?? '').slice(-Math.max(0, numeric(1, 1)));
+    case 'MID': return String(args[0] ?? '').slice(Math.max(0, numeric(1, 1) - 1), Math.max(0, numeric(1, 1) - 1) + Math.max(0, numeric(2)));
+    case 'LOWER': return String(args[0] ?? '').toLocaleLowerCase();
+    case 'UPPER': return String(args[0] ?? '').toLocaleUpperCase();
+    case 'PROPER': return String(args[0] ?? '').toLocaleLowerCase().replace(/(^|\s)(\p{L})/gu, (_all, space, letter) => space + letter.toLocaleUpperCase());
+    case 'TRIM': return String(args[0] ?? '').trim().replace(/\s+/g, ' ');
+    case 'CONCATENATE': return flatten(args).join('');
+    case 'SUBSTITUTE': return String(args[0] ?? '').split(String(args[1] ?? '')).join(String(args[2] ?? ''));
+    case 'REPLACE': { const text = String(args[0] ?? ''); const start = Math.max(0, numeric(1, 1) - 1); return text.slice(0, start) + String(args[3] ?? '').slice(0, Math.max(0, numeric(2))) + text.slice(start + Math.max(0, numeric(2))); }
+    case 'FIND': case 'SEARCH': { const haystack = String(args[1] ?? ''), needle = String(args[0] ?? ''); const source = name === 'SEARCH' ? haystack.toLocaleLowerCase() : haystack; const query = name === 'SEARCH' ? needle.toLocaleLowerCase() : needle; const index = source.indexOf(query, Math.max(0, numeric(2, 1) - 1)); return index < 0 ? '#VALUE!' : index + 1; }
+    case 'EXACT': return String(args[0] ?? '') === String(args[1] ?? '');
+    case 'VALUE': { const parsed = Number(String(args[0] ?? '').replace(',', '.')); return Number.isFinite(parsed) ? parsed : '#VALUE!'; }
+    case 'TEXTJOIN': { const delimiter = String(args[0] ?? ''); const ignoreEmpty = Boolean(args[1]); const joined = flatten(args.slice(2)).filter((value) => !ignoreEmpty || value !== '').map((value) => String(value ?? '')); return joined.join(delimiter); }
+    case 'TODAY': return Math.floor(dateSerial(new Date()));
+    case 'NOW': return dateSerial(new Date());
+    case 'DATE': return dateSerial(new Date(Date.UTC(numeric(0), numeric(1) - 1, numeric(2))));
+    case 'YEAR': return new Date(Date.UTC(1899, 11, 30) + numeric(0) * 86400000).getUTCFullYear();
+    case 'MONTH': return new Date(Date.UTC(1899, 11, 30) + numeric(0) * 86400000).getUTCMonth() + 1;
+    case 'DAY': return new Date(Date.UTC(1899, 11, 30) + numeric(0) * 86400000).getUTCDate();
+    case 'WEEKDAY': { const date = new Date(Date.UTC(1899, 11, 30) + numeric(0) * 86400000); const mode = numeric(1, 1); const day = date.getUTCDay(); return mode === 2 ? (day || 7) : day + 1; }
+    case 'EOMONTH': { const date = new Date(Date.UTC(1899, 11, 30) + numeric(0) * 86400000); return dateSerial(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + numeric(1) + 1, 0))); }
+    case 'TIME': return (numeric(0) * 3600 + numeric(1) * 60 + numeric(2)) / 86400;
+    case 'TIMEVALUE': { const match = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(args[0] ?? '')); return match ? (Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3] || 0)) / 86400 : '#VALUE!'; }
     case 'IF': return args[0] ? args[1] ?? true : args[2] ?? false;
     case 'CONCAT': return values.join('');
     default: return '#NAME?';
@@ -215,4 +329,3 @@ export function displayValue(cell, sheet) {
   }
   return value == null ? '' : String(value);
 }
-

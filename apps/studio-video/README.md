@@ -7,6 +7,8 @@ Demo browser privata: [apri Studio Video](https://studio-video-demo.smokyaloes9.
 ## Funzioni
 
 - Importa video dal dispositivo, visualizzali in anteprima, riordinali, tagliali e dividili nella timeline.
+- Importa immagini come clip fisse e audio su una traccia dedicata; trascina i clip per riposizionarli.
+- Aggiungi titoli e forme, filtri immagine e transizioni di base tra clip.
 - Aggiungi titoli modificabili e spostabili direttamente sul monitor.
 - Salva e riapri un file `.svproj`: contiene i file video originali, i tagli, i titoli, il volume e le impostazioni del progetto. Non servono più i video nel percorso originale.
 - Esporta in MP4 o WebM. Il formato MP4 viene generato localmente dal montaggio WebM con FFmpeg WebAssembly.
@@ -14,6 +16,7 @@ Demo browser privata: [apri Studio Video](https://studio-video-demo.smokyaloes9.
 - Imposta il volume di ogni clip (0–200%) e aggiungi dissolvenze audio in entrata e in uscita.
 - Usa `Spazio` per riprodurre o mettere in pausa, `Canc` per eliminare e `Ctrl/Cmd+S` per salvare.
 - I file restano sul dispositivo; non vengono caricati su un servizio online.
+- Guida integrata e controllo ortografico per titoli e campi di testo.
 
 ## Formati e limiti
 

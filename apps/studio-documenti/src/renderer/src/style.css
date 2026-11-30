@@ -113,6 +113,9 @@ button { color: inherit; cursor: pointer; }
 .editor th { background: #eef2f8; font-weight: 700; }
 .editor img { max-width: 100%; height: auto; border-radius: 2px; vertical-align: middle; }
 .editor a { color: #5d56c4; text-decoration: underline; }
+.editor .studio-text-box { min-height: 48px; margin: 12px 0; padding: 12px 14px; border: 1px solid #aeb8c8; border-radius: 5px; background: #fbfcff; }
+.editor .studio-footnotes { margin-top: 34px; padding-top: 10px; border-top: 1px solid #9da7b5; font-size: 9pt; }
+.editor .studio-shape, .editor .studio-icon { vertical-align: middle; }
 .generated-toc { margin: 14px 0 20px; padding: 16px 20px; border: 1px solid #e4e7ed; border-radius: 7px; background: #fafbfe; }
 .generated-toc > p { margin-top: 0; }
 .generated-toc ol { margin: 7px 0 0; }
@@ -186,3 +189,5 @@ button { color: inherit; cursor: pointer; }
   .page-break { break-before: page; border: 0; }
   .page-break span { display: none; }
 }
+
+@media print{@page numbered{margin:.82in 1in;@bottom-right{content:'Pagina ' counter(page);color:#697386;font:9pt Arial,sans-serif}}.paper.print-numbered{page:numbered}.paper.print-numbered .print-page-number{display:none!important}}

@@ -136,12 +136,14 @@ function esc(value) {
 }
 function rgb(hex) { return (hex || '#172235').replace('#', '').toUpperCase(); }
 function xfrm(obj) {
-  return '<a:xfrm><a:off x="' + Math.round((obj.x || 0) / 100 * 13.333333 * EMU) + '" y="' + Math.round((obj.y || 0) / 100 * 7.5 * EMU) + '"/><a:ext cx="' + Math.round((obj.w || 20) / 100 * 13.333333 * EMU) + '" cy="' + Math.round((obj.h || 15) / 100 * 7.5 * EMU) + '"/></a:xfrm>';
+  const rotation = Number(obj.rotation) ? ' rot="' + Math.round(Number(obj.rotation) * 60000) + '"' : '';
+  return '<a:xfrm' + rotation + '><a:off x="' + Math.round((obj.x || 0) / 100 * 13.333333 * EMU) + '" y="' + Math.round((obj.y || 0) / 100 * 7.5 * EMU) + '"/><a:ext cx="' + Math.round((obj.w || 20) / 100 * 13.333333 * EMU) + '" cy="' + Math.round((obj.h || 15) / 100 * 7.5 * EMU) + '"/></a:xfrm>';
 }
 function shapeXml(obj, index) {
-  const preset = obj.shape === 'ellipse' ? 'ellipse' : obj.shape === 'triangle' ? 'triangle' : 'rect';
+  const preset = ({ ellipse: 'ellipse', triangle: 'triangle', arrow: 'rightArrow', diamond: 'diamond', star: 'star5' })[obj.shape] || 'rect';
   const fill = obj.transparent ? '<a:noFill/>' : '<a:solidFill><a:srgbClr val="' + rgb(obj.fill) + '"/></a:solidFill>';
-  const text = obj.text ? '<p:txBody><a:bodyPr wrap="square" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="' + (obj.align === 'center' ? 'ctr' : obj.align === 'right' ? 'r' : 'l') + '"/><a:r><a:rPr lang="it-IT" sz="' + Math.round((obj.fontSize || 28) * 100) + '" dirty="0"><a:solidFill><a:srgbClr val="' + rgb(obj.color) + '"/></a:solidFill><a:latin typeface="Aptos"/></a:rPr><a:t>' + esc(obj.text) + '</a:t></a:r><a:endParaRPr lang="it-IT"/></a:p></p:txBody>' : '';
+  const align = obj.align === 'center' ? 'ctr' : obj.align === 'right' ? 'r' : obj.align === 'justify' ? 'just' : 'l';
+  const text = obj.text ? '<p:txBody><a:bodyPr wrap="square" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="' + align + '"/><a:r><a:rPr lang="it-IT" sz="' + Math.round((obj.fontSize || 28) * 100) + '" dirty="0"' + (obj.bold ? ' b="1"' : '') + (obj.italic ? ' i="1"' : '') + (obj.underline ? ' u="sng"' : '') + '><a:solidFill><a:srgbClr val="' + rgb(obj.color) + '"/></a:solidFill><a:latin typeface="' + esc(obj.fontFamily || 'Aptos') + '"/></a:rPr><a:t>' + esc(obj.text) + '</a:t></a:r><a:endParaRPr lang="it-IT"/></a:p></p:txBody>' : '';
   return '<p:sp><p:nvSpPr><p:cNvPr id="' + index + '" name="Oggetto ' + index + '"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>' + xfrm(obj) + '<a:prstGeom prst="' + preset + '"><a:avLst/></a:prstGeom>' + fill + '<a:ln w="19050"><a:solidFill><a:srgbClr val="' + rgb(obj.color || '#3478f6') + '"/></a:solidFill></a:ln></p:spPr>' + text + '</p:sp>';
 }
 function imageXml(obj, index, relId) {
@@ -149,7 +151,8 @@ function imageXml(obj, index, relId) {
 }
 function slideXml(slide, index, mediaIds) {
   const contents = slide.objects.map((obj, j) => obj.type === 'image' ? imageXml(obj, j + 2, mediaIds[j]) : shapeXml(obj, j + 2)).join('');
-  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld xmlns:a="' + NS.a + '" xmlns:r="' + NS.r + '" xmlns:p="' + NS.p + '" showMasterSp="0"><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="' + rgb(slide.background) + '"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>' + contents + '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>';
+  const transition = slide.transition === 'fade' ? '<p:transition spd="med"><p:fade/></p:transition>' : slide.transition === 'slide' ? '<p:transition spd="med"><p:push dir="l"/></p:transition>' : slide.transition === 'zoom' ? '<p:transition spd="med"><p:zoom/></p:transition>' : '';
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld xmlns:a="' + NS.a + '" xmlns:r="' + NS.r + '" xmlns:p="' + NS.p + '" showMasterSp="0"><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="' + rgb(slide.background) + '"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>' + contents + '</p:spTree></p:cSld>' + transition + '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>';
 }
 function simpleXmlPackage() {
   const master = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldMaster xmlns:a="' + NS.a + '" xmlns:r="' + NS.r + '" xmlns:p="' + NS.p + '"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMap accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" bg1="lt1" bg2="lt2" folHlink="folHlink" hlink="hlink" tx1="dk1" tx2="dk2"/><p:sldLayoutIdLst><p:sldLayoutId id="1" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles></p:sldMaster>';
@@ -191,4 +194,3 @@ export async function exportPptx(presentation) {
   });
   return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', compression: 'DEFLATE' });
 }
-

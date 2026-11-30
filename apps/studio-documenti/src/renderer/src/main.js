@@ -1,6 +1,7 @@
 import mammoth from 'mammoth';
 import { renderAsync as renderDocxPreview } from 'docx-preview';
 import { AlignmentType, Bookmark, Document, ExternalHyperlink, Footer, Header, HeadingLevel, ImageRun, InternalHyperlink, PageBreak, PageNumber, PageOrientation, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
+import { installTutorial } from './tutorial.js';
 
 const $ = (selector) => document.querySelector(selector);
 const ui = {
@@ -36,7 +37,8 @@ function syncPrintDecorations() {
   header.textContent = headerText;
   header.hidden = !headerText;
   $('#printFooterText').textContent = footerText;
-  $('#printPageNumber').hidden = !ui.pageNumbers.checked;
+  $('#printPageNumber').hidden = true;
+  ui.paper.classList.toggle('print-numbered', ui.pageNumbers.checked);
   footer.hidden = !footerText && !ui.pageNumbers.checked;
   ui.paper.classList.toggle('docx-imported', ui.editor.classList.contains('docx-imported'));
 }
@@ -58,8 +60,9 @@ function sanitizeHTML(html) {
           || node.tagName === 'A' && ['href', 'title'].includes(attr.name)
           || node.tagName === 'FONT' && ['color', 'face', 'size'].includes(attr.name)
           || node.tagName === 'DIV' && attr.name === 'class' && node.classList.contains('page-break')
-          || attr.name === 'class' && node.classList.length > 0 && [...node.classList].every((name) => name === 'generated-toc' || /^toc-level-[123]$/.test(name) || name === 'studio-docx' || name.startsWith('studio-docx-'))
+          || attr.name === 'class' && node.classList.length > 0 && [...node.classList].every((name) => name === 'generated-toc' || /^toc-level-[123]$/.test(name) || ['studio-docx', 'studio-text-box', 'studio-footnotes', 'studio-shape', 'studio-icon'].includes(name) || name.startsWith('studio-docx-'))
           || attr.name === 'id' && /^studio-heading-[\w-]+$/.test(attr.value)
+          || attr.name === 'id' && /^studio-footnote-\d+$/.test(attr.value)
           || attr.name === 'data-studio-toc' && attr.value === 'true'
           || ['style', 'colspan', 'rowspan', 'start'].includes(attr.name);
         if (!keep || attr.name.toLowerCase().startsWith('on')) node.removeAttribute(attr.name);
@@ -495,6 +498,7 @@ function insertImageFile(file) {
 }
 
 function runCommand(command, value = null) {
+  restoreSelection();
   ui.editor.focus();
   document.execCommand(command, false, value);
   editorChanged();
@@ -511,6 +515,47 @@ function insertTable() {
   }
   html += '</tbody></table><p><br></p>';
   insertHTML(html);
+}
+
+function insertTextBox() {
+  insertHTML('<div class="studio-text-box"><p>Scrivi qui il testo della casella</p></div><p><br></p>');
+}
+
+function insertShape() {
+  const kind = (prompt('Scegli una forma: rettangolo, cerchio, triangolo, freccia', 'rettangolo') || '').toLocaleLowerCase('it');
+  const shapes = {
+    rettangolo: '<span class="studio-shape" style="display:inline-block;min-width:90px;min-height:40px;border:2px solid #5b65b8;background:#f0f1ff;padding:5px">Forma</span>',
+    cerchio: '<span class="studio-shape" style="display:inline-flex;width:70px;height:70px;border:2px solid #5b65b8;border-radius:50%;align-items:center;justify-content:center;background:#f0f1ff">Cerchio</span>',
+    triangolo: '<span class="studio-shape" style="display:inline-block;color:#5b65b8;font-size:48px">▲</span>',
+    freccia: '<span class="studio-shape" style="display:inline-block;color:#5b65b8;font-size:32px">➜</span>'
+  };
+  if (shapes[kind]) insertHTML(`${shapes[kind]}&nbsp;`);
+  else if (kind) notify('Scegli rettangolo, cerchio, triangolo o freccia.', 'warning');
+}
+
+function insertIcon() {
+  const icons = ['★', '✓', '→', '✉', '☎', '⌂', '♥', '⚑', '⚙', '♬', '☀', '✦'];
+  const icon = prompt(`Scegli un’icona: ${icons.join(' ')}`, '✦');
+  if (icon && icons.includes(icon.trim())) insertHTML(`<span class="studio-icon" style="font-size:22px;color:#5b65b8">${icon.trim()}</span>`);
+  else if (icon) notify('Scegli uno dei simboli elencati.', 'warning');
+}
+
+function insertFootnote() {
+  const note = prompt('Testo della nota a piè di pagina');
+  if (!note?.trim()) return;
+  const number = ui.editor.querySelectorAll('.studio-footnotes li').length + 1;
+  insertHTML(`<sup>[${number}]</sup>`);
+  let list = ui.editor.querySelector('.studio-footnotes');
+  if (!list) {
+    list = document.createElement('div');
+    list.className = 'studio-footnotes';
+    ui.editor.append(list);
+  }
+  const entry = document.createElement('p');
+  entry.id = `studio-footnote-${number}`;
+  entry.innerHTML = `<sup>${number}.</sup> ${note.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}`;
+  list.append(entry);
+  editorChanged();
 }
 
 function applyLineSpacing(value) {
@@ -688,6 +733,10 @@ ui.documentInput.addEventListener('change', async (event) => {
 ui.imageInput.addEventListener('change', (event) => { insertImageFile(event.target.files?.[0]); event.target.value = ''; });
 $('#insertImageButton').addEventListener('click', () => { rememberSelection(); ui.imageInput.click(); });
 $('#insertTableButton').addEventListener('click', insertTable);
+$('#insertTextBoxButton').addEventListener('click', insertTextBox);
+$('#insertShapeButton').addEventListener('click', insertShape);
+$('#insertIconButton').addEventListener('click', insertIcon);
+$('#insertFootnoteButton').addEventListener('click', insertFootnote);
 $('#insertLinkButton').addEventListener('click', () => {
   const url = prompt('Indirizzo del collegamento (https://…)');
   if (url && /^(https?:|mailto:)/i.test(url)) runCommand('createLink', url);
@@ -706,6 +755,7 @@ $('#indentButton').addEventListener('click', () => runCommand('indent'));
 $('#clearFormatButton').addEventListener('click', () => runCommand('removeFormat'));
 $('#textColor').addEventListener('input', (event) => runCommand('foreColor', event.target.value));
 $('#highlightColor').addEventListener('input', (event) => {
+  restoreSelection();
   ui.editor.focus();
   const command = document.queryCommandSupported('hiliteColor') ? 'hiliteColor' : 'backColor';
   document.execCommand(command, false, event.target.value);
@@ -785,3 +835,9 @@ applyZoom();
 countWords();
 refreshOutline();
 setStatus('I tuoi contenuti restano sul dispositivo.');
+installTutorial('Studio Documenti', [
+  'Scrivi nell’area centrale e seleziona una porzione per applicare font, colore, evidenziatore o allineamento.',
+  'Apri Inserisci per aggiungere immagini, tabelle, collegamenti, interruzioni di pagina e indice.',
+  'Apri Layout per scegliere formato, orientamento e margini; numero pagina e intestazione si impostano da Inserisci.',
+  'Le parole sottolineate dipendono dal dizionario di sistema. Esporta con Salva DOCX o Stampa / PDF.'
+]);

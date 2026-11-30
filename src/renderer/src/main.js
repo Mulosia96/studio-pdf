@@ -3,6 +3,7 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 import { decodePDFRawStream, degrees, PDFArray, PDFDocument, PDFName, rgb, StandardFonts } from 'pdf-lib'
 import { createWorker } from 'tesseract.js'
 import demoPdfUrl from '../../../examples/Documento_demo.pdf?url'
+import { installTutorial } from './tutorial.js'
 import './style.css'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
@@ -27,6 +28,9 @@ const els = {
   searchSummary: $('#searchSummary'), searchResults: $('#searchResults'),
   annotationPanel: $('#annotationPanel'), annotationHeading: $('#annotationHeading'),
   annotationHelp: $('#annotationHelp'), annotationText: $('#annotationText'),
+  annotationFont: $('#annotationFont'), annotationFontSize: $('#annotationFontSize'), annotationColor: $('#annotationColor'),
+  annotationBold: $('#annotationBold'), annotationItalic: $('#annotationItalic'), annotationHighlight: $('#annotationHighlight'),
+  fontMatchHint: $('#fontMatchHint'),
   placeAnnotationButton: $('#placeAnnotationButton'), cancelAnnotationButton: $('#cancelAnnotationButton'),
   documentStatus: $('#documentStatus'), statusText: $('#statusText'), toast: $('#toast')
 }
@@ -261,6 +265,13 @@ function renderAnnotations(item) {
     const point = state.viewport.convertToViewportPoint(annotation.x, annotation.y)
     marker.style.left = `${point[0]}px`
     marker.style.top = `${point[1]}px`
+    if (annotation.kind === 'signature') {
+      marker.style.fontFamily = annotation.fontFamily || 'TimesRoman'
+      marker.style.fontSize = `${Math.max(10, Number(annotation.fontSize) || 18)}px`
+      marker.style.fontWeight = annotation.bold ? '700' : '400'
+      marker.style.fontStyle = annotation.italic === false ? 'normal' : 'italic'
+      marker.style.color = annotation.color || '#244c69'
+    }
     installMovableControl(marker, annotation, item, 'point', () => editAnnotation(annotation))
     els.annotationLayer.append(marker)
   }
@@ -276,7 +287,12 @@ function renderAnnotations(item) {
     Object.assign(marker.style, {
       left: `${bounds.left}px`, top: `${bounds.top}px`,
       width: `${bounds.width}px`, height: `${bounds.height}px`,
-      fontSize: `${Math.max(9, edit.fontSize * state.viewport.scale)}px`
+      fontSize: `${Math.max(9, edit.fontSize * state.viewport.scale)}px`,
+      fontFamily: edit.fontFamily === 'TimesRoman' ? '"Times New Roman", Georgia, serif' : edit.fontFamily === 'Courier' ? '"Courier New", monospace' : 'Arial, sans-serif',
+      fontWeight: edit.bold ? '700' : '400',
+      fontStyle: edit.italic ? 'italic' : 'normal',
+      color: edit.color || '#182531',
+      backgroundColor: edit.highlight ? 'rgba(255, 220, 80, .42)' : ''
     })
     if (edit.replacesText) {
       marker.addEventListener('click', (event) => {
@@ -721,6 +737,11 @@ function activateAnnotationTool(kind) {
   els.annotationText.placeholder = kind === 'signature' ? 'Nome da inserire come firma' : 'Scrivi una nota breve'
   els.annotationText.disabled = true
   els.placeAnnotationButton.disabled = true
+  els.fontMatchHint.hidden = kind !== 'signature'
+  els.annotationFont.hidden = false
+  applyAnnotationStyle(kind === 'signature'
+    ? { fontFamily: 'TimesRoman', fontSize: 18, color: '#244c69', italic: true }
+    : { fontFamily: 'Helvetica', fontSize: 9, color: '#484536', highlight: true })
 }
 
 function activateTextTool() {
@@ -734,6 +755,47 @@ function activateTextTool() {
   els.annotationText.disabled = true
   els.placeAnnotationButton.disabled = true
   els.placeAnnotationButton.textContent = 'Salva testo'
+  els.fontMatchHint.hidden = false
+}
+
+function applyAnnotationStyle(edit = {}) {
+  els.annotationFont.value = edit.fontFamily || 'Helvetica'
+  els.annotationFontSize.value = String(Math.max(6, Math.min(72, Number(edit.fontSize) || 12)))
+  els.annotationColor.value = edit.color || '#1a2430'
+  els.annotationBold.checked = Boolean(edit.bold)
+  els.annotationItalic.checked = Boolean(edit.italic)
+  els.annotationHighlight.checked = Boolean(edit.highlight)
+}
+
+function selectedPdfFontName(item) {
+  return pagePdfJs(item).getPage(item.pageNumber).then(async (page) => {
+    const content = await page.getTextContent()
+    const fonts = content.items.filter((entry) => entry.str?.trim()).map((entry) => {
+      const id = String(entry.fontName || '')
+      try { return page.commonObjs.get(id)?.name || page.commonObjs.get(id)?.loadedName || id } catch { return id }
+    })
+    const counts = new Map()
+    for (const font of fonts) counts.set(font, (counts.get(font) || 0) + 1)
+    return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] || ''
+  }).catch(() => '')
+}
+
+function matchPdfFont(name) {
+  const font = name.toLowerCase()
+  if (/courier|mono|typewriter/.test(font)) return 'Courier'
+  if (/times|serif|roman|palatino/.test(font)) return 'TimesRoman'
+  return 'Helvetica'
+}
+
+function annotationStyleFromControls() {
+  return {
+    fontFamily: els.annotationFont.value,
+    fontSize: Math.max(6, Math.min(72, Number(els.annotationFontSize.value) || 12)),
+    color: els.annotationColor.value,
+    bold: els.annotationBold.checked,
+    italic: els.annotationItalic.checked,
+    highlight: els.annotationHighlight.checked
+  }
 }
 
 function openTextEditor(edit) {
@@ -753,6 +815,7 @@ function openTextEditor(edit) {
   els.annotationText.focus()
   els.placeAnnotationButton.disabled = false
   els.placeAnnotationButton.textContent = 'Salva testo'
+  applyAnnotationStyle(edit)
 }
 
 function editAnnotation(annotation) {
@@ -763,7 +826,9 @@ function editAnnotation(annotation) {
   els.annotationHelp.textContent = 'Aggiorna il testo e salva la modifica.'
   els.annotationText.placeholder = annotation.kind === 'signature' ? 'Nome da inserire come firma' : 'Scrivi una nota breve'
   els.annotationText.value = annotation.text
+  applyAnnotationStyle(annotation)
   els.annotationText.disabled = false
+  els.fontMatchHint.hidden = annotation.kind !== 'signature'
   els.annotationText.focus()
   els.placeAnnotationButton.disabled = false
   els.placeAnnotationButton.textContent = 'Salva'
@@ -1118,10 +1183,19 @@ function openTextEditorAtPoint(event) {
     const pageBounds = pagePdfJs(item).view
     const fontSize = Math.max(9, Math.min(22, pageBounds[2] * 0.024))
     const width = Math.max(80, Math.min(pageBounds[2] - point[0] - 8, pageBounds[2] * 0.42))
-    openTextEditor({
+    const newEdit = {
       id: crypto.randomUUID(), originalText: '', text: '', itemIndex: null,
       x: point[0], y: point[1] - fontSize * 0.4,
       width, height: fontSize * 1.45, fontSize, replacesText: false
+    }
+    openTextEditor(newEdit)
+    selectedPdfFontName(item).then((fontName) => {
+      if (state.pendingTextEdit?.id !== newEdit.id) return
+      const family = matchPdfFont(fontName)
+      els.annotationFont.value = family
+      els.fontMatchHint.textContent = fontName
+        ? `Font della pagina rilevato: ${fontName}. Uso la corrispondenza ${family}.`
+        : 'Font della pagina non rilevato; uso Helvetica.'
     })
     els.annotationHeading.textContent = 'Inserisci testo'
     els.annotationHelp.textContent = 'Scrivi il testo da aggiungere in questo punto della pagina.'
@@ -1421,7 +1495,7 @@ function placeAnnotation() {
     const item = state.pageOrder[state.activeIndex]
     const key = pageKey(item)
     const list = state.textEdits.get(key) || []
-    const saved = { ...state.pendingTextEdit, text: els.annotationText.value.trim() }
+    const saved = { ...state.pendingTextEdit, ...annotationStyleFromControls(), text: els.annotationText.value.trim() }
     const existingIndex = list.findIndex((edit) => edit.id === saved.id)
     if (existingIndex < 0) list.push(saved)
     else list[existingIndex] = saved
@@ -1443,7 +1517,7 @@ function placeAnnotation() {
   if (state.editingAnnotation) {
     state.editingAnnotation.text = els.annotationText.value.trim()
   } else {
-    list.push({ ...state.pendingPoint, kind, text: els.annotationText.value.trim() })
+    list.push({ ...state.pendingPoint, kind, ...annotationStyleFromControls(), text: els.annotationText.value.trim() })
   }
   state.annotations.set(key, list)
   closePanels()
@@ -1506,8 +1580,22 @@ async function exportCopy() {
     const sourceDocuments = await Promise.all(state.sources.map((source) =>
       PDFDocument.load(source.bytes.slice())
     ))
-    const font = await output.embedFont(StandardFonts.Helvetica)
-    const italicFont = await output.embedFont(StandardFonts.HelveticaOblique)
+    const embeddedFonts = new Map()
+    const embedStandardFont = async (fontName) => {
+      if (!embeddedFonts.has(fontName)) embeddedFonts.set(fontName, await output.embedFont(fontName))
+      return embeddedFonts.get(fontName)
+    }
+    const fontStyles = {
+      Helvetica: { regular: StandardFonts.Helvetica, bold: StandardFonts.HelveticaBold, italic: StandardFonts.HelveticaOblique, boldItalic: StandardFonts.HelveticaBoldOblique },
+      TimesRoman: { regular: StandardFonts.TimesRoman, bold: StandardFonts.TimesRomanBold, italic: StandardFonts.TimesRomanItalic, boldItalic: StandardFonts.TimesRomanBoldItalic },
+      Courier: { regular: StandardFonts.Courier, bold: StandardFonts.CourierBold, italic: StandardFonts.CourierOblique, boldItalic: StandardFonts.CourierBoldOblique }
+    }
+    const styleKey = (value) => value.bold && value.italic ? 'boldItalic' : value.bold ? 'bold' : value.italic ? 'italic' : 'regular'
+    const colorComponents = (value, fallback = [0.1, 0.14, 0.18]) => {
+      if (Array.isArray(value)) return value
+      const match = /^#?([0-9a-f]{6})$/i.exec(String(value || ''))
+      return match ? [0, 2, 4].map((offset) => parseInt(match[1].slice(offset, offset + 2), 16) / 255) : fallback
+    }
     const replacementFonts = new Map()
     const rewrittenTextPages = new Set()
 
@@ -1540,8 +1628,11 @@ async function exportCopy() {
       for (const annotation of annotations) {
         const x = Math.max(8, Math.min(width - 8, annotation.x))
         const y = Math.max(14, Math.min(height - 8, annotation.y))
-        const chosenFont = annotation.kind === 'signature' ? italicFont : font
-        const fontSize = annotation.kind === 'signature' ? 18 : 9
+        const family = annotation.fontFamily || (annotation.kind === 'signature' ? 'TimesRoman' : 'Helvetica')
+        const standardName = fontStyles[family]?.[styleKey({ bold: annotation.bold, italic: annotation.kind === 'signature' ? annotation.italic !== false : annotation.italic })]
+          || (annotation.kind === 'signature' ? StandardFonts.TimesRomanItalic : StandardFonts.Helvetica)
+        const chosenFont = await embedStandardFont(standardName)
+        const fontSize = annotation.fontSize || (annotation.kind === 'signature' ? 18 : 9)
         if (annotation.kind !== 'signature') {
           const textWidth = Math.min(Math.max(chosenFont.widthOfTextAtSize(annotation.text, fontSize) + 12, 70), width - x - 10)
           copiedPage.drawRectangle({
@@ -1549,7 +1640,7 @@ async function exportCopy() {
             y: y - fontSize - 8,
             width: textWidth,
             height: fontSize + 12,
-            color: rgb(1, 0.97, 0.83),
+            color: annotation.highlight ? rgb(1, 0.91, 0.44) : rgb(1, 0.97, 0.83),
             borderColor: rgb(0.85, 0.78, 0.55),
             borderWidth: 0.5
           })
@@ -1559,7 +1650,7 @@ async function exportCopy() {
           y: y - fontSize,
           size: fontSize,
           font: chosenFont,
-          color: annotation.kind === 'signature' ? rgb(0.13, 0.28, 0.4) : rgb(0.28, 0.27, 0.21),
+          color: rgb(...colorComponents(annotation.color, annotation.kind === 'signature' ? [0.13, 0.28, 0.4] : [0.28, 0.27, 0.21])),
           maxWidth: Math.max(60, width - x - 20),
           lineHeight: fontSize + 2
         })
@@ -1571,12 +1662,9 @@ async function exportCopy() {
         const editWidth = Math.max(6, Math.min(edit.width, width - x))
         const editHeight = Math.max(6, Math.min(edit.height, height - y))
         if (edit.replacesText) {
-          const standardFont = {
-            regular: StandardFonts.Helvetica,
-            bold: StandardFonts.HelveticaBold,
-            italic: StandardFonts.HelveticaOblique,
-            boldItalic: StandardFonts.HelveticaBoldOblique
-          }[edit.fontStyle] || StandardFonts.Helvetica
+          const standardFont = edit.ocr
+            ? (fontStyles[edit.fontFamily]?.[styleKey(edit)] || StandardFonts.Helvetica)
+            : ({ regular: StandardFonts.Helvetica, bold: StandardFonts.HelveticaBold, italic: StandardFonts.HelveticaOblique, boldItalic: StandardFonts.HelveticaBoldOblique }[edit.fontStyle] || StandardFonts.Helvetica)
           if (!replacementFonts.has(standardFont)) replacementFonts.set(standardFont, await output.embedFont(standardFont))
           const replacementFont = replacementFonts.get(standardFont)
           if (edit.ocr) {
@@ -1593,15 +1681,17 @@ async function exportCopy() {
           copiedPage.drawText(edit.text, {
             x, y: Math.max(0, Math.min(height - fontSize, edit.baselineY ?? (y + editHeight * 0.8))),
             size: fontSize, font: replacementFont,
-            color: rgb(...(edit.color || [0.1, 0.14, 0.18])),
+            color: rgb(...colorComponents(edit.color)),
             maxWidth: Math.max(6, editWidth - 2)
           })
         } else {
+          const insertedFont = await embedStandardFont(fontStyles[edit.fontFamily]?.[styleKey(edit)] || StandardFonts.Helvetica)
           let fontSize = Math.min(edit.fontSize, editHeight * 0.82)
-          while (fontSize > 6 && font.widthOfTextAtSize(edit.text, fontSize) > editWidth - 3) fontSize -= 0.5
+          while (fontSize > 6 && insertedFont.widthOfTextAtSize(edit.text, fontSize) > editWidth - 3) fontSize -= 0.5
+          if (edit.highlight) copiedPage.drawRectangle({ x, y, width: editWidth, height: editHeight, color: rgb(1, 0.91, 0.44) })
           copiedPage.drawText(edit.text, {
             x: x + 1, y: y + Math.max(1, (editHeight - fontSize) * 0.16),
-            size: Math.max(5, fontSize), font, color: rgb(0.1, 0.14, 0.18),
+            size: Math.max(5, fontSize), font: insertedFont, color: rgb(...colorComponents(edit.color)),
             maxWidth: Math.max(6, editWidth - 2)
           })
         }
@@ -1758,3 +1848,9 @@ function installEvents() {
 
 installEvents()
 updateDocumentChrome()
+installTutorial('Studio PDF', [
+  'Apri un PDF oppure carica il documento demo; le pagine compaiono nella colonna a sinistra.',
+  'Quando si apre un file, Studio PDF analizza il testo e avvia l’OCR sulle pagine scansionate. La scansione continua in background.',
+  'Usa Cerca, Nota, Modifica testo, Inserisci immagine o Firma. Per spostare un elemento trascinalo nella pagina.',
+  'Prima di chiudere, scegli Esporta copia per applicare le modifiche al nuovo PDF.'
+])

@@ -26,7 +26,13 @@ function readStyles(text) {
   if (!text) return [];
   const xml = parseXml(text);
   const fontsRoot = first(xml, 'fonts');
-  const fonts = Array.from(fontsRoot?.children || []).filter((node) => lname(node) === 'font').map((font) => ({ bold: Boolean(first(font, 'b')) }));
+  const fonts = Array.from(fontsRoot?.children || []).filter((node) => lname(node) === 'font').map((font) => ({
+    bold: Boolean(first(font, 'b')),
+    italic: Boolean(first(font, 'i')),
+    fontFamily: first(font, 'name')?.getAttribute('val') || '',
+    fontSize: Number(first(font, 'sz')?.getAttribute('val') || 0) || undefined,
+    color: first(font, 'color')?.getAttribute('rgb') ? '#' + first(font, 'color').getAttribute('rgb').slice(-6) : ''
+  }));
   const fillsRoot = first(xml, 'fills');
   const fills = Array.from(fillsRoot?.children || []).filter((node) => lname(node) === 'fill').map((fill) => {
     const color = first(fill, 'fgColor')?.getAttribute('rgb') || '';
@@ -41,7 +47,12 @@ function readStyles(text) {
     if ([9, 10].includes(id) || code.includes('%')) format = 'percent';
     else if ([2, 4].includes(id) || /#,##0/.test(code)) format = code.includes('€') || code.includes('$') ? 'currency' : 'number';
     if (code.includes('€') || code.includes('$')) format = 'currency';
-    return { bold: fonts[Number(xf.getAttribute('fontId') || 0)]?.bold || false, fill: fills[Number(xf.getAttribute('fillId') || 0)] || '', format };
+    const alignment = first(xf, 'alignment');
+    return {
+      ...(fonts[Number(xf.getAttribute('fontId') || 0)] || {}),
+      fill: fills[Number(xf.getAttribute('fillId') || 0)] || '', format,
+      align: alignment?.getAttribute('horizontal') || ''
+    };
   });
 }
 
@@ -98,35 +109,50 @@ export async function readXlsx(file) {
 }
 
 function styleKey(style = {}) {
-  return [style.bold ? 'b' : '', (style.fill || '').toUpperCase(), style.format || 'general'].join('|');
+  return JSON.stringify([
+    Boolean(style.bold), Boolean(style.italic), String(style.fontFamily || ''), Number(style.fontSize) || 0,
+    String(style.color || '').toUpperCase(), String(style.fill || '').toUpperCase(),
+    String(style.align || ''), style.format || 'general'
+  ]);
 }
 
 function makeStyles(sheets) {
-  const ids = new Map([['||general', 0]]);
+  const ids = new Map([[styleKey({}), 0]]);
   for (const sheet of sheets) {
     for (const cell of Object.values(sheet.cells || {})) {
       const style = cell.style || {};
-      if (!style.bold && !style.fill && (!style.format || style.format === 'general')) continue;
+      if (!style.bold && !style.italic && !style.fontFamily && !style.fontSize && !style.color && !style.fill && !style.align && (!style.format || style.format === 'general')) continue;
       const key = styleKey(style);
       if (!ids.has(key)) ids.set(key, ids.size);
     }
   }
-  const keys = [...ids.keys()];
-  const fills = [...new Set(keys.map((key) => key.split('|')[1]).filter(Boolean))];
+  const keys = [...ids.keys()].map((key) => JSON.parse(key));
+  const fills = [...new Set(keys.map((key) => key[5]).filter(Boolean))];
+  const fontKeys = [...new Map(keys.slice(1).map((key) => {
+    const value = JSON.stringify(key.slice(0, 5)); return [value, key.slice(0, 5)];
+  })).keys()];
+  const fontsIndex = new Map(fontKeys.map((key, index) => [key, index + 1]));
   const xfs = keys.map((key, index) => {
     if (index === 0) return '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>';
+    const [bold, italic, fontFamily, fontSize, color, fill, align, format] = key;
+    const fontKey = JSON.stringify(key.slice(0, 5));
     const parts = [
-      'numFmtId="' + (key.split('|')[2] === 'percent' ? 10 : key.split('|')[2] === 'currency' ? 164 : key.split('|')[2] === 'number' ? 4 : 0) + '"',
-      'fontId="' + (key.startsWith('b|') ? 1 : 0) + '"',
-      'fillId="' + (key.split('|')[1] ? 2 + fills.indexOf(key.split('|')[1]) : 0) + '"',
+      'numFmtId="' + (format === 'percent' ? 10 : format === 'currency' ? 164 : format === 'number' ? 4 : 0) + '"',
+      'fontId="' + (bold || italic || fontFamily || fontSize || color ? fontsIndex.get(fontKey) || 0 : 0) + '"',
+      'fillId="' + (fill ? 2 + fills.indexOf(fill) : 0) + '"',
       'borderId="0"', 'xfId="0"'
     ];
-    if (key.startsWith('b|')) parts.push('applyFont="1"');
-    if (key.split('|')[1]) parts.push('applyFill="1"');
-    if (key.split('|')[2] !== 'general') parts.push('applyNumberFormat="1"');
-    return '<xf ' + parts.join(' ') + '/>';
+    if (bold || italic || fontFamily || fontSize || color) parts.push('applyFont="1"');
+    if (fill) parts.push('applyFill="1"');
+    if (format !== 'general') parts.push('applyNumberFormat="1"');
+    if (align) parts.push('applyAlignment="1"');
+    const alignment = align ? '<alignment horizontal="' + esc(align) + '"/>' : '';
+    return '<xf ' + parts.join(' ') + '>' + alignment + '</xf>';
   }).join('');
-  const fonts = '<font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/></font>';
+  const fonts = '<font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/></font>' + fontKeys.map((key) => {
+    const [bold, italic, fontFamily, fontSize, color] = JSON.parse(key);
+    return '<font>' + (bold ? '<b/>' : '') + (italic ? '<i/>' : '') + '<sz val="' + (fontSize || 11) + '"/>' + (color ? '<color rgb="FF' + esc(color.replace('#', '')) + '"/>' : '<color theme="1"/>') + '<name val="' + esc(fontFamily || 'Calibri') + '"/><family val="2"/></font>';
+  }).join('');
   const fillEntries = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>', ...fills.map((color) => '<fill><patternFill patternType="solid"><fgColor rgb="FF' + color.replace('#', '') + '"/><bgColor indexed="64"/></patternFill></fill>')].join('');
   const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;€&quot; #,##0.00"/></numFmts><fonts count="2">' + fonts + '</fonts><fills count="' + (2 + fills.length) + '">' + fillEntries + '</fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + keys.length + '">' + xfs + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
   return { xml, ids };
@@ -233,4 +259,3 @@ export function writeCsv(sheet) {
   }
   return '\uFEFF' + lines.join('\r\n');
 }
-

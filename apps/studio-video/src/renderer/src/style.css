@@ -282,3 +282,5 @@ kbd { padding: 2px 4px; color: #858a98; border: 1px solid #373a44; border-radius
   .transport-right { min-width: auto; }
   .statusbar { position: sticky; bottom: 0; background: var(--bg); }
 }
+
+.audio-lane{background:#151c23}.audio-symbol{color:#d6b3ff}.audio-clip{position:absolute;top:7px;height:52px;display:flex;align-items:center;overflow:hidden;padding:0 10px;border:1px solid #9e79c9;border-radius:7px;background:linear-gradient(135deg,#634c7f,#45375e);color:#f2e7ff;white-space:nowrap;cursor:grab}.audio-clip.selected{outline:2px solid #d0a7ff;outline-offset:1px}.audio-clip span{overflow:hidden;text-overflow:ellipsis;font-size:10px}.asset-image-thumb{width:100%;height:100%;object-fit:cover}.pooled-audio{display:none}.mini-select select{max-width:120px}

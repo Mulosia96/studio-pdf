@@ -2,19 +2,20 @@ import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { toBlobURL } from '@ffmpeg/util';
 import ffmpegCoreURL from './vendor/ffmpeg-core.js?url';
 import ffmpegWasmURL from './vendor/ffmpeg-core.wasm?url';
+import { installTutorial } from './tutorial.js';
 
 const $ = (selector) => document.querySelector(selector);
 const ui = {
   projectLabel: $('#projectLabel'), mediaCount: $('#mediaCount'), mediaList: $('#mediaList'), dropZone: $('#dropZone'),
-  videoInput: $('#videoInput'), canvas: $('#previewCanvas'), stage: $('#previewStage'), emptyPreview: $('#emptyPreview'),
+  videoInput: $('#videoInput'), imageInput: $('#imageInput'), audioInput: $('#audioInput'), canvas: $('#previewCanvas'), stage: $('#previewStage'), emptyPreview: $('#emptyPreview'),
   previewTimecode: $('#previewTimecode'), currentTime: $('#currentTime'), durationTime: $('#durationTime'),
   playButton: $('#playButton'), exportButton: $('#exportButton'), splitButton: $('#splitButton'), deleteButton: $('#deleteButton'),
   removeClipButton: $('#removeClipButton'), addTitleButton: $('#addTitleButton'), laneTitleButton: $('#laneTitleButton'),
-  videoTrack: $('#videoTrack'), titleTrack: $('#titleTrack'), ruler: $('#ruler'), playheadLine: $('#playheadLine'),
+  videoTrack: $('#videoTrack'), titleTrack: $('#titleTrack'), audioTrack: $('#audioTrack'), ruler: $('#ruler'), playheadLine: $('#playheadLine'),
   timelineSummary: $('#timelineSummary'), inspector: $('#inspectorContent'), status: $('#statusMessage'), toast: $('#toast'),
   timelineZoom: $('#timelineZoom'), exportOverlay: $('#exportOverlay'), exportProgress: $('#exportProgress'),
   exportPercent: $('#exportPercent'), exportMessage: $('#exportMessage'), cancelExportButton: $('#cancelExportButton'),
-  projectInput: $('#projectInput'), aspectRatio: $('#aspectRatio'), exportFormat: $('#exportFormat')
+  projectInput: $('#projectInput'), aspectRatio: $('#aspectRatio'), exportFormat: $('#exportFormat'), videoEffect: $('#videoEffect')
 };
 const ctx = ui.canvas.getContext('2d');
 
@@ -35,8 +36,10 @@ const state = {
   recorder: null,
   projectName: 'Progetto senza titolo',
   aspectRatio: '16:9',
+  effect: 'none',
   ffmpeg: null,
   exportAbort: null
+  ,lastPlaybackAt: 0
 };
 
 function id() { return crypto.randomUUID?.() || `sv-${Date.now()}-${Math.random().toString(16).slice(2)}`; }
@@ -50,7 +53,11 @@ function formatTime(seconds) {
   const hh = Math.floor(totalSeconds / 3600);
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}${frames ? `:${String(frames).padStart(2, '0')}` : ''}`;
 }
-function totalDuration() { return state.items.filter((item) => item.type === 'clip').reduce((sum, clip) => sum + clip.outPoint - clip.inPoint, 0); }
+function totalDuration() {
+  const videoDuration = state.items.filter((item) => item.type === 'clip').reduce((sum, clip) => sum + clip.outPoint - clip.inPoint, 0);
+  const audioEnd = Math.max(0, ...state.items.filter((item) => item.type === 'audio').map((item) => item.startTime + item.duration));
+  return Math.max(videoDuration, audioEnd);
+}
 function timelineStart(targetId) {
   let time = 0;
   for (const item of state.items) {
@@ -111,19 +118,43 @@ async function readVideoMetadata(asset) {
   asset.height = video.videoHeight || 720;
 }
 
+async function readAudioMetadata(asset) {
+  const audio = document.createElement('audio'); audio.preload = 'metadata'; audio.src = asset.url; audio.className = 'pooled-audio'; $('#mediaPool').append(audio); asset.audio = audio;
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Tempo scaduto durante la lettura dell’audio')), 20000);
+    audio.addEventListener('loadedmetadata', () => { clearTimeout(timeout); resolve(); }, { once: true });
+    audio.addEventListener('error', () => { clearTimeout(timeout); reject(new Error('Formato audio non supportato')); }, { once: true }); audio.load();
+  });
+  asset.duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+}
+
+async function readImageMetadata(asset) {
+  const image = new Image(); image.src = asset.url;
+  try { await image.decode(); } catch { throw new Error('Immagine non leggibile o formato non supportato'); }
+  asset.image = image; asset.width = image.naturalWidth; asset.height = image.naturalHeight; asset.duration = 5;
+}
+
 async function importFiles(fileList) {
-  const files = [...fileList].filter((file) => file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|avi|mkv)$/i.test(file.name));
-  if (!files.length) { showToast('Seleziona almeno un file video.', 'error'); return; }
-  setStatus('Importazione e lettura dei video…');
+  const files = [...fileList].filter((file) => file.type.startsWith('video/') || file.type.startsWith('audio/') || file.type.startsWith('image/') || /\.(mp4|mov|m4v|webm|avi|mkv|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|gif|webp|bmp)$/i.test(file.name));
+  if (!files.length) { showToast('Seleziona video, immagini o file audio supportati.', 'error'); return; }
+  setStatus('Importazione dei file multimediali…');
   for (const file of files) {
-    const asset = { id: id(), file, name: file.name, url: URL.createObjectURL(file), duration: 0, width: 1280, height: 720 };
+    const type = file.type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name) ? 'audio' : file.type.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name) ? 'image' : 'video';
+    const asset = { id: id(), file, type, name: file.name, url: URL.createObjectURL(file), duration: 0, width: 1280, height: 720 };
     try {
-      await readVideoMetadata(asset);
+      if (type === 'audio') await readAudioMetadata(asset);
+      else if (type === 'image') await readImageMetadata(asset);
+      else await readVideoMetadata(asset);
       state.assets.push(asset);
-      const clip = { id: id(), type: 'clip', assetId: asset.id, inPoint: 0, outPoint: asset.duration, volume: 1, fadeIn: 0, fadeOut: 0 };
-      state.items.push(clip);
-      state.selectedId = clip.id;
+      if (type === 'audio') {
+        const item = { id: id(), type: 'audio', assetId: asset.id, startTime: state.playhead, duration: asset.duration, volume: 1 };
+        state.items.push(item); state.selectedId = item.id;
+      } else {
+        const clip = { id: id(), type: 'clip', assetId: asset.id, inPoint: 0, outPoint: asset.duration, volume: 1, fadeIn: 0, fadeOut: 0 };
+        state.items.push(clip); state.selectedId = clip.id;
+      }
     } catch (error) {
+      asset.audio?.remove(); asset.video?.remove(); asset.image = null;
       if (asset.url) URL.revokeObjectURL(asset.url);
       showToast(`${file.name}: ${error.message}`, 'error');
     }
@@ -134,7 +165,7 @@ async function importFiles(fileList) {
   }
   ui.videoInput.value = '';
   render();
-  setStatus('I file video sono pronti nella timeline.');
+  setStatus('Video, immagini e audio sono pronti nel progetto.');
 }
 
 function activeVideo() {
@@ -143,10 +174,39 @@ function activeVideo() {
   return { ...selected, asset: state.assets.find((asset) => asset.id === selected.item.assetId) };
 }
 
+function addAssetToTimeline(asset) {
+  if (asset.type === 'audio') {
+    const item = { id: id(), type: 'audio', assetId: asset.id, startTime: state.playhead, duration: asset.duration, volume: 1 };
+    state.items.push(item); state.selectedId = item.id;
+  } else {
+    const clip = { id: id(), type: 'clip', assetId: asset.id, inPoint: 0, outPoint: asset.duration, volume: 1, fadeIn: 0, fadeOut: 0 };
+    state.items.push(clip); state.selectedId = clip.id;
+  }
+  render(); showToast(asset.type === 'audio' ? 'Traccia audio aggiunta alla timeline.' : 'Clip aggiunta alla timeline.');
+}
+
+function syncTimelineAudio(shouldPlay = state.playing) {
+  for (const item of state.items.filter((entry) => entry.type === 'audio')) {
+    const asset = state.assets.find((entry) => entry.id === item.assetId);
+    const audio = asset?.audio;
+    if (!audio) continue;
+    audio.volume = clamp(Number(item.volume ?? 1), 0, 1);
+    const localTime = state.playhead - item.startTime;
+    if (shouldPlay && localTime >= 0 && localTime < item.duration) {
+      if (Math.abs(audio.currentTime - localTime) > 0.35) audio.currentTime = clamp(localTime, 0, Math.max(0, item.duration - 0.02));
+      if (audio.paused) audio.play().catch(() => {});
+    } else if (!audio.paused) audio.pause();
+  }
+}
+
 function syncPreviewVideo(shouldPlay = false) {
   const found = activeVideo();
   if (!found?.asset || found.asset.failed) { state.activeClipId = null; return; }
   const { item, asset, localTime } = found;
+  if (asset.type === 'image') {
+    for (const other of state.assets) other.video?.pause();
+    state.activeClipId = item.id; renderCanvas(); return;
+  }
   const video = asset.video;
   if (state.activeClipId !== item.id) {
     for (const other of state.assets) if (other.id !== asset.id) other.video.pause();
@@ -162,21 +222,24 @@ function syncPreviewVideo(shouldPlay = false) {
 function seekTo(time, stop = true) {
   if (stop) state.playing = false;
   state.playhead = clamp(time, 0, totalDuration());
-  if (!state.playing) for (const asset of state.assets) asset.video?.pause();
+  if (!state.playing) {
+    for (const asset of state.assets) { asset.video?.pause(); if (asset.audio) asset.audio.pause(); }
+  }
   const found = activeVideo();
   if (found?.asset && !state.playing) {
     state.activeClipId = found.item.id;
-    if (Math.abs(found.asset.video.currentTime - found.localTime) > 0.03) found.asset.video.currentTime = found.localTime;
+    if (found.asset.video && Math.abs(found.asset.video.currentTime - found.localTime) > 0.03) found.asset.video.currentTime = found.localTime;
   } else if (!found) state.activeClipId = null;
+  syncTimelineAudio(state.playing);
   renderCanvas();
   renderTimeline();
   updateTransport();
 }
 
 function drawCover(video, width, height) {
-  if (!video || video.readyState < 2) return;
-  const sourceWidth = video.videoWidth || width;
-  const sourceHeight = video.videoHeight || height;
+  if (!video || (video.readyState !== undefined && video.readyState < 2)) return;
+  const sourceWidth = video.videoWidth || video.naturalWidth || width;
+  const sourceHeight = video.videoHeight || video.naturalHeight || height;
   const ratio = Math.min(width / sourceWidth, height / sourceHeight);
   const w = sourceWidth * ratio;
   const h = sourceHeight * ratio;
@@ -189,28 +252,44 @@ function renderCanvas() {
   ctx.fillRect(0, 0, width, height);
   const found = activeVideo();
   applyClipAudio(found);
+  const effect = found?.item?.effect || state.effect;
+  ctx.save();
+  ctx.filter = effect === 'grayscale' ? 'grayscale(1)' : effect === 'sepia' ? 'sepia(1)' : effect === 'blur' ? 'blur(2px)' : 'none';
+  if (found?.item?.transition && found.item.transition !== 'none') {
+    const clipDuration = found.item.outPoint - found.item.inPoint;
+    const progress = Math.min(1, Math.max(0, found.localTime / 0.6), Math.max(0, (clipDuration - found.localTime) / 0.6));
+    if (found.item.transition === 'fade') ctx.globalAlpha = progress;
+    if (found.item.transition === 'slide') ctx.translate((1 - progress) * width * 0.08, 0);
+    if (found.item.transition === 'zoom') { const scale = 0.92 + progress * 0.08; ctx.translate(width / 2, height / 2); ctx.scale(scale, scale); ctx.translate(-width / 2, -height / 2); }
+  }
   if (found?.asset?.video) drawCover(found.asset.video, width, height);
+  else if (found?.asset?.image) drawCover(found.asset.image, width, height);
+  ctx.restore();
   state.titleBounds.clear();
-  const selectedTitle = selectedItem()?.type === 'title' ? selectedItem().id : null;
-  for (const title of state.items.filter((item) => item.type === 'title')) {
+  const selectedTitle = ['title', 'shape'].includes(selectedItem()?.type) ? selectedItem().id : null;
+  for (const title of state.items.filter((item) => item.type === 'title' || item.type === 'shape')) {
     const start = title.startTime;
     if (state.playhead < start || state.playhead > start + title.duration) continue;
     const px = title.x * width;
     const py = title.y * height;
     ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = `700 ${title.fontSize}px Inter, Arial, sans-serif`;
-    ctx.shadowColor = 'rgba(0, 0, 0, .65)';
-    ctx.shadowBlur = 15;
-    ctx.shadowOffsetY = 2;
-    ctx.fillStyle = title.color;
-    ctx.fillText(title.text || 'Titolo', px, py, width * 0.82);
-    ctx.shadowBlur = 0;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (title.type === 'shape') {
+      const w = title.width * width, h = title.height * height;
+      ctx.save(); ctx.translate(px, py); ctx.rotate((title.rotation || 0) * Math.PI / 180); ctx.fillStyle = title.fill || '#67d9ae'; ctx.strokeStyle = title.color || '#ffffff'; ctx.lineWidth = title.strokeWidth || 3;
+      if (title.shape === 'ellipse' || title.shape === 'circle') { ctx.beginPath(); ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+      else if (title.shape === 'triangle') { ctx.beginPath(); ctx.moveTo(0, -h / 2); ctx.lineTo(w / 2, h / 2); ctx.lineTo(-w / 2, h / 2); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+      else { ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeRect(-w / 2, -h / 2, w, h); }
+      ctx.restore();
+    } else {
+      ctx.font = `700 ${title.fontSize}px Inter, Arial, sans-serif`;
+      ctx.shadowColor = 'rgba(0, 0, 0, .65)'; ctx.shadowBlur = 15; ctx.shadowOffsetY = 2;
+      ctx.fillStyle = title.color; ctx.fillText(title.text || 'Titolo', px, py, width * 0.82); ctx.shadowBlur = 0;
+    }
     if (title.id === selectedTitle && !state.exporting) {
-      const metrics = ctx.measureText(title.text || 'Titolo');
-      const boxWidth = Math.min(width * 0.82, metrics.width + 44);
-      const boxHeight = title.fontSize + 28;
+      const metrics = ctx.measureText(title.type === 'shape' ? '' : (title.text || 'Titolo'));
+      const boxWidth = title.type === 'shape' ? title.width * width : Math.min(width * 0.82, metrics.width + 44);
+      const boxHeight = title.type === 'shape' ? title.height * height : title.fontSize + 28;
       ctx.setLineDash([9, 7]);
       ctx.lineWidth = 2;
       ctx.strokeStyle = '#a98cff';
@@ -228,14 +307,15 @@ function renderCanvas() {
 }
 
 function renderMedia() {
-  ui.mediaCount.textContent = `${state.assets.length} ${state.assets.length === 1 ? 'clip' : 'clip'}`;
+  ui.mediaCount.textContent = `${state.assets.length} ${state.assets.length === 1 ? 'file' : 'file'}`;
   ui.mediaList.replaceChildren();
   for (const asset of state.assets) {
     const card = document.createElement('div');
     card.className = 'media-card';
     const thumbnail = document.createElement('div');
     thumbnail.className = 'media-thumb';
-    thumbnail.textContent = '▶';
+    thumbnail.textContent = asset.type === 'audio' ? '♪' : asset.type === 'image' ? '▧' : '▶';
+    if (asset.image) { const image = document.createElement('img'); image.src = asset.url; image.alt = ''; image.className = 'asset-image-thumb'; thumbnail.replaceChildren(image); }
     if (asset.video?.readyState >= 2) {
       const thumbnailCanvas = document.createElement('canvas');
       thumbnailCanvas.width = 160; thumbnailCanvas.height = 90;
@@ -247,10 +327,10 @@ function renderMedia() {
     }
     const info = document.createElement('div'); info.className = 'media-info';
     const name = document.createElement('strong'); name.textContent = asset.name; name.title = asset.name;
-    const details = document.createElement('span'); details.textContent = `${formatTime(asset.duration)} · ${asset.width} × ${asset.height}`;
+    const details = document.createElement('span'); details.textContent = asset.type === 'audio' ? `Audio · ${formatTime(asset.duration)}` : asset.type === 'image' ? `Immagine · ${asset.width} × ${asset.height} · 5 s` : `${formatTime(asset.duration)} · ${asset.width} × ${asset.height}`;
     info.append(name, details);
     const add = document.createElement('button'); add.className = 'media-add'; add.title = 'Aggiungi un’altra volta alla timeline'; add.textContent = '＋';
-    add.addEventListener('click', () => { const clip = { id: id(), type: 'clip', assetId: asset.id, inPoint: 0, outPoint: asset.duration, volume: 1, fadeIn: 0, fadeOut: 0 }; state.items.push(clip); state.selectedId = clip.id; render(); showToast('Clip aggiunta alla timeline.'); });
+    add.addEventListener('click', () => addAssetToTimeline(asset));
     card.append(thumbnail, info, add);
     card.addEventListener('dblclick', () => add.click());
     card.addEventListener('dragstart', (event) => { event.dataTransfer.setData('studio-asset', asset.id); event.dataTransfer.effectAllowed = 'copy'; });
@@ -268,6 +348,7 @@ function renderTimeline() {
   const scale = state.zoom;
   ui.videoTrack.style.width = `${pixels}px`;
   ui.titleTrack.style.width = `${pixels}px`;
+  ui.audioTrack.style.width = `${pixels}px`;
   ui.ruler.style.width = `${pixels}px`;
   ui.ruler.replaceChildren();
   const interval = duration > 180 ? 30 : duration > 70 ? 10 : duration > 25 ? 5 : 2;
@@ -339,15 +420,33 @@ function renderTimeline() {
     if (index < clips.length - 1) timelineCursor += 0.04;
   });
   ui.titleTrack.replaceChildren();
-  const titles = state.items.filter((item) => item.type === 'title');
+  const titles = state.items.filter((item) => item.type === 'title' || item.type === 'shape');
   if (!titles.length) { const empty = document.createElement('div'); empty.className = 'lane-empty'; empty.textContent = 'I titoli compariranno qui'; ui.titleTrack.append(empty); }
   titles.forEach((title) => {
     const card = document.createElement('div'); card.className = `title-clip ${title.id === state.selectedId ? 'selected' : ''}`;
     card.style.left = `${title.startTime * scale}px`; card.style.width = `${Math.max(52, title.duration * scale - 3)}px`;
-    const label = document.createElement('span'); label.textContent = `T  ${title.text || 'Titolo'}`;
+    const label = document.createElement('span'); label.textContent = title.type === 'shape' ? `◇  ${title.shape || 'Forma'}` : `T  ${title.text || 'Titolo'}`;
     card.append(label);
     card.addEventListener('click', () => { state.selectedId = title.id; render(); });
     ui.titleTrack.append(card);
+  });
+  ui.audioTrack.replaceChildren();
+  const audioItems = state.items.filter((item) => item.type === 'audio');
+  if (!audioItems.length) { const empty = document.createElement('div'); empty.className = 'lane-empty'; empty.textContent = 'Importa audio per aggiungere musica o voce'; ui.audioTrack.append(empty); }
+  audioItems.forEach((item) => {
+    const asset = state.assets.find((entry) => entry.id === item.assetId);
+    const card = document.createElement('div'); card.className = `audio-clip ${item.id === state.selectedId ? 'selected' : ''}`;
+    card.style.left = `${item.startTime * scale}px`; card.style.width = `${Math.max(60, item.duration * scale - 4)}px`;
+    const label = document.createElement('span'); label.textContent = `♪ ${asset?.name || 'Audio'}`; card.append(label);
+    card.addEventListener('click', (event) => { event.stopPropagation(); state.selectedId = item.id; render(); });
+    card.addEventListener('pointerdown', (event) => {
+      const startX = event.clientX, startTime = item.startTime;
+      card.setPointerCapture(event.pointerId); event.preventDefault();
+      const move = (moveEvent) => { item.startTime = Math.max(0, startTime + (moveEvent.clientX - startX) / scale); card.style.left = `${item.startTime * scale}px`; };
+      const end = () => { card.removeEventListener('pointermove', move); card.removeEventListener('pointerup', end); render(); };
+      card.addEventListener('pointermove', move); card.addEventListener('pointerup', end, { once: true });
+    });
+    ui.audioTrack.append(card);
   });
   const gutterWidth = $('.ruler-gutter')?.getBoundingClientRect().width || 174;
   ui.playheadLine.style.left = `${state.playhead * scale + gutterWidth}px`;
@@ -359,6 +458,7 @@ function renderTimeline() {
   };
   ui.videoTrack.onclick = seekFromTrack;
   ui.titleTrack.onclick = seekFromTrack;
+  ui.audioTrack.onclick = seekFromTrack;
   ui.ruler.onclick = (event) => {
     const rect = ui.ruler.getBoundingClientRect();
     seekTo(Math.max(0, (event.clientX - rect.left) / scale));
@@ -375,9 +475,19 @@ function renderTimeline() {
     let insertion = 0, cursor = 0;
     for (; insertion < clips.length; insertion++) { const length = clips[insertion].outPoint - clips[insertion].inPoint; if (targetTime <= cursor + length / 2) break; cursor += length; }
     const absoluteIndex = state.items.findIndex((entry) => entry.id === clips[insertion]?.id);
+    if (asset.type === 'audio') return;
     const clip = { id: id(), type: 'clip', assetId, inPoint: 0, outPoint: asset.duration, volume: 1, fadeIn: 0, fadeOut: 0 };
     state.items.splice(absoluteIndex < 0 ? state.items.length : absoluteIndex, 0, clip);
     state.selectedId = clip.id; render(); showToast('Clip aggiunta alla timeline.');
+  };
+  ui.audioTrack.ondragover = (event) => { if (event.dataTransfer.types.includes('studio-asset')) event.preventDefault(); };
+  ui.audioTrack.ondrop = (event) => {
+    const assetId = event.dataTransfer.getData('studio-asset'), asset = state.assets.find((entry) => entry.id === assetId);
+    if (!asset || asset.type !== 'audio') return;
+    event.preventDefault();
+    const x = event.clientX - ui.audioTrack.getBoundingClientRect().left;
+    const item = { id: id(), type: 'audio', assetId, startTime: Math.max(0, x / scale), duration: asset.duration, volume: 1 };
+    state.items.push(item); state.selectedId = item.id; render(); showToast('Traccia audio posizionata nella timeline.');
   };
   updateTransport();
 }
@@ -391,6 +501,8 @@ function renderInspector() {
     ui.inspector.append(empty); return;
   }
   if (item.type === 'clip') renderClipInspector(item);
+  else if (item.type === 'audio') renderAudioInspector(item);
+  else if (item.type === 'shape') renderShapeInspector(item);
   else renderTitleInspector(item);
 }
 
@@ -421,6 +533,13 @@ function renderClipInspector(clip) {
   inInput.addEventListener('change', () => { clip.inPoint = clamp(Number(inInput.value) || 0, 0, clip.outPoint - 0.25); render(); });
   outInput.addEventListener('change', () => { clip.outPoint = clamp(Number(outInput.value) || 0, clip.inPoint + 0.25, asset?.duration || clip.outPoint); render(); });
   trimBlock.append(sectionTitle, sectionCopy, inRow, outRow);
+  const transitionSelect = document.createElement('select'); transitionSelect.className = 'property-input';
+  for (const [value, label] of [['none', 'Nessuna'], ['fade', 'Dissolvenza'], ['slide', 'Scorrimento'], ['zoom', 'Zoom']]) { const option = document.createElement('option'); option.value = value; option.textContent = label; transitionSelect.append(option); }
+  transitionSelect.value = clip.transition || 'none'; transitionSelect.addEventListener('change', () => { clip.transition = transitionSelect.value; renderCanvas(); });
+  const effectSelect = document.createElement('select'); effectSelect.className = 'property-input';
+  for (const [value, label] of [['none', 'Normale'], ['grayscale', 'Bianco e nero'], ['sepia', 'Seppia'], ['blur', 'Fuoco morbido']]) { const option = document.createElement('option'); option.value = value; option.textContent = label; effectSelect.append(option); }
+  effectSelect.value = clip.effect || 'none'; effectSelect.addEventListener('change', () => { clip.effect = effectSelect.value; ui.videoEffect.value = clip.effect; renderCanvas(); });
+  trimBlock.append(makeField('Transizione ai bordi', transitionSelect), makeField('Effetto immagine', effectSelect));
   ui.inspector.append(trimBlock);
   const info = document.createElement('div'); info.className = 'spec-row'; info.innerHTML = `<span>Risoluzione</span><strong>${asset?.width || '—'} × ${asset?.height || '—'}</strong>`;
   const length = document.createElement('div'); length.className = 'spec-row'; length.innerHTML = `<span>Durata selezione</span><strong>${formatTime(clip.outPoint - clip.inPoint)}</strong>`;
@@ -442,11 +561,26 @@ function renderClipInspector(clip) {
   const hint = document.createElement('div'); hint.className = 'inspector-tip'; hint.innerHTML = '<span>⌖</span><p>Trascina i bordi della clip sulla timeline per regolare il taglio.</p>'; ui.inspector.append(hint);
 }
 
+function renderAudioInspector(item) {
+  const asset = state.assets.find((entry) => entry.id === item.assetId);
+  const head = document.createElement('div'); head.className = 'property-card-title';
+  head.innerHTML = '<span class="type-badge audio-badge">♪</span><div><strong>Traccia audio</strong><small>Musica o voce fuori campo</small></div>';
+  ui.inspector.append(head);
+  const name = document.createElement('div'); name.className = 'asset-name'; name.textContent = asset?.name || 'File audio'; ui.inspector.append(name);
+  const start = numberInput(item.startTime || 0, '0.1', '0');
+  start.addEventListener('change', () => { item.startTime = Math.max(0, Number(start.value) || 0); render(); });
+  const volume = document.createElement('input'); volume.type = 'range'; volume.min = '0'; volume.max = '100'; volume.value = String(Math.round((item.volume ?? 1) * 100)); volume.className = 'volume-range';
+  const value = document.createElement('small'); value.className = 'range-value'; value.textContent = `${volume.value}%`;
+  volume.addEventListener('input', () => { item.volume = Number(volume.value) / 100; value.textContent = `${volume.value}%`; syncTimelineAudio(); });
+  ui.inspector.append(makeField('Inizio nella timeline (s)', start), makeField('Volume', volume), value);
+  const info = document.createElement('div'); info.className = 'spec-row'; info.innerHTML = `<span>Durata</span><strong>${formatTime(item.duration)}</strong>`; ui.inspector.append(info);
+}
+
 function renderTitleInspector(title) {
   const head = document.createElement('div'); head.className = 'property-card-title';
   head.innerHTML = '<span class="type-badge title-badge">T</span><div><strong>Titolo</strong><small>Testo sovrapposto al video</small></div>';
   ui.inspector.append(head);
-  const text = document.createElement('textarea'); text.className = 'property-input title-textarea'; text.rows = 3; text.value = title.text;
+  const text = document.createElement('textarea'); text.className = 'property-input title-textarea'; text.rows = 3; text.value = title.text; text.spellcheck = true;
   text.addEventListener('input', () => { title.text = text.value; renderTimeline(); renderCanvas(); });
   ui.inspector.append(makeField('Testo', text));
   const styleSection = document.createElement('section'); styleSection.className = 'property-section';
@@ -480,14 +614,29 @@ function renderTitleInspector(title) {
   ui.inspector.append(styleSection, timeSection, position, hint);
 }
 
+function renderShapeInspector(shape) {
+  const head = document.createElement('div'); head.className = 'property-card-title';
+  head.innerHTML = '<span class="type-badge audio-badge">◇</span><div><strong>Forma sovrapposta</strong><small>Elemento della timeline</small></div>'; ui.inspector.append(head);
+  const type = document.createElement('select'); type.className = 'property-input';
+  for (const kind of ['rect', 'ellipse', 'triangle']) { const option = document.createElement('option'); option.value = kind; option.textContent = ({ rect: 'Rettangolo', ellipse: 'Ellisse', triangle: 'Triangolo' })[kind]; type.append(option); }
+  type.value = shape.shape || 'rect'; type.addEventListener('change', () => { shape.shape = type.value; renderCanvas(); renderTimeline(); });
+  const color = document.createElement('input'); color.type = 'color'; color.className = 'color-input'; color.value = shape.fill || '#67d9ae'; color.addEventListener('input', () => { shape.fill = color.value; renderCanvas(); });
+  const start = numberInput(shape.startTime || 0); start.addEventListener('change', () => { shape.startTime = Math.max(0, Number(start.value) || 0); render(); });
+  const duration = numberInput(shape.duration || 3, '0.1', '0.25'); duration.addEventListener('change', () => { shape.duration = Math.max(0.25, Number(duration.value) || 3); render(); });
+  const grid = document.createElement('div'); grid.className = 'property-grid'; grid.append(makeField('Inizio (s)', start), makeField('Durata (s)', duration));
+  ui.inspector.append(makeField('Tipo', type), makeField('Colore', color), grid);
+}
+
 function updateTransport() {
   const hasClip = state.items.some((item) => item.type === 'clip');
+  const hasMedia = hasClip || state.items.some((item) => item.type === 'audio');
   const selected = selectedItem();
-  ui.playButton.disabled = !hasClip || state.exporting;
+  ui.playButton.disabled = !hasMedia || state.exporting;
   ui.playButton.textContent = state.playing ? 'Ⅱ' : '▶';
-  ui.exportButton.disabled = !hasClip || state.exporting;
+  ui.exportButton.disabled = !hasMedia || state.exporting;
   ui.splitButton.disabled = !hasClip || state.exporting;
   ui.addTitleButton.disabled = !hasClip || state.exporting;
+  $('#addShapeOverlayButton').disabled = !hasClip || state.exporting;
   ui.laneTitleButton.disabled = !hasClip || state.exporting;
   ui.deleteButton.disabled = !selected || state.exporting;
   ui.removeClipButton.disabled = selected?.type !== 'clip' || state.exporting;
@@ -500,12 +649,20 @@ function updateTransport() {
   $('#previewResolution').textContent = `${ui.canvas.width} × ${ui.canvas.height}`;
 }
 
+function addShapeOverlay() {
+  if (!state.items.some((item) => item.type === 'clip')) return;
+  const shape = { id: id(), type: 'shape', shape: 'rect', x: 0.5, y: 0.5, width: 0.22, height: 0.18, startTime: state.playhead, duration: Math.min(4, Math.max(0.25, totalDuration() - state.playhead)), fill: '#67d9ae', color: '#ffffff', rotation: 0 };
+  state.items.push(shape); state.selectedId = shape.id; render(); showToast('Forma aggiunta. Puoi trascinarla nell’anteprima.');
+}
+
 function render() {
   renderMedia();
   renderTimeline();
   renderInspector();
   renderCanvas();
   updateTransport();
+  const current = selectedItem();
+  ui.videoEffect.value = current?.type === 'clip' ? current.effect || 'none' : state.effect;
   ui.projectLabel.textContent = state.items.length ? `${state.projectName} · ${state.items.filter((item) => item.type === 'clip').length} clip` : state.projectName;
 }
 
@@ -542,35 +699,39 @@ function deleteSelected() {
   state.selectedId = state.items[Math.min(index, state.items.length - 1)]?.id || null;
   seekTo(Math.min(state.playhead, totalDuration()));
   render();
-  showToast(selected.type === 'title' ? 'Titolo rimosso.' : 'Clip rimossa dal montaggio.');
+  showToast(selected.type === 'title' ? 'Titolo rimosso.' : selected.type === 'audio' ? 'Traccia audio rimossa.' : selected.type === 'shape' ? 'Forma rimossa.' : 'Clip rimossa dal montaggio.');
 }
 
 async function togglePlayback() {
-  if (!state.items.some((item) => item.type === 'clip') || state.exporting) return;
+  if (totalDuration() <= 0 || state.exporting) return;
   if (state.playing) {
     state.playing = false;
-    for (const asset of state.assets) asset.video.pause();
+    for (const asset of state.assets) { asset.video?.pause(); asset.audio?.pause(); }
     render();
     return;
   }
   if (state.playhead >= totalDuration() - 0.02) state.playhead = 0;
-  const found = activeVideo();
-  if (!found?.asset) return;
   await ensureAudioCapture();
   state.playing = true;
-  state.activeClipId = found.item.id;
-  const video = found.asset.video;
-  if (Math.abs(video.currentTime - found.localTime) > 0.12) video.currentTime = found.localTime;
-  try { await video.play(); } catch { state.playing = false; showToast('La riproduzione non è disponibile per questo formato.', 'error'); }
+  state.lastPlaybackAt = performance.now();
+  const found = activeVideo();
+  if (found?.asset?.video) {
+    state.activeClipId = found.item.id;
+    const video = found.asset.video;
+    if (Math.abs(video.currentTime - found.localTime) > 0.12) video.currentTime = found.localTime;
+    try { await video.play(); } catch { state.playing = false; showToast('La riproduzione non è disponibile per questo formato.', 'error'); }
+  }
+  syncTimelineAudio(true);
   render();
 }
 
 function startPlaybackForClip(clip, localTime, isExport = false) {
   const asset = state.assets.find((entry) => entry.id === clip.assetId);
   if (!asset) return Promise.reject(new Error('File video non trovato'));
-  for (const entry of state.assets) if (entry.id !== asset.id) entry.video.pause();
+  for (const entry of state.assets) if (entry.id !== asset.id) entry.video?.pause();
   state.activeClipId = clip.id;
   state.playhead = timelineStart(clip.id) + localTime - clip.inPoint;
+  if (asset.type === 'image') return Promise.resolve();
   const needsSeek = Math.abs(asset.video.currentTime - localTime) >= 0.08;
   const waitSeek = needsSeek ? new Promise((resolve) => asset.video.addEventListener('seeked', resolve, { once: true })) : Promise.resolve();
   asset.video.currentTime = localTime;
@@ -588,8 +749,10 @@ async function ensureAudioCapture() {
   }
   for (const asset of state.assets) {
     if (asset.audioSource) continue;
+    const media = asset.audio || asset.video;
+    if (!media) continue;
     try {
-      asset.audioSource = state.audioContext.createMediaElementSource(asset.video);
+      asset.audioSource = state.audioContext.createMediaElementSource(media);
       asset.audioGain = state.audioContext.createGain();
       asset.audioSource.connect(asset.audioGain);
       asset.audioGain.connect(state.audioContext.destination);
@@ -625,11 +788,12 @@ async function exportVideo() {
   if (!window.MediaRecorder || !ui.canvas.captureStream) { showToast('Il browser non supporta l’esportazione video. Usa l’app desktop Studio Video.', 'error'); return; }
   const clips = state.items.filter((item) => item.type === 'clip');
   state.exporting = true; state.exportCancelled = false; state.playing = false;
-  for (const asset of state.assets) asset.video.pause();
+  for (const asset of state.assets) { asset.video?.pause(); asset.audio?.pause(); }
   ui.exportOverlay.classList.remove('hidden');
   updateTransport();
   exportProgress(0, 'Preparazione delle clip…');
-  const duration = clips.reduce((sum, clip) => sum + clip.outPoint - clip.inPoint, 0);
+  const duration = totalDuration();
+  const clipsDuration = clips.reduce((sum, clip) => sum + clip.outPoint - clip.inPoint, 0);
   let stream;
   let destination;
   try {
@@ -654,18 +818,27 @@ async function exportVideo() {
       exportProgress((elapsed / duration) * 100, `Esportazione: ${asset.name}`);
       await startPlaybackForClip(clip, clip.inPoint, true);
       const clipStart = performance.now();
-      while (!state.exportCancelled && asset.video.currentTime < clip.outPoint - 0.035) {
-        const videoElapsed = clamp(asset.video.currentTime - clip.inPoint, 0, clip.outPoint - clip.inPoint);
+      const clipDuration = clip.outPoint - clip.inPoint;
+      while (!state.exportCancelled && (asset.type === 'image' ? (performance.now() - clipStart) / 1000 < clipDuration : asset.video.currentTime < clip.outPoint - 0.035)) {
+        const videoElapsed = asset.type === 'image' ? clamp((performance.now() - clipStart) / 1000, 0, clipDuration) : clamp(asset.video.currentTime - clip.inPoint, 0, clipDuration);
         state.playhead = timelineStart(clip.id) + videoElapsed;
+        syncTimelineAudio(true);
         renderCanvas();
         exportProgress(((elapsed + videoElapsed) / duration) * 100, `Esportazione: ${asset.name}`);
         await waitFrame();
-        if (performance.now() - clipStart > (clip.outPoint - clip.inPoint) * 2500 + 10000) throw new Error('Esportazione interrotta: il video non avanza.');
+        if (asset.type !== 'image' && performance.now() - clipStart > clipDuration * 2500 + 10000) throw new Error('Esportazione interrotta: il video non avanza.');
       }
-      asset.video.pause();
-      elapsed += clip.outPoint - clip.inPoint;
+      asset.video?.pause();
+      elapsed += clipDuration;
     }
-    for (const asset of state.assets) asset.video.pause();
+    if (duration > clipsDuration && !state.exportCancelled) {
+      const tailStart = performance.now();
+      while (!state.exportCancelled && (performance.now() - tailStart) / 1000 < duration - clipsDuration) {
+        state.playhead = clipsDuration + (performance.now() - tailStart) / 1000;
+        syncTimelineAudio(true); renderCanvas(); await waitFrame();
+      }
+    }
+    for (const asset of state.assets) { asset.video?.pause(); asset.audio?.pause(); }
     if (state.recorder.state !== 'inactive') state.recorder.stop();
     await stopped;
     if (state.exportCancelled) { showToast('Esportazione annullata.'); return; }
@@ -691,7 +864,7 @@ async function exportVideo() {
     if (state.exportCancelled || error.name === 'AbortError') showToast('Esportazione annullata.');
     else { showToast(`Esportazione non riuscita: ${error.message}`, 'error'); setStatus('Esportazione non riuscita.'); }
   } finally {
-    for (const asset of state.assets) asset.video.pause();
+    for (const asset of state.assets) { asset.video?.pause(); asset.audio?.pause(); }
     stream?.getTracks().forEach((track) => track.stop());
     state.exporting = false; state.playing = false; state.recorder = null;
     state.exportAbort = null;
@@ -754,10 +927,10 @@ async function saveProject() {
     const manifest = {
       format: 'studio-video-project', version: 1, name: state.projectName,
       savedAt: new Date().toISOString(),
-      settings: { aspectRatio: state.aspectRatio, exportFormat: ui.exportFormat.value },
+      settings: { aspectRatio: state.aspectRatio, exportFormat: ui.exportFormat.value, effect: state.effect },
       playhead: state.playhead, selectedId: state.selectedId,
       assets: await Promise.all(state.assets.map(async (asset) => ({
-        id: asset.id, name: asset.name, type: asset.file.type || '', duration: asset.duration,
+        id: asset.id, name: asset.name, mediaType: asset.type || 'video', mimeType: asset.file.type || '', type: asset.file.type || '', duration: asset.duration,
         width: asset.width, height: asset.height, data: bytesToBase64(new Uint8Array(await asset.file.arrayBuffer()))
       }))),
       items: state.items
@@ -786,13 +959,17 @@ async function restoreProject(fileOrData, label = '') {
       throw new Error('Il file non è un progetto Studio Video valido.');
     }
     if (state.items.length && !window.confirm('Sostituire il progetto aperto? Le modifiche correnti andranno perse.')) return;
-    setStatus('Ripristino dei video dal progetto…');
+    setStatus('Ripristino dei media dal progetto…');
     for (const saved of manifest.assets) {
       const bytes = base64ToBytes(saved.data);
-      const file = new File([bytes], saved.name || 'video', { type: saved.type || '' });
-      const asset = { id: saved.id || id(), file, name: file.name, url: URL.createObjectURL(file), duration: 0, width: 1280, height: 720 };
+      const mimeType = saved.mimeType || saved.type || '';
+      const file = new File([bytes], saved.name || 'media', { type: mimeType });
+      const mediaType = saved.mediaType || (mimeType.startsWith('audio/') ? 'audio' : mimeType.startsWith('image/') ? 'image' : 'video');
+      const asset = { id: saved.id || id(), file, type: mediaType, name: file.name, url: URL.createObjectURL(file), duration: 0, width: 1280, height: 720 };
       stagedAssets.push(asset);
-      await readVideoMetadata(asset);
+      if (mediaType === 'audio') await readAudioMetadata(asset);
+      else if (mediaType === 'image') await readImageMetadata(asset);
+      else await readVideoMetadata(asset);
     }
     const assetIds = new Set(stagedAssets.map((asset) => asset.id));
     const items = manifest.items.map((entry) => {
@@ -803,19 +980,25 @@ async function restoreProject(fileOrData, label = '') {
         const outPoint = clamp(Number(entry.outPoint) || asset.duration, inPoint + 0.25, asset.duration);
         return { ...entry, inPoint, outPoint, volume: clamp(entry.volume ?? 1, 0, 2), fadeIn: Math.max(0, Number(entry.fadeIn) || 0), fadeOut: Math.max(0, Number(entry.fadeOut) || 0) };
       }
-      if (entry.type === 'title') return { ...entry, startTime: Math.max(0, Number(entry.startTime) || 0), duration: Math.max(0.25, Number(entry.duration) || 3) };
+      if (entry.type === 'audio') {
+        const asset = stagedAssets.find((candidate) => candidate.id === entry.assetId);
+        if (!asset || asset.type !== 'audio') throw new Error(`L’audio “${entry.assetId}” manca dal progetto.`);
+        return { ...entry, startTime: Math.max(0, Number(entry.startTime) || 0), duration: Math.max(0, Math.min(asset.duration, Number(entry.duration) || asset.duration)), volume: clamp(entry.volume ?? 1, 0, 1) };
+      }
+      if (entry.type === 'title' || entry.type === 'shape') return { ...entry, startTime: Math.max(0, Number(entry.startTime) || 0), duration: Math.max(0.25, Number(entry.duration) || 3) };
       throw new Error('Il progetto contiene un elemento non supportato.');
     });
-    for (const asset of state.assets) { asset.audioSource?.disconnect(); asset.audioGain?.disconnect(); asset.video?.pause(); asset.video?.remove(); URL.revokeObjectURL(asset.url); }
+    for (const asset of state.assets) { asset.audioSource?.disconnect(); asset.audioGain?.disconnect(); asset.video?.pause(); asset.audio?.pause(); asset.video?.remove(); asset.audio?.remove(); URL.revokeObjectURL(asset.url); }
     state.assets = stagedAssets; stagedAssets = []; state.items = items;
     state.projectName = String(manifest.name || label.replace(/\.svproj$/i, '') || 'Progetto importato');
     state.selectedId = items.some((item) => item.id === manifest.selectedId) ? manifest.selectedId : items[0]?.id || null;
     state.playhead = clamp(Number(manifest.playhead) || 0, 0, totalDuration());
     ui.exportFormat.value = manifest.settings?.exportFormat === 'webm' ? 'webm' : 'mp4';
+    state.effect = ['none', 'grayscale', 'sepia', 'blur'].includes(manifest.settings?.effect) ? manifest.settings.effect : 'none';
     setAspectRatio(['16:9', '9:16', '1:1'].includes(manifest.settings?.aspectRatio) ? manifest.settings.aspectRatio : '16:9');
     seekTo(state.playhead, false); render(); setStatus('Progetto aperto; i video sorgenti sono pronti.'); showToast('Progetto aperto con clip, tagli, titoli e audio ripristinati.');
   } catch (error) {
-    for (const asset of stagedAssets) { asset.video?.pause(); asset.video?.remove(); URL.revokeObjectURL(asset.url); }
+    for (const asset of stagedAssets) { asset.video?.pause(); asset.audio?.pause(); asset.video?.remove(); asset.audio?.remove(); URL.revokeObjectURL(asset.url); }
     setStatus('Impossibile aprire il progetto.'); showToast(`Progetto non valido o danneggiato: ${error.message}`, 'error');
   }
 }
@@ -839,7 +1022,7 @@ function setAspectRatio(ratio) {
 
 function clearProject() {
   if (state.items.length && !window.confirm('Vuoi iniziare un nuovo progetto? Le modifiche correnti andranno perse.')) return;
-  for (const asset of state.assets) { asset.audioSource?.disconnect(); asset.audioGain?.disconnect(); asset.video?.pause(); asset.video?.remove(); URL.revokeObjectURL(asset.url); }
+  for (const asset of state.assets) { asset.audioSource?.disconnect(); asset.audioGain?.disconnect(); asset.video?.pause(); asset.audio?.pause(); asset.video?.remove(); asset.audio?.remove(); URL.revokeObjectURL(asset.url); }
   state.assets = []; state.items = []; state.selectedId = null; state.playhead = 0; state.activeClipId = null; state.projectName = 'Progetto senza titolo';
   setAspectRatio('16:9');
   ui.mediaList.replaceChildren(); render(); setStatus('Nuovo progetto pronto.');
@@ -854,27 +1037,34 @@ function handleKeydown(event) {
 }
 
 ui.importButton.addEventListener('click', () => ui.videoInput.click());
+$('#importImageButton').addEventListener('click', () => ui.imageInput.click());
+$('#importAudioButton').addEventListener('click', () => ui.audioInput.click());
 $('#openProjectButton').addEventListener('click', openProject);
 $('#saveProjectButton').addEventListener('click', saveProject);
 ui.projectInput.addEventListener('change', async () => { const file = ui.projectInput.files?.[0]; if (file) await restoreProject(file, file.name); ui.projectInput.value = ''; });
 ui.aspectRatio.addEventListener('change', () => setAspectRatio(ui.aspectRatio.value));
 $('#sideImportButton').addEventListener('click', () => ui.videoInput.click());
 $('#laneImportButton').addEventListener('click', () => ui.videoInput.click());
+$('#laneImportAudioButton').addEventListener('click', () => ui.audioInput.click());
 $('#emptyImportButton').addEventListener('click', () => ui.videoInput.click());
 ui.dropZone.addEventListener('click', () => ui.videoInput.click());
 ui.videoInput.addEventListener('change', () => importFiles(ui.videoInput.files));
+ui.imageInput.addEventListener('change', () => importFiles(ui.imageInput.files).finally(() => { ui.imageInput.value = ''; }));
+ui.audioInput.addEventListener('change', () => importFiles(ui.audioInput.files).finally(() => { ui.audioInput.value = ''; }));
 $('#newProjectButton').addEventListener('click', clearProject);
 ui.playButton.addEventListener('click', togglePlayback);
 ui.exportButton.addEventListener('click', exportVideo);
 ui.splitButton.addEventListener('click', splitAtPlayhead);
 ui.addTitleButton.addEventListener('click', addTitle);
 ui.laneTitleButton.addEventListener('click', addTitle);
+$('#addShapeOverlayButton').addEventListener('click', addShapeOverlay);
 ui.deleteButton.addEventListener('click', deleteSelected);
 ui.removeClipButton.addEventListener('click', deleteSelected);
 $('#skipBackButton').addEventListener('click', () => seekTo(0));
 $('#skipForwardButton').addEventListener('click', () => seekTo(totalDuration()));
 ui.timelineZoom.addEventListener('input', () => { state.zoom = Number(ui.timelineZoom.value); renderTimeline(); });
 $('#sortMediaButton').addEventListener('click', () => { state.assets.sort((a, b) => a.name.localeCompare(b.name, 'it')); renderMedia(); });
+ui.videoEffect.addEventListener('change', () => { const item = selectedItem(); if (item?.type === 'clip') item.effect = ui.videoEffect.value; else state.effect = ui.videoEffect.value; renderCanvas(); });
 ui.cancelExportButton.addEventListener('click', () => { state.exportCancelled = true; state.exportAbort?.abort(); setStatus('Annullamento esportazione…'); });
 window.addEventListener('keydown', handleKeydown);
 
@@ -882,7 +1072,7 @@ ui.canvas.addEventListener('pointerdown', (event) => {
   const bounds = ui.canvas.getBoundingClientRect();
   const x = (event.clientX - bounds.left) * ui.canvas.width / bounds.width;
   const y = (event.clientY - bounds.top) * ui.canvas.height / bounds.height;
-  const title = [...state.items].reverse().find((item) => item.type === 'title' && state.titleBounds.has(item.id) && (() => { const box = state.titleBounds.get(item.id); return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom; })());
+  const title = [...state.items].reverse().find((item) => ['title', 'shape'].includes(item.type) && state.titleBounds.has(item.id) && (() => { const box = state.titleBounds.get(item.id); return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom; })());
   if (title) { state.selectedId = title.id; state.titleDrag = { id: title.id }; ui.canvas.setPointerCapture(event.pointerId); renderInspector(); }
 });
 ui.canvas.addEventListener('pointermove', (event) => {
@@ -920,11 +1110,20 @@ function animationLoop(now) {
           state.playhead = next.cursor;
           state.activeClipId = next.item.id;
           next.asset = state.assets.find((asset) => asset.id === next.item.assetId);
-          if (next.asset) { next.asset.video.currentTime = next.localTime; next.asset.video.play().catch(() => {}); }
+          if (next.asset?.video) { next.asset.video.currentTime = next.localTime; next.asset.video.play().catch(() => {}); }
+          else if (next.asset?.image) { state.activeClipId = next.item.id; state.lastPlaybackAt = now; }
         } else if (state.playhead >= totalDuration() - 0.03) { state.playing = false; state.playhead = totalDuration(); }
       }
     } else if (state.playhead < totalDuration() - 0.02) {
-      syncPreviewVideo(true);
+      const delta = state.lastPlaybackAt ? Math.min(0.1, (now - state.lastPlaybackAt) / 1000) : 0;
+      state.playhead = Math.min(totalDuration(), state.playhead + delta);
+      state.lastPlaybackAt = now;
+      if (found?.asset?.image) state.activeClipId = found.item.id;
+      syncTimelineAudio(true);
+      if (state.playhead >= totalDuration() - 0.02) { state.playing = false; for (const asset of state.assets) asset.audio?.pause(); }
+    } else {
+      state.playing = false;
+      for (const asset of state.assets) asset.audio?.pause();
     }
   }
   if (state.playing && now - lastFrame > 80) {
@@ -938,3 +1137,9 @@ function animationLoop(now) {
 ui.stage.addEventListener('dragover', (event) => { if (event.dataTransfer?.files?.length) event.preventDefault(); });
 requestAnimationFrame(animationLoop);
 render();
+installTutorial('Studio Video', [
+  'Importa video, immagini e audio con i pulsanti in alto o trascina i file nel progetto. Le immagini diventano clip statiche di cinque secondi.',
+  'Trascina le clip nella timeline; aggiungi titoli e forme sovrapposte dal monitor. Le forme e i titoli sono riposizionabili nell’anteprima.',
+  'Seleziona una clip per impostare volume, dissolvenze, transizione ed effetto. L’audio ha una traccia dedicata e volume modificabile.',
+  'Salva il progetto per includere i media originali. Esporta in WebM o MP4; i codec disponibili dipendono dal dispositivo.'
+]);

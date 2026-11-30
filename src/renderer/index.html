@@ -128,7 +128,14 @@
             <div class="section-heading"><b id="annotationHeading">Nuova nota</b><button class="text-button close-panel" type="button" data-panel="annotationPanel">Chiudi</button></div>
             <p id="annotationHelp" class="helper-text">Scegli un punto sulla pagina dove inserire la nota.</p>
             <label class="field-label" for="annotationText">Testo</label>
-            <textarea id="annotationText" rows="3" placeholder="Scrivi una nota breve" disabled></textarea>
+            <textarea id="annotationText" rows="3" spellcheck="true" placeholder="Scrivi una nota breve" disabled></textarea>
+            <div class="annotation-style-row">
+              <label class="field-label">Font<select id="annotationFont"><option value="Helvetica">Helvetica</option><option value="TimesRoman">Times New Roman</option><option value="Courier">Courier</option></select></label>
+              <label class="field-label">Dimensione<input id="annotationFontSize" type="number" min="6" max="72" value="12" /></label>
+              <label class="field-label">Colore<input id="annotationColor" type="color" value="#1a2430" /></label>
+            </div>
+            <div class="annotation-style-toggles"><label><input id="annotationBold" type="checkbox" /> Grassetto</label><label><input id="annotationItalic" type="checkbox" /> Corsivo</label><label><input id="annotationHighlight" type="checkbox" /> Evidenzia</label></div>
+            <p class="helper-text" id="fontMatchHint">Per il testo nuovo viene scelto il carattere più simile a quello già usato nella pagina.</p>
             <div class="annotation-actions"><button id="cancelAnnotationButton" class="button button-quiet button-compact" type="button">Annulla</button><button id="placeAnnotationButton" class="button button-primary button-compact" type="button" disabled>Aggiungi</button></div>
           </div>
 
