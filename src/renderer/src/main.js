@@ -5,6 +5,7 @@ import { createWorker } from 'tesseract.js'
 import demoPdfUrl from '../../../examples/Documento_demo.pdf?url'
 import { installTutorial } from './tutorial.js'
 import './style.css'
+import '../../../packages/studio-core/src/studio-ui.css'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
