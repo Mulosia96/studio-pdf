@@ -4,6 +4,8 @@ Il repository contiene Studio PDF e gli altri prodotti desktop della suite Studi
 
 ## Suite Studio
 
+- Studio Suite: dashboard privata per aprire PDF, Immagini, Video e Documenti, con Fogli e Presentazioni in sviluppo; demo su [Studio Suite](https://studio-suite-dashboard.smokyaloes9.chatgpt.site/) e sorgente in apps/studio-dashboard.
+
 - Studio PDF: editor PDF desktop locale, progetto principale nella radice del repository.
 - Studio Immagini: editor raster in [`image-app`](image-app/) e demo browser privata su [studio-immagini-demo](https://studio-immagini-demo.smokyaloes9.chatgpt.site/).
 - Studio Video 0.2: progetti portabili, MP4/WebM, formati social e controlli audio; sorgenti desktop in [`apps/studio-video`](apps/studio-video/) e demo browser privata su [studio-video-demo](https://studio-video-demo.smokyaloes9.chatgpt.site/).
