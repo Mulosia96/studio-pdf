@@ -16,7 +16,7 @@ const sample = {
   name: 'Idee chiare, progetti migliori',
   slides: [
     { id: crypto.randomUUID(), background: '#f4f7fb', notes: 'Presenta l’obiettivo del progetto in una frase.', objects: [
-      { id: crypto.randomUUID(), type: 'text', text: 'Dalle idee\\na risultati concreti', x: 8, y: 18, w: 60, h: 35, fontSize: 42, color: '#172235', fill: '#f4f7fb', transparent: true, align: 'left' },
+      { id: crypto.randomUUID(), type: 'text', text: 'Dalle idee\na risultati concreti', x: 8, y: 18, w: 60, h: 35, fontSize: 42, color: '#172235', fill: '#f4f7fb', transparent: true, align: 'left' },
       { id: crypto.randomUUID(), type: 'text', text: 'Una presentazione semplice, chiara e pronta per il tuo team.', x: 9, y: 61, w: 57, h: 13, fontSize: 20, color: '#576579', fill: '#f4f7fb', transparent: true, align: 'left' },
       { id: crypto.randomUUID(), type: 'shape', shape: 'rect', x: 76, y: 22, w: 15, h: 55, fontSize: 24, color: '#3478f6', fill: '#dce8fa', transparent: false, align: 'center' }
     ] },
@@ -83,7 +83,7 @@ function renderSlides() {
     const card = document.createElement('button');
     card.className = 'slide-card' + (slide.id === activeSlideId ? ' active' : '');
     card.draggable = true;
-    card.innerHTML = '<span class="slide-number">' + String(index + 1).padStart(2, '0') + '</span><span class="slide-thumb" style="background:' + escapeHtml(slide.background) + '"></span><span class="slide-name">' + escapeHtml(slide.objects.find((obj) => obj.type === 'text')?.text?.split('\\n')[0] || 'Diapositiva ' + (index + 1)) + '</span>';
+    card.innerHTML = '<span class="slide-number">' + String(index + 1).padStart(2, '0') + '</span><span class="slide-thumb" style="background:' + escapeHtml(slide.background) + '"></span><span class="slide-name">' + escapeHtml(slide.objects.find((obj) => obj.type === 'text')?.text?.split('\n')[0] || 'Diapositiva ' + (index + 1)) + '</span>';
     card.addEventListener('click', () => {
       activeSlideId = slide.id;
       selectedObjectId = null;
