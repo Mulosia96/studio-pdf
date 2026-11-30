@@ -1,4 +1,5 @@
 import './style.css'
+import '../../../../../packages/studio-core/src/studio-ui.css'
 import { installTutorial } from './tutorial.js'
 
 const $ = (selector) => document.querySelector(selector)

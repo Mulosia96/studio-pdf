@@ -1,3 +1,5 @@
+import './style.css';
+import '../../../../../packages/studio-core/src/studio-ui.css';
 import { columnName, displayValue, evaluateFormula, normalizeAddress, parseAddress } from './formula.js';
 import { parseCsv, readXlsx, writeCsv, writeXlsx } from './xlsx.js';
 import { installTutorial } from './tutorial.js';

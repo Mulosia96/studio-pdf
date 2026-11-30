@@ -13,4 +13,3 @@ Dashboard privata per aprire le demo browser della suite Studio.
 Le app disponibili si aprono in una nuova scheda. Preferiti e aperture recenti sono salvati nel browser locale.
 
 La dashboard è una pagina HTML statica senza dipendenze. Il sito usa index.html come entry point e viene pubblicato con Sites.
-
