@@ -1,3 +1,5 @@
+import './style.css';
+import '../../../../../packages/studio-core/src/studio-ui.css';
 import mammoth from 'mammoth';
 import { renderAsync as renderDocxPreview } from 'docx-preview';
 import { AlignmentType, Bookmark, Document, ExternalHyperlink, Footer, Header, HeadingLevel, ImageRun, InternalHyperlink, PageBreak, PageNumber, PageOrientation, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
