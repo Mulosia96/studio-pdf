@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#111722">
+  <title>Studio Presentazioni</title>
+  <link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Studio Presentazioni"><span class="brand-mark">SP</span><span><strong>Studio Presentazioni</strong><small>idee chiare, slide efficaci</small></span></a>
+    <div class="project-name"><i></i><input id="projectName" value="Presentazione senza titolo" aria-label="Nome della presentazione"><span>Salvata in locale</span></div>
+    <div class="top-actions">
+      <button class="button quiet" id="newButton">Nuova</button>
+      <button class="button quiet" id="openButton">Apri PPTX</button>
+      <button class="button quiet" id="presentButton">Presenta</button>
+      <button class="button primary" id="exportButton">Esporta PPTX</button>
+    </div>
+  </header>
+  <main class="workspace">
+    <aside class="slides-panel">
+      <div class="panel-head"><div><span class="eyebrow">PRESENTAZIONE</span><h2>Diapositive</h2></div><button class="icon-button" id="addSlideButton" title="Aggiungi diapositiva">+</button></div>
+      <div class="slide-list" id="slideList"></div>
+      <div class="slide-actions"><button class="mini-button" id="duplicateSlideButton">Duplica</button><button class="mini-button danger" id="deleteSlideButton">Elimina</button></div>
+      <div class="slide-help"><span>⌘</span><p><strong>Ordina le idee</strong><br>Trascina una slide nell’elenco per cambiarne la posizione.</p></div>
+    </aside>
+    <section class="editor">
+      <div class="toolbar">
+        <div class="tool-group">
+          <button class="tool-button" id="addTitleButton">T<span>Titolo</span></button>
+          <button class="tool-button" id="addTextButton">T<span>Testo</span></button>
+          <button class="tool-button" id="addShapeButton">◇<span>Forma</span></button>
+          <button class="tool-button" id="addImageButton">▧<span>Immagine</span></button>
+        </div>
+        <span class="tool-divider"></span>
+        <label class="theme-label">Tema<select id="themeSelect"><option value="midnight">Blu notte</option><option value="meadow">Verde chiaro</option><option value="lavender">Lavanda</option></select></label>
+        <label class="background-label">Sfondo<input type="color" id="backgroundColor" value="#f4f7fb"></label>
+        <span class="toolbar-spacer"></span>
+        <button class="tool-button compact" id="sendBackButton" title="Porta indietro">↓<span>Indietro</span></button>
+        <button class="tool-button compact" id="bringFrontButton" title="Porta avanti">↑<span>Avanti</span></button>
+        <button class="tool-button compact" id="removeObjectButton" title="Elimina elemento">⌫<span>Elimina</span></button>
+      </div>
+      <div class="stage-top"><span id="slideCounter">Diapositiva 1 di 2</span><span class="stage-hint">Seleziona un elemento per modificarlo · trascina il piccolo punto per spostarlo</span><span id="stageRatio">16:9</span></div>
+      <div class="stage-scroll" id="stageScroll">
+        <div class="slide-stage" id="slideStage" aria-label="Area di modifica della diapositiva"></div>
+      </div>
+      <div class="notes-bar"><span class="notes-label">NOTE</span><textarea id="speakerNotes" placeholder="Aggiungi note per chi presenta..."></textarea><span class="notes-state">Solo per te</span></div>
+      <footer class="statusbar"><span><i></i> Pronto</span><span id="statusMessage">Le modifiche vengono salvate in locale.</span><span id="objectSummary">Nessun elemento selezionato</span></footer>
+    </section>
+    <aside class="inspector">
+      <div class="panel-head"><div><span class="eyebrow">DETTAGLI</span><h2>Proprietà</h2></div><span class="inspector-symbol">☷</span></div>
+      <div class="inspector-empty" id="inspectorEmpty"><div class="select-mark">↖</div><strong>Seleziona un elemento</strong><p>Puoi modificarne testo, posizione, colore e dimensione.</p></div>
+      <div class="inspector-fields" id="inspectorFields" hidden>
+        <label class="field-label">Testo<textarea id="objectText" rows="5" placeholder="Scrivi qui il testo"></textarea></label>
+        <div class="two-fields"><label class="field-label">Colore testo<input type="color" id="textColor" value="#172235"></label><label class="field-label">Riempimento<input type="color" id="objectFill" value="#9be7c2"></label></div>
+        <label class="field-label">Dimensione carattere <span id="fontSizeLabel">28 pt</span><input type="range" id="fontSize" min="12" max="68" value="28"></label>
+        <label class="field-label">Allineamento<select id="textAlign"><option value="left">Sinistra</option><option value="center">Centro</option><option value="right">Destra</option></select></label>
+        <div class="two-fields"><label class="field-label">Larghezza<input type="number" id="objectWidth" min="5" max="100"></label><label class="field-label">Altezza<input type="number" id="objectHeight" min="5" max="100"></label></div>
+        <div class="inspector-note"><span>✳</span><p>Gli elementi restano modificabili e spostabili sulla diapositiva.</p></div>
+      </div>
+      <div class="inspector-footer"><span class="eyebrow">ESPORTAZIONE</span><p>Importa ed esporta testo, forme e immagini di base. Le note restano locali; layout, animazioni e grafici avanzati possono essere semplificati.</p></div>
+    </aside>
+  </main>
+  <input type="file" id="pptxInput" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden>
+  <input type="file" id="imageInput" accept="image/*" hidden>
+  <div class="toast" id="toast" role="status"></div>
+  <div class="present-overlay" id="presentOverlay" hidden><button id="exitPresentButton" class="exit-present">Esci dalla presentazione · Esc</button><div id="presentStage" class="present-stage"></div><div class="present-controls"><button id="previousSlideButton" aria-label="Diapositiva precedente">‹</button><span id="presentCounter">1 / 2</span><button id="nextSlideButton" aria-label="Diapositiva successiva">›</button></div></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+
