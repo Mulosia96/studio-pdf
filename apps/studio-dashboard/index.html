@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#10151f">
-  <meta name="description" content="Accedi da un unico spazio agli strumenti Studio per documenti, immagini, video, fogli di calcolo e presentazioni.">
+  <meta name="theme-color" content="#f3f5f7">
+  <meta name="description" content="Accedi da un unico spazio agli strumenti Studio per documenti, immagini, video, fogli di calcolo, presentazioni e organizzazione personale.">
   <title>Studio Suite — i tuoi strumenti</title>
   <style>
     :root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-synthesis:none;text-rendering:optimizeLegibility;--bg:#10151f;--panel:#171e2b;--line:rgba(227,235,248,.09);--text:#f2f5fa;--muted:#9aa6b8;--soft:#718097;--mint:#9be7c2}
@@ -26,6 +26,22 @@
     @media(max-width:760px){.layout{display:block}.sidebar{position:static;width:100%;height:auto;padding:13px 18px 10px;border-right:0;border-bottom:1px solid var(--line)}.brand{padding:0 2px}.sidebar nav,.sidebar-bottom{display:none}.main{padding:17px 18px 32px}.hero{min-height:0;margin-top:18px;padding:24px 21px}.hero-side{min-width:110px}.hero-count strong{font-size:32px}.stats{grid-template-columns:1fr 1fr;margin-bottom:27px}.stat:last-child{display:none}.section-head{align-items:stretch;flex-direction:column}.search{width:100%}}
     @media(max-width:520px){.account-chip{padding-right:8px;font-size:0}.account-chip .avatar{font-size:11px}.hero{display:block}.hero-side{margin-top:18px;display:flex;align-items:center;justify-content:space-between}.hero-count strong{display:inline;margin:0 5px 0 0;font-size:21px}.hero-count{font-size:11px}.hero-button{min-height:39px}.stats{gap:8px}.stat{min-height:64px;padding:9px}.stat-icon{width:30px;height:30px}.tools-grid{grid-template-columns:1fr}.tool-card{min-height:250px}.footer{align-items:start;flex-direction:column}}
     @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}}
+
+    :root{color-scheme:light;--bg:#f3f5f7;--panel:#fff;--line:#e0e5ea;--text:#263344;--muted:#667486;--soft:#8793a2;--mint:#33815e}
+    body{color:var(--text);background:radial-gradient(ellipse at 82% -10%,rgba(111,146,202,.13),transparent 38rem),radial-gradient(ellipse at 4% 62%,rgba(86,145,119,.07),transparent 33rem),var(--bg)}
+    .sidebar{background:rgba(255,255,255,.91);backdrop-filter:blur(18px)}
+    .brand-mark{color:#fff;background:linear-gradient(145deg,#4b9a72,#28714f);box-shadow:0 8px 20px rgba(50,123,85,.18)}
+    .nav-item{color:#546174}.nav-item:hover,.nav-item.active{color:#253344;background:#edf4f0;border-color:#e0e9e4}.nav-item.active{box-shadow:inset 2px 0 #33815e}
+    .privacy-note,.stat,.account-chip,.search input,.filter-button,.tool-card{color:var(--text);background:#fff;border-color:var(--line)}
+    .privacy-note p,.crumb,.section-subtitle,.stat-copy span,.card-meta,.tool-card p{color:var(--muted)}
+    .hero{border-color:#dfe7ee;background:linear-gradient(110deg,#fff,#f0f5f8 64%,#edf3f7);box-shadow:0 10px 35px rgba(37,53,72,.06)}
+    .hero:before{background:rgba(90,156,119,.09)}.hero:after{border-color:rgba(58,93,125,.14)}
+    .eyebrow{color:#31714f}.hero h1{color:#202e3e}.hero p{color:#5d6a7b}.hero-count{color:#637186}.hero-count strong{color:#263344}
+    .hero-button{background:#33815e;color:#fff}.hero-button:hover{background:#286c4d}
+    .filter-button{color:#566376}.filter-button:hover,.filter-button[aria-pressed="true"]{color:#256e4d;border-color:#c8dbcf;background:#edf5ef}
+    .tool-card:hover{border-color:#cfdad3;box-shadow:0 12px 28px rgba(36,54,70,.09)}
+    .search input{color:#263344}.search input:focus{border-color:#80aa91;box-shadow:0 0 0 3px rgba(51,129,94,.1)}
+    .footer{color:#788597;border-color:var(--line)}.footer a{color:#426950}
   </style>
 </head>
 <body>
@@ -51,10 +67,10 @@
       <div class="topbar"><div class="crumb">La tua suite <span aria-hidden="true">/</span> Panoramica</div><div class="account-chip" title="Accesso tramite il tuo account"><span class="avatar" aria-hidden="true">S</span>Area privata</div></div>
       <section class="hero" aria-labelledby="hero-title">
         <div class="hero-content"><span class="eyebrow">Benvenuto nella tua area di lavoro</span><h1 id="hero-title">Tutto il tuo lavoro,<br>in un unico spazio.</h1><p>Apri lo strumento giusto, riprendi un’attività recente e passa da un progetto all’altro senza perdere tempo.</p></div>
-        <div class="hero-side"><div class="hero-count"><strong>06</strong> strumenti pronti</div><a class="hero-button" id="continueButton" href="#strumenti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg><span>Esplora strumenti</span></a></div>
+        <div class="hero-side"><div class="hero-count"><strong>07</strong> strumenti pronti</div><a class="hero-button" id="continueButton" href="#strumenti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg><span>Esplora strumenti</span></a></div>
       </section>
       <section class="stats" aria-label="Riepilogo della suite">
-        <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span><span class="stat-copy"><strong>6</strong><span>strumenti disponibili</span></span></div>
+        <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span><span class="stat-copy"><strong>7</strong><span>strumenti disponibili</span></span></div>
         <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/></svg></span><span class="stat-copy"><strong id="favoriteCount">0</strong><span>preferiti salvati qui</span></span></div>
         <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg></span><span class="stat-copy"><strong>2</strong><span>nuove app desktop in preparazione</span></span></div>
       </section>
@@ -92,6 +108,10 @@
             <div class="card-top"><span class="tool-icon slides"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4M8 21h8M8 9h8M8 12h5"/></svg></span><button class="favorite" type="button" aria-label="Aggiungi Studio Presentazioni ai preferiti" aria-pressed="false" title="Aggiungi ai preferiti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/></svg></button></div>
             <div class="card-meta"><span class="status">Demo disponibile</span><span class="meta-separator">·</span><span>Presentazioni</span></div><h3>Studio Presentazioni</h3><p>Crea slide con testi, forme e immagini, poi presentale o esportale in PPTX.</p><div class="tags"><span class="tag">Slide</span><span class="tag">Testo e forme</span><span class="tag">PPTX</span></div><a class="card-link app-link" href="/presentazioni/" target="_blank" rel="noopener noreferrer" data-app="slides">Apri Studio Presentazioni <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
           </article>
+          <article class="tool-card" data-id="spazio" data-name="Spazio" data-category="ufficio" data-tags="spazio appunti agenda calendario attività registrazioni">
+            <div class="card-top"><span class="tool-icon docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span><button class="favorite" type="button" aria-label="Aggiungi Spazio ai preferiti" aria-pressed="false" title="Aggiungi ai preferiti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/></svg></button></div>
+            <div class="card-meta"><span class="status">App disponibile</span><span class="meta-separator">·</span><span>Organizzazione personale</span></div><h3>Spazio</h3><p>Raccogli appunti, appuntamenti, attività e registrazioni in un archivio locale.</p><div class="tags"><span class="tag">Appunti</span><span class="tag">Calendario</span><span class="tag">Attività</span></div><a class="card-link app-link" href="/spazio/" target="_blank" rel="noopener noreferrer" data-app="spazio">Apri Spazio <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
+          </article>
           <div class="empty-state" id="emptyState" role="status"><div><strong>Nessuno strumento trovato</strong>Prova un altro termine o cambia filtro.</div></div>
         </div>
       </section>
@@ -113,4 +133,3 @@
   </script>
 </body>
 </html>
-
