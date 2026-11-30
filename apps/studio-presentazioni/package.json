@@ -1,0 +1,35 @@
+{
+  "name": "studio-presentazioni",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "description": "Editor di presentazioni locale per Windows e macOS",
+  "engines": { "node": ">=22.12.0" },
+  "type": "module",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "dist:win": "pnpm run build && electron-builder --win nsis",
+    "dist:mac": "pnpm run build && electron-builder --mac dmg zip"
+  },
+  "dependencies": {
+    "jszip": "3.10.2"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "^26.0.0",
+    "electron-vite": "6.0.0"
+  },
+  "build": {
+    "appId": "com.studio.presentazioni.desktop",
+    "productName": "Studio Presentazioni",
+    "asar": true,
+    "files": ["out/**/*", "package.json", "!node_modules/**/*"],
+    "directories": { "output": "release" },
+    "win": { "target": ["nsis"] },
+    "mac": { "target": ["dmg", "zip"], "category": "public.app-category.productivity" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+  }
+}
+
