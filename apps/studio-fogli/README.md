@@ -10,6 +10,7 @@ Editor locale per fogli di calcolo, realizzato con Electron e Vite.
 - Filtri per colonna, ricerca, note, collegamenti, rimozione duplicati, regole condizionali e oggetti visuali locali.
 - Grafici a colonne, barre, linee, torta e anello, oltre a riepiloghi per categoria.
 - Importazione/esportazione CSV e XLSX con formule, stili di cella, allineamento e colore del testo.
+- Bozza automatica locale in IndexedDB, riaperta al successivo avvio anche senza connessione.
 - Guida integrata e controllo ortografico del browser nei campi di testo.
 
 ## Avvio
@@ -26,4 +27,4 @@ Per generare gli installer:
 
 ## Compatibilità
 
-La beta non implementa ancora il motore completo di Excel: le formule non incluse restituiscono `#NAME?`. Il riepilogo per categoria è statico e non una tabella pivot interattiva; grafici e oggetti visuali, note e collegamenti non sono ancora esportati tutti in XLSX. Macro, query esterne, convalida e celle unite non sono preservate. I file sono elaborati nel dispositivo.
+La beta non implementa ancora il motore completo di Excel: le formule non incluse restituiscono `#NAME?`. Il riepilogo per categoria è statico e non una tabella pivot interattiva; grafici e oggetti visuali, note e collegamenti non sono ancora esportati tutti in XLSX. Macro, query esterne, convalida e celle unite non sono preservate. Le bozze vengono salvate sul dispositivo; la sincronizzazione cloud non è ancora attiva.

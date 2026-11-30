@@ -12,6 +12,7 @@ Editor visuale locale di presentazioni per Windows e macOS.
 - Registrazione della presentazione in WebM tramite acquisizione dello schermo.
 - Importazione/esportazione PPTX con testo, immagini e forme semplici.
 - Guida integrata e controllo ortografico nei campi di testo.
+- Bozza automatica locale in IndexedDB, riaperta al successivo avvio anche senza connessione.
 - Salvataggio automatico della bozza nel dispositivo.
 
 ## Avvio

@@ -1,9 +1,11 @@
 import { exportPptx, importPptx } from './pptx.js';
 import { installTutorial } from './tutorial.js';
+import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 import './style.css';
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'studio-presentazioni-document-v1';
+const draftStore = createLocalDraftStore({ product: 'presentazioni', legacyKey: STORAGE_KEY });
 const palettes = { midnight: ['#f4f7fb', '#172235'], meadow: ['#f2f8f3', '#153c31'], lavender: ['#f6f2fb', '#382a53'] };
 const ids = ['projectName', 'slideList', 'slideCounter', 'slideStage', 'stageScroll', 'speakerNotes', 'statusMessage', 'objectSummary', 'inspectorEmpty', 'inspectorFields', 'objectText', 'textColor', 'objectFill', 'fontSize', 'fontSizeLabel', 'textAlign', 'objectWidth', 'objectHeight', 'backgroundColor', 'themeSelect', 'pptxInput', 'imageInput', 'toast', 'presentOverlay', 'presentStage', 'presentCounter', 'fontFamily', 'objectFontFamily', 'highlightColor', 'objectAnimation', 'objectRotation', 'transitionSelect', 'toolbarTextAlign'];
 const el = Object.fromEntries(ids.map((id) => [id, $(id)]));
@@ -14,6 +16,7 @@ if (location.hostname.endsWith('chatgpt.site')) {
 }
 
 const sample = {
+  documentId: crypto.randomUUID(),
   name: 'Idee chiare, progetti migliori',
   slides: [
     { id: crypto.randomUUID(), background: '#f4f7fb', notes: 'Presenta l’obiettivo del progetto in una frase.', objects: [
@@ -29,12 +32,16 @@ const sample = {
   ]
 };
 
-let state = loadState();
+let state = await draftStore.loadActive(loadState());
+state.documentId ||= crypto.randomUUID();
 let activeSlideId = state.slides[0]?.id;
 let selectedObjectId = null;
 let presentIndex = 0;
 let toastTimer;
 let dragSlideId = null;
+let draftSaveTimer = null;
+let pendingDraftSave = null;
+let inFlightDraftSave = Promise.resolve();
 
 function loadState() {
   try {
@@ -46,12 +53,25 @@ function loadState() {
 function activeSlide() { return state.slides.find((slide) => slide.id === activeSlideId) || state.slides[0]; }
 function selectedObject() { return activeSlide()?.objects.find((object) => object.id === selectedObjectId) || null; }
 function persist() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    el.statusMessage.textContent = 'Salvato in questo dispositivo.';
-  } catch {
-    el.statusMessage.textContent = 'File molto grande: esporta per conservarlo.';
-  }
+  state.documentId ||= crypto.randomUUID();
+  pendingDraftSave = structuredClone(state);
+  el.statusMessage.textContent = 'Salvataggio locale…';
+  clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(flushDraftSave, 180);
+}
+function flushDraftSave() {
+  clearTimeout(draftSaveTimer);
+  draftSaveTimer = null;
+  if (!pendingDraftSave) return inFlightDraftSave;
+  const snapshot = pendingDraftSave;
+  pendingDraftSave = null;
+  const savePromise = draftStore.save(snapshot, { title: snapshot.name }).then((record) => {
+    const time = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }).format(new Date(record.savedAt));
+    if (state.documentId === snapshot.documentId) el.statusMessage.textContent = `Salvato sul dispositivo · salvataggio ${record.revision} · ${time}`;
+    return record;
+  }).catch((error) => { el.statusMessage.textContent = error.message || 'Salvataggio locale non riuscito. Esporta una copia.'; });
+  inFlightDraftSave = savePromise;
+  return savePromise;
 }
 function notify(message) {
   el.toast.textContent = message;
@@ -337,9 +357,10 @@ async function exportFile() {
 }
 
 el.projectName.addEventListener('input', () => { state.name = el.projectName.value; persist(); });
-$('newButton').addEventListener('click', () => {
+$('newButton').addEventListener('click', async () => {
   if (!confirm('Creare una nuova presentazione? La bozza attuale verrà sostituita.')) return;
-  state = { name: 'Presentazione senza titolo', slides: [{ id: crypto.randomUUID(), background: '#f4f7fb', notes: '', objects: [] }] }; activeSlideId = state.slides[0].id; selectedObjectId = null; persist(); render();
+  await flushDraftSave();
+  state = { documentId: crypto.randomUUID(), name: 'Presentazione senza titolo', slides: [{ id: crypto.randomUUID(), background: '#f4f7fb', notes: '', objects: [] }] }; activeSlideId = state.slides[0].id; selectedObjectId = null; persist(); render();
 });
 $('addSlideButton').addEventListener('click', newSlide);
 $('duplicateSlideButton').addEventListener('click', duplicateSlide);
@@ -424,7 +445,9 @@ el.pptxInput.addEventListener('change', async () => {
   const file = el.pptxInput.files?.[0];
   if (!file) return;
   try {
+    await flushDraftSave();
     state = await importPptx(file);
+    state.documentId = crypto.randomUUID();
     activeSlideId = state.slides[0].id; selectedObjectId = null; persist(); render(); notify('Presentazione importata. Alcuni layout avanzati possono essere semplificati.');
   } catch (error) { notify('Importazione non riuscita: ' + error.message); }
   el.pptxInput.value = '';
@@ -439,6 +462,7 @@ window.addEventListener('keydown', (event) => {
   if ((event.key === 'Delete' || event.key === 'Backspace') && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) $('removeObjectButton').click();
 });
 render();
+window.addEventListener('pagehide', flushDraftSave);
 installTutorial('Studio Presentazioni', [
   'Aggiungi diapositive e inserisci titoli, testi, forme, icone, immagini o una tabella.',
   'Seleziona un oggetto per cambiare font, stile, colore, allineamento, dimensioni, rotazione e animazione. Trascina il punto per riposizionarlo.',

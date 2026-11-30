@@ -12,6 +12,7 @@ Il repository contiene Studio PDF e gli altri prodotti desktop della suite Studi
 - Studio Fogli: editor locale con formule, stili, filtri, ricerca, formattazione condizionale, grafici e import/export CSV/XLSX; sorgenti desktop in [`apps/studio-fogli`](apps/studio-fogli/) e demo nella dashboard.
 - Studio Presentazioni: editor locale per slide con oggetti, temi, transizioni, presentazione e import/export PPTX di base; sorgenti desktop in [`apps/studio-presentazioni`](apps/studio-presentazioni/) e demo nella dashboard.
 - Proposte di nomi per i sei prodotti: [`docs/idee-naming-suite.md`](docs/idee-naming-suite.md).
+- Architettura local-first e fasi della sincronizzazione: [`docs/architettura-suite-local-first.md`](docs/architettura-suite-local-first.md).
 
 Le app della suite sono sviluppate come prodotti separati. Le funzioni non ancora disponibili e i limiti di compatibilità sono indicati nel README di ciascun progetto.
 

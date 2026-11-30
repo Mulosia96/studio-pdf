@@ -1,21 +1,27 @@
 import { columnName, displayValue, evaluateFormula, normalizeAddress, parseAddress } from './formula.js';
 import { parseCsv, readXlsx, writeCsv, writeXlsx } from './xlsx.js';
 import { installTutorial } from './tutorial.js';
+import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 
 const $ = (selector) => document.querySelector(selector);
 const ROWS = 40;
 const COLS = 18;
 const storageKey = 'studio-fogli:workbook:v1';
+const draftStore = createLocalDraftStore({ product: 'fogli', legacyKey: storageKey });
 if (location.hostname.endsWith('chatgpt.site')) {
   const brandLink = document.querySelector('.brand');
   brandLink.href = '/';
   brandLink.title = 'Torna alla dashboard Studio Suite';
 }
-const state = loadState();
+const state = await draftStore.loadActive(loadState());
+state.documentId ||= crypto.randomUUID();
 let selectedAddress = 'A1';
 let past = [];
 let future = [];
 let toastTimer;
+let draftSaveTimer = null;
+let pendingDraftSave = null;
+let inFlightDraftSave = Promise.resolve();
 
 const els = {
   workbookName: $('#workbookName'), sheetList: $('#sheetList'), gridHost: $('#gridHost'),
@@ -28,6 +34,7 @@ let formatPainter = null;
 
 function starterState() {
   return {
+    documentId: crypto.randomUUID(),
     name: 'Pianificazione',
     active: 0,
     sheets: [{
@@ -59,8 +66,26 @@ const getCell = (address, sheet = activeSheet()) => sheet.cells[address] || { ra
 const setStatus = (message) => { els.status.textContent = message; };
 
 function persist() {
-  localStorage.setItem(storageKey, JSON.stringify(state));
-  setStatus('Salvato sul dispositivo · ' + new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }).format(new Date()));
+  state.documentId ||= crypto.randomUUID();
+  pendingDraftSave = structuredClone(state);
+  setStatus('Salvataggio locale…');
+  clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(flushDraftSave, 180);
+}
+
+function flushDraftSave() {
+  clearTimeout(draftSaveTimer);
+  draftSaveTimer = null;
+  if (!pendingDraftSave) return inFlightDraftSave;
+  const snapshot = pendingDraftSave;
+  pendingDraftSave = null;
+  const savePromise = draftStore.save(snapshot, { title: snapshot.name }).then((record) => {
+    const time = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }).format(new Date(record.savedAt));
+    if (state.documentId === snapshot.documentId) setStatus(`Salvato sul dispositivo · salvataggio ${record.revision} · ${time}`);
+    return record;
+  }).catch((error) => { setStatus(error.message || 'Salvataggio non riuscito. Esporta una copia.'); });
+  inFlightDraftSave = savePromise;
+  return savePromise;
 }
 
 function applyPageLayout() {
@@ -452,10 +477,12 @@ async function exportCsv() {
 
 async function openWorkbook(file) {
   try {
+    await flushDraftSave();
     const extension = file.name.split('.').pop().toLowerCase();
     const result = extension === 'csv' ? parseCsv(await file.text(), file.name) : await readXlsx(file);
     remember();
     state.name = result.name || file.name.replace(/\.[^.]+$/, '');
+    state.documentId = crypto.randomUUID();
     state.sheets = result.sheets;
     state.active = result.active || 0;
     selectedAddress = 'A1';
@@ -642,7 +669,7 @@ document.addEventListener('keydown', (event) => {
   if (modifier && event.key.toLowerCase() === 's') { event.preventDefault(); exportXlsx(); }
   if (modifier && event.key.toLowerCase() === 'o') { event.preventDefault(); els.fileInput.click(); }
 });
-window.addEventListener('beforeunload', persist);
+window.addEventListener('pagehide', flushDraftSave);
 render();
 installTutorial('Studio Fogli', [
   'Inserisci i dati nella griglia; usa il campo fx per formule e riferimenti come =SUM(B2:B8).',

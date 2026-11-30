@@ -1,4 +1,5 @@
 packages:
+  - packages/studio-core
   - apps/studio-video
   - apps/studio-documenti
   - apps/studio-fogli

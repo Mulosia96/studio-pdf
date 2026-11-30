@@ -14,6 +14,7 @@ Editor desktop locale per Windows e macOS. I documenti e le bozze restano sul di
 - Formato A4, Letter o Legal, orientamento, margini, zoom, struttura, conteggio parole e caratteri.
 - Caselle di testo, forme, icone, font comuni, evidenziazione, note a piè di pagina e interruzioni di pagina.
 - Guida integrata e controllo ortografico del browser nell’area di scrittura.
+- Bozza automatica locale in IndexedDB, riaperta al successivo avvio anche senza connessione.
 - Salvataggio automatico locale e scorciatoie per aprire, salvare, formattare e cercare.
 
 ## Avvio e pacchetti

@@ -2,6 +2,7 @@ import mammoth from 'mammoth';
 import { renderAsync as renderDocxPreview } from 'docx-preview';
 import { AlignmentType, Bookmark, Document, ExternalHyperlink, Footer, Header, HeadingLevel, ImageRun, InternalHyperlink, PageBreak, PageNumber, PageOrientation, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { installTutorial } from './tutorial.js';
+import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 
 const $ = (selector) => document.querySelector(selector);
 const ui = {
@@ -12,8 +13,10 @@ const ui = {
 };
 
 const STORAGE_KEY = 'studio-documenti-draft-v1';
+const draftStore = createLocalDraftStore({ product: 'documenti', legacyKey: STORAGE_KEY });
 const allowedTags = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'DEL', 'INS', 'SUB', 'SUP', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD', 'IMG', 'A', 'BR', 'BLOCKQUOTE', 'DIV', 'SECTION', 'HEADER', 'FOOTER', 'ARTICLE', 'ASIDE', 'MAIN', 'DL', 'DT', 'DD', 'SPAN', 'FONT', 'HR']);
 let activeFileName = '';
+let activeDocumentId = crypto.randomUUID();
 let savedRange = null;
 let saveTimer = null;
 let toastTimer = null;
@@ -146,11 +149,15 @@ function headingLevel(node) {
   return 0;
 }
 
-function persistDraft() {
-  const draft = { title: ui.title.value, html: ui.editor.innerHTML, pageSize: ui.pageSize.value, orientation: ui.orientation.value, margins: ui.pageMargins.value, lineSpacing: ui.lineSpacing.value, header: ui.headerText.value, footer: ui.footerText.value, pageNumbers: ui.pageNumbers.checked, savedAt: Date.now() };
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(draft)); } catch { /* Storage can be disabled or full. */ }
-  ui.savedState.textContent = 'Bozza salvata in locale';
-  ui.savedDot.classList.remove('dirty');
+async function persistDraft() {
+  const draft = { documentId: activeDocumentId, title: ui.title.value, html: ui.editor.innerHTML, pageSize: ui.pageSize.value, orientation: ui.orientation.value, margins: ui.pageMargins.value, lineSpacing: ui.lineSpacing.value, header: ui.headerText.value, footer: ui.footerText.value, pageNumbers: ui.pageNumbers.checked, savedAt: Date.now() };
+  try {
+    const record = await draftStore.save(draft, { title: draft.title });
+    ui.savedState.textContent = `Salvato sul dispositivo · salvataggio ${record.revision}`;
+    ui.savedDot.classList.remove('dirty');
+  } catch (error) {
+    ui.savedState.textContent = error.message || 'Salvataggio locale non riuscito. Esporta una copia.';
+  }
 }
 
 function editorChanged() {
@@ -204,6 +211,9 @@ function htmlFromText(text) {
 
 async function openBrowserFile(file) {
   const extension = file.name.split('.').pop().toLowerCase();
+  clearTimeout(saveTimer);
+  await persistDraft();
+  activeDocumentId = crypto.randomUUID();
   ui.headerText.value = '';
   ui.footerText.value = '';
   ui.pageNumbers.checked = false;
@@ -714,9 +724,12 @@ function updateSelection() { rememberSelection(); }
 
 $('#openButton').addEventListener('click', openDocument);
 $('#saveButton').addEventListener('click', saveDocument);
-$('#newButton').addEventListener('click', () => {
+$('#newButton').addEventListener('click', async () => {
   if (!confirm('Vuoi creare un nuovo documento? La bozza attuale resterà nel salvataggio locale.')) return;
+  clearTimeout(saveTimer);
+  await persistDraft();
   ui.title.value = 'Documento senza titolo';
+  activeDocumentId = crypto.randomUUID();
   activeFileName = '';
   ui.headerText.value = '';
   ui.footerText.value = '';
@@ -814,25 +827,25 @@ document.addEventListener('keydown', (event) => {
   if (mod && event.key.toLowerCase() === 'h') { event.preventDefault(); openFindDialog(); }
 });
 
-try {
-  const draft = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-  if (draft?.html) {
-    ui.title.value = draft.title || 'Documento senza titolo';
-    ui.editor.innerHTML = sanitizeHTML(draft.html);
-    ui.pageSize.value = draft.pageSize || 'A4';
-    ui.orientation.value = draft.orientation || 'portrait';
-    ui.pageMargins.value = draft.margins || 'normal';
-    ui.lineSpacing.value = draft.lineSpacing || '1.15';
-    ui.headerText.value = draft.header || '';
-    ui.footerText.value = draft.footer || '';
-    ui.pageNumbers.checked = Boolean(draft.pageNumbers);
-  }
-} catch { /* A damaged draft should not prevent creating a new document. */ }
+const draft = await draftStore.loadActive(null);
+if (draft?.html) {
+  activeDocumentId = draft.documentId || activeDocumentId;
+  ui.title.value = draft.title || 'Documento senza titolo';
+  ui.editor.innerHTML = sanitizeHTML(draft.html);
+  ui.pageSize.value = draft.pageSize || 'A4';
+  ui.orientation.value = draft.orientation || 'portrait';
+  ui.pageMargins.value = draft.margins || 'normal';
+  ui.lineSpacing.value = draft.lineSpacing || '1.15';
+  ui.headerText.value = draft.header || '';
+  ui.footerText.value = draft.footer || '';
+  ui.pageNumbers.checked = Boolean(draft.pageNumbers);
+}
 syncPrintDecorations();
 document.execCommand('styleWithCSS', false, true);
 updatePage();
 applyZoom();
 countWords();
+window.addEventListener('pagehide', () => { clearTimeout(saveTimer); void persistDraft(); });
 refreshOutline();
 setStatus('I tuoi contenuti restano sul dispositivo.');
 installTutorial('Studio Documenti', [
