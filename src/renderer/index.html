@@ -7,7 +7,7 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; worker-src 'self' blob: file:; connect-src 'self' data: blob: file:; font-src 'self' data: file:;" />
     <title>Studio PDF</title>
   </head>
-  <body>
+  <body data-suite-app="pdf">
     <div id="app" class="app-shell">
       <header class="topbar">
         <div class="brand-lockup">
@@ -59,18 +59,18 @@
 
         <section class="document-area" aria-label="Visualizzatore">
           <div class="document-toolbar">
-            <div class="toolbar-group">
+            <div class="toolbar-group" data-suite-group="Navigazione">
               <button id="previousPageButton" class="icon-button" type="button" aria-label="Pagina precedente" title="Pagina precedente" disabled>‹</button>
               <div class="page-indicator"><span id="currentPageNumber">0</span><span class="page-divider">/</span><span id="totalPages">0</span></div>
               <button id="nextPageButton" class="icon-button" type="button" aria-label="Pagina successiva" title="Pagina successiva" disabled>›</button>
             </div>
-            <div class="toolbar-group toolbar-center">
+            <div class="toolbar-group toolbar-center" data-suite-group="Zoom">
               <button id="zoomOutButton" class="icon-button" type="button" aria-label="Riduci zoom" title="Riduci zoom" disabled>−</button>
               <span id="zoomLabel" class="zoom-label">100%</span>
               <button id="zoomInButton" class="icon-button" type="button" aria-label="Aumenta zoom" title="Aumenta zoom" disabled>+</button>
               <button id="fitButton" class="button button-compact" type="button" disabled>Adatta</button>
             </div>
-            <div class="toolbar-group toolbar-right">
+            <div class="toolbar-group toolbar-right" data-suite-group="Pagina">
               <button id="rotateButton" class="icon-button" type="button" aria-label="Ruota pagina" title="Ruota pagina" disabled>⟳</button>
               <button id="deletePageButton" class="icon-button icon-danger" type="button" aria-label="Elimina pagina" title="Elimina pagina" disabled>⌫</button>
             </div>
