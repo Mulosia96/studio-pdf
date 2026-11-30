@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#111722">
+  <title>Studio Fogli</title>
+  <link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Studio Fogli"><span class="brand-mark">SF</span><span><strong>Studio Fogli</strong><small>dati chiari, lavoro più semplice</small></span></a>
+    <div class="workbook-name"><i></i><input id="workbookName" value="Pianificazione" aria-label="Nome della cartella di lavoro"><span>Salvato sul dispositivo</span></div>
+    <div class="top-actions">
+      <button class="button quiet" id="newButton">Nuovo</button>
+      <button class="button quiet" id="openButton">Apri file</button>
+      <button class="button quiet" id="csvButton">Esporta CSV</button>
+      <button class="button primary" id="xlsxButton"><span>Esporta XLSX</span></button>
+    </div>
+  </header>
+  <main class="workspace">
+    <aside class="sheets-panel">
+      <div class="panel-heading"><div><span class="eyebrow">CARTELLA DI LAVORO</span><h2>Fogli</h2></div><button class="icon-button" id="addSheet" title="Aggiungi foglio">+</button></div>
+      <div class="sheet-list" id="sheetList"></div>
+      <div class="sheet-tip"><span class="tip-icon">✳</span><div><strong>Un foglio alla volta</strong><p>Doppio clic sul nome per rinominarlo.</p></div></div>
+    </aside>
+    <section class="editor">
+      <div class="toolbar">
+        <div class="tool-group"><button class="tool-button" id="undoButton" title="Annulla">↶</button><button class="tool-button" id="redoButton" title="Ripeti">↷</button></div>
+        <span class="tool-separator"></span>
+        <div class="tool-group"><button class="tool-button bold" id="boldButton" title="Grassetto">B</button><label class="color-tool" title="Colore di riempimento">▰<input type="color" id="fillColor" value="#e4f4ec"></label><select id="numberFormat" aria-label="Formato numero"><option value="general">Generale</option><option value="number">Numero</option><option value="currency">Valuta €</option><option value="percent">Percentuale</option></select></div>
+        <span class="tool-separator"></span>
+        <div class="tool-group"><button class="tool-button" id="sumButton" title="Inserisci somma">Σ Somma</button><button class="tool-button" id="averageButton" title="Inserisci media">x̄ Media</button><button class="tool-button" id="addRowButton" title="Aggiungi riga">+ Riga</button><button class="tool-button" id="addColumnButton" title="Aggiungi colonna">+ Colonna</button></div>
+        <span class="toolbar-spacer"></span>
+        <button class="button quiet chart-button" id="chartButton"><span class="chart-icon">▥</span> Crea grafico</button>
+      </div>
+      <div class="formula-toolbar">
+        <input id="cellAddress" class="address-box" value="A1" aria-label="Cella selezionata">
+        <span class="fx-badge">fx</span>
+        <input id="formulaInput" class="formula-input" placeholder="Inserisci un valore o una formula, ad esempio =SUM(A1:A5)" aria-label="Valore o formula della cella">
+        <div class="formula-hint"><kbd>Invio</kbd> applica</div>
+      </div>
+      <div class="grid-scroll" id="gridScroll">
+        <div class="grid-host" id="gridHost" role="grid" aria-label="Foglio di calcolo"></div>
+      </div>
+      <div class="statusbar"><span><i class="ready-dot"></i> Pronto</span><span id="statusMessage">Le modifiche vengono salvate in locale.</span><span id="selectionSummary">Cella A1</span><span id="sheetDimensions">40 righe × 18 colonne</span></div>
+    </section>
+  </main>
+  <input type="file" id="fileInput" accept=".xlsx,.csv,text/csv" hidden>
+  <dialog class="chart-dialog" id="chartDialog">
+    <form method="dialog"><div class="dialog-heading"><div><span class="eyebrow">VISUALIZZA I DATI</span><h2>Grafico rapido</h2></div><button class="icon-button" aria-label="Chiudi">×</button></div><p>Seleziona l’area del foglio e genera un’anteprima a colonne dai numeri trovati.</p><div class="chart-preview" id="chartPreview"></div><div class="dialog-actions"><button class="button quiet" value="cancel">Chiudi</button></div></form>
+  </dialog>
+  <div class="toast" id="toast" role="status"></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+
