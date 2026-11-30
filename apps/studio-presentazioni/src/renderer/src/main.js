@@ -2,6 +2,7 @@ import { exportPptx, importPptx } from './pptx.js';
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 import './style.css';
+import '../../../../../packages/studio-core/src/studio-ui.css';
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'studio-presentazioni-document-v1';
