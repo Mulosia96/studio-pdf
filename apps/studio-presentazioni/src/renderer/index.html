@@ -5,9 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#111722">
   <title>Studio Presentazioni</title>
-  <link rel="stylesheet" href="./src/style.css">
 </head>
-<body>
+<body data-suite-app="slides">
   <header class="topbar">
     <a class="brand" href="#" aria-label="Studio Presentazioni"><span class="brand-mark">SP</span><span><strong>Studio Presentazioni</strong><small>idee chiare, slide efficaci</small></span></a>
     <div class="project-name"><i></i><input id="projectName" value="Presentazione senza titolo" aria-label="Nome della presentazione"><span>Salvata in locale</span></div>
@@ -27,7 +26,7 @@
     </aside>
     <section class="editor">
       <div class="toolbar">
-        <div class="tool-group">
+        <div class="tool-group" data-suite-group="Inserisci">
           <button class="tool-button" id="addTitleButton">T<span>Titolo</span></button>
           <button class="tool-button" id="addTextButton">T<span>Testo</span></button>
           <button class="tool-button" id="addShapeButton">◇<span>Forma</span></button>
@@ -36,7 +35,7 @@
           <button class="tool-button" id="addIconButton">✦<span>Icona</span></button>
         </div>
         <span class="tool-divider"></span>
-        <div class="tool-group text-tools"><select id="fontFamily" aria-label="Carattere"><option>Arial</option><option>Arial Black</option><option>Arial Narrow</option><option>Aptos</option><option>Calibri</option><option>Calibri Light</option><option>Cambria</option><option>Candara</option><option>Century Gothic</option><option>Comic Sans MS</option><option>Consolas</option><option>Franklin Gothic Medium</option><option>Georgia</option><option>Impact</option><option>Lucida Console</option><option>Lucida Sans Unicode</option><option>Palatino Linotype</option><option>Tahoma</option><option>Trebuchet MS</option><option>Verdana</option><option>"Courier New"</option><option>"Segoe UI"</option><option>"Times New Roman"</option></select><button class="tool-button" id="boldTextButton" title="Grassetto">B</button><button class="tool-button" id="italicTextButton" title="Corsivo">I</button><button class="tool-button" id="underlineTextButton" title="Sottolineato">U</button><label class="background-label" title="Evidenziatore">▰<input type="color" id="highlightColor" value="#fff09c"></label><select id="toolbarTextAlign" aria-label="Allineamento testo"><option value="left">Sinistra</option><option value="center">Centro</option><option value="right">Destra</option><option value="justify">Giustifica</option></select></div>
+        <div class="tool-group text-tools" data-suite-group="Formato testo"><select id="fontFamily" aria-label="Carattere"><option>Arial</option><option>Arial Black</option><option>Arial Narrow</option><option>Aptos</option><option>Calibri</option><option>Calibri Light</option><option>Cambria</option><option>Candara</option><option>Century Gothic</option><option>Comic Sans MS</option><option>Consolas</option><option>Franklin Gothic Medium</option><option>Georgia</option><option>Impact</option><option>Lucida Console</option><option>Lucida Sans Unicode</option><option>Palatino Linotype</option><option>Tahoma</option><option>Trebuchet MS</option><option>Verdana</option><option>"Courier New"</option><option>"Segoe UI"</option><option>"Times New Roman"</option></select><button class="tool-button" id="boldTextButton" title="Grassetto">B</button><button class="tool-button" id="italicTextButton" title="Corsivo">I</button><button class="tool-button" id="underlineTextButton" title="Sottolineato">U</button><label class="background-label" title="Evidenziatore">▰<input type="color" id="highlightColor" value="#fff09c"></label><select id="toolbarTextAlign" aria-label="Allineamento testo"><option value="left">Sinistra</option><option value="center">Centro</option><option value="right">Destra</option><option value="justify">Giustifica</option></select></div>
         <span class="tool-divider"></span>
         <label class="theme-label">Tema<select id="themeSelect"><option value="midnight">Blu notte</option><option value="meadow">Verde chiaro</option><option value="lavender">Lavanda</option></select></label>
         <label class="background-label">Sfondo<input type="color" id="backgroundColor" value="#f4f7fb"></label>
