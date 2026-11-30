@@ -1,0 +1,11 @@
+{
+  "name": "Spazio — appunti e agenda",
+  "short_name": "Spazio",
+  "description": "Appunti, calendario, attività e trascrizioni in un unico spazio.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f6f6f2",
+  "theme_color": "#f6f6f2",
+  "lang": "it",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
