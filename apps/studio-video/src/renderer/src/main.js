@@ -1,3 +1,5 @@
+import './style.css';
+import '../../../../../packages/studio-core/src/studio-ui.css';
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { toBlobURL } from '@ffmpeg/util';
 import ffmpegCoreURL from './vendor/ffmpeg-core.js?url';
