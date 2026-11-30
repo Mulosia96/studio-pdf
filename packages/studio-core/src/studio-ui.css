@@ -1,0 +1,206 @@
+/* Shared Studio design system: consistent light workspace, controls and focus states. */
+body[data-suite-app] {
+  color-scheme: light;
+  --bg: #f3f5f7;
+  --panel: #ffffff;
+  --panel-2: #f8f9fb;
+  --panel-soft: #f8f9fb;
+  --panel-raised: #eef1f5;
+  --line: #e0e5ea;
+  --muted: #6c7786;
+  --subtle: #8b96a4;
+  --soft: #8b96a4;
+  --white: #202b39;
+  --suite-accent: #386c85;
+  --suite-accent-soft: #edf4f7;
+  color: #253142;
+  font-family: Inter, "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  background: #f3f5f7;
+}
+
+body[data-suite-app="pdf"] { --suite-accent: #285e78; --suite-accent-soft: #e8f1f5; }
+body[data-suite-app="images"] { --suite-accent: #285f78; --suite-accent-soft: #e8f1f5; }
+body[data-suite-app="video"] { --suite-accent: #7458c8; --suite-accent-soft: #f1edfb; --accent: #7458c8; --accent-strong: #6045b5; --accent-soft: #f1edfb; --green: #39866a; }
+body[data-suite-app="documents"] { --suite-accent: #5650bd; --suite-accent-soft: #f0effb; }
+body[data-suite-app="sheets"] { --suite-accent: #25815d; --suite-accent-soft: #e9f5ef; --mint: #25815d; --green: #39866a; }
+body[data-suite-app="slides"] { --suite-accent: #d47737; --suite-accent-soft: #fbf0e8; --mint: #d47737; }
+body[data-suite-app="spazio"] { --suite-accent: #3c6048; --suite-accent-soft: #eaf0e9; }
+
+body[data-suite-app] :focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--suite-accent) 66%, white);
+  outline-offset: 2px;
+}
+
+body[data-suite-app] :is(.topbar, .document-toolbar, .toolbar, .formula-toolbar, .ribbon, .page-toolbar, .stage-toolbar) {
+  color: #253142;
+  background: #fff;
+  border-color: #e0e5ea;
+  box-shadow: none;
+}
+
+body[data-suite-app] :is(.page-sidebar, .tools-panel, .layers-panel, .inspector-panel, .panel, .media-panel, .timeline-panel, .sheets-panel, .slides-panel, .side-panel, .inspector) {
+  color: #293646;
+  background: #fff;
+  border-color: #e0e5ea;
+}
+
+body[data-suite-app] :is(.panel-heading, .panel-head) {
+  color: #263344;
+  border-color: #e7ebef;
+}
+
+body[data-suite-app] :is(.toolbar, .document-toolbar, .formula-toolbar, .stage-toolbar, .page-toolbar) {
+  box-shadow: inset 0 -1px #e5e9ed;
+}
+
+body[data-suite-app] :is(.button, .button-primary, .button-quiet, .button-mini, .tool-button, .icon-button, .small-icon-button, .color-tool) {
+  transition: color .14s ease, background-color .14s ease, border-color .14s ease, box-shadow .14s ease;
+}
+
+body[data-suite-app] :is(.button, .button-primary, .button-quiet, .button-mini, .tool-button, .icon-button, .small-icon-button) {
+  color: #39485a;
+}
+
+body[data-suite-app] :is(.button, .button-primary, .button-quiet, .button-mini, .tool-button, .icon-button, .small-icon-button):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--suite-accent) 26%, #e0e5ea);
+  color: var(--suite-accent);
+  background-color: var(--suite-accent-soft);
+}
+
+body[data-suite-app] :is(.button.primary, .button-primary, .button.primary:hover, .button-primary:hover) {
+  color: #fff;
+  border-color: var(--suite-accent);
+  background: var(--suite-accent);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--suite-accent) 18%, transparent);
+}
+
+body[data-suite-app] :is(.tool-button.active, .tool-button[aria-pressed="true"], .ribbon-tab.active, .nav-link.active, .sheet-tab.active, .slide-item.active) {
+  color: var(--suite-accent);
+  border-color: color-mix(in srgb, var(--suite-accent) 22%, #e0e5ea);
+  background: var(--suite-accent-soft);
+}
+
+body[data-suite-app] :is(input[type="text"], input[type="search"], input[type="number"], input:not([type]), textarea, select) {
+  border-color: #d7dee5;
+  color: #253142;
+  background-color: #fff;
+}
+
+body[data-suite-app] :is(input[type="text"], input[type="search"], input[type="number"], input:not([type]), textarea, select):focus {
+  border-color: color-mix(in srgb, var(--suite-accent) 58%, #d7dee5);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--suite-accent) 11%, transparent);
+}
+
+body[data-suite-app] :is(.topbar, .panel, .page-sidebar, .tools-panel, .layers-panel, .inspector-panel, .media-panel, .timeline-panel, .sheets-panel, .slides-panel, .side-panel, .inspector) {
+  box-shadow: 0 1px 3px rgba(31, 45, 61, .045);
+}
+
+body[data-suite-app="video"] :is(.workspace, .editor-column) { background: #f1f3f6; }
+body[data-suite-app="video"] .timeline-panel { background: #fff; }
+body[data-suite-app="video"] :is(.video-stage, .preview-stage, .preview-screen) { color: #eef1f5; background-color: #1c222b; }
+body[data-suite-app="video"] :is(.media-list, .media-item, .timeline-track, .timeline-ruler, .timeline-clip) { border-color: #e0e5ea; }
+body[data-suite-app="video"] :is(.media-item, .timeline-track) { color: #344255; background-color: #f8f9fb; }
+
+body[data-suite-app="sheets"] :is(.topbar, .sheets-panel, .toolbar, .formula-toolbar, .statusbar) {
+  color: #293646;
+  background: #fff;
+}
+body[data-suite-app="sheets"] .workspace { background: #f3f5f7; }
+body[data-suite-app="sheets"] :is(.workbook-name, .workbook-name input, .toolbar .tool-button, .toolbar select, .formula-hint, .fx-badge) { color: #354356; }
+body[data-suite-app="sheets"] :is(.address-box, .formula-input) { color: #253142; background: #fff; border-color: #d7dee5; }
+body[data-suite-app="sheets"] .grid-scroll { background: #edf1f5; }
+body[data-suite-app="sheets"] .grid { color: #273548; background: #fff; box-shadow: 0 4px 16px rgba(35, 48, 63, .08); }
+body[data-suite-app="sheets"] .grid :is(th, td) { border-color: #e0e5ea; }
+body[data-suite-app="sheets"] .grid thead th,
+body[data-suite-app="sheets"] .grid .row-head,
+body[data-suite-app="sheets"] .grid .corner { color: #627083; background: #f0f3f6; }
+body[data-suite-app="sheets"] .grid td { background: #fff; }
+body[data-suite-app="sheets"] .grid td.selected,
+body[data-suite-app="sheets"] .grid td:focus-within { outline-color: #25815d; background: #f0f8f4; }
+body[data-suite-app="sheets"] .cell-input { color: #273548; }
+
+body[data-suite-app="slides"] :is(.topbar, .slides-panel, .inspector, .toolbar) { color: #293646; background: #fff; }
+body[data-suite-app="slides"] :is(.project-name, .project-name input, .toolbar .tool-button, .field-label, .panel-head h2, .inspector-empty strong) { color: #354356; }
+body[data-suite-app="slides"] :is(.stage-scroll, .slide-canvas-wrap) { background: #e9edf2; }
+body[data-suite-app="slides"] :is(.slide-canvas, .slide-stage) { box-shadow: 0 8px 24px rgba(31, 45, 61, .14); }
+body[data-suite-app="slides"] :is(.field-label textarea, .field-label select, .field-label input[type="number"], .theme-label select) { color: #253142; background: #fff; border-color: #d7dee5; }
+
+body[data-suite-app="images"] :is(.stage-panel, .stage-scroll) { background: #edf1f5; }
+body[data-suite-app="images"] :is(.layers-panel, .inspector-panel, .panel-heading) { color: #293646; }
+
+body[data-suite-app="pdf"] .document-toolbar {
+  height: 60px;
+  flex-basis: 60px;
+  align-items: flex-end;
+  padding-top: 12px;
+}
+body[data-suite-app="pdf"] .toolbar-group[data-suite-group] {
+  position: relative;
+  min-height: 45px;
+  padding-top: 13px;
+}
+
+body[data-suite-app="sheets"] .toolbar {
+  height: auto;
+  min-height: 62px;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  padding-top: 13px;
+  padding-bottom: 6px;
+  overflow-x: auto;
+}
+body[data-suite-app="sheets"] .toolbar.secondary-toolbar { min-height: 68px; }
+body[data-suite-app="sheets"] .tool-group[data-suite-group] {
+  position: relative;
+  min-height: 41px;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  padding-top: 14px;
+}
+
+body[data-suite-app="slides"] .toolbar {
+  height: auto;
+  min-height: 62px;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  padding-top: 13px;
+  padding-bottom: 6px;
+  overflow-x: auto;
+}
+body[data-suite-app="slides"] .toolbar .tool-group[data-suite-group] {
+  position: relative;
+  min-height: 42px;
+  align-items: flex-end;
+  padding-top: 14px;
+}
+
+body[data-suite-app] :is(.toolbar-group, .tool-group)[data-suite-group]::before {
+  content: attr(data-suite-group);
+  position: absolute;
+  top: 0;
+  left: 2px;
+  color: #8490a0;
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: .08em;
+  line-height: 11px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+body[data-suite-app="slides"] .tool-group[data-suite-group]::before,
+body[data-suite-app="sheets"] .tool-group[data-suite-group]::before { left: 7px; }
+
+@media (max-width: 1050px) {
+  body[data-suite-app] { min-width: 0; }
+  body[data-suite-app] :is(.topbar, .top-actions) { gap: 8px; }
+  body[data-suite-app] .topbar { padding-left: 14px; padding-right: 14px; }
+  body[data-suite-app] :is(.toolbar, .document-toolbar) { overflow-x: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-suite-app] *, body[data-suite-app] *::before, body[data-suite-app] *::after {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+  }
+}
