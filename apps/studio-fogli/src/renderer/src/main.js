@@ -4,6 +4,7 @@ import { canonicalFunctionName, columnName, displayValue, evaluateFormula, FUNCT
 import { parseCsv, readXlsx, writeCsv, writeXlsx } from './xlsx.js';
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
+import { buildPivotCells } from './pivot.js';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -36,6 +37,8 @@ let past = [];
 let future = [];
 let toastTimer;
 let draftSaveTimer = null;
+let pivotRefreshTimer = null;
+const pendingPivotSources = new Set();
 let pendingDraftSave = null;
 let inFlightDraftSave = Promise.resolve();
 
@@ -192,6 +195,7 @@ function remember() {
 
 function commitCell(address, value, shouldRemember = true, preserveSelection = false) {
   const sheet = activeSheet();
+  if (sheet.pivotSource) return flash('Questo riepilogo è calcolato: modifica i dati nel foglio di origine.');
   const normalized = normalizeAddress(address);
   if (!normalized) return;
   if (shouldRemember) remember();
@@ -199,6 +203,7 @@ function commitCell(address, value, shouldRemember = true, preserveSelection = f
   const raw = normalizedInput(value);
   if (raw === '' && !Object.keys(old.style || {}).length) delete sheet.cells[normalized];
   else sheet.cells[normalized] = { raw, style: { ...(old.style || {}) } };
+  schedulePivotRefresh(sheet.name);
   if (!preserveSelection) {
     selectedAddress = normalized;
     selectionAnchor = normalized;
@@ -449,90 +454,94 @@ function openPivotDialog() {
   els.pivotDialog.showModal();
 }
 
+function buildPivotForSource(source, config) {
+  const range = parsePivotRange(config.range);
+  if (!range || range.bottom <= range.top) return null;
+  return buildPivotCells({
+    range,
+    rowColumn: Number(config.rowField),
+    columnColumn: Number(config.columnField) || 0,
+    valueColumn: Number(config.valueField),
+    aggregation: config.aggregation,
+    readValue: (column, row) => pivotValue(source, columnName(column) + row)
+  });
+}
+
+function rebuildPivotTablesForSource(sourceName, visited = new Set()) {
+  if (visited.has(sourceName)) return 0;
+  visited.add(sourceName);
+  const source = state.sheets.find((sheet) => sheet.name === sourceName);
+  if (!source) return 0;
+  let updated = 0;
+  for (const pivotSheet of state.sheets) {
+    if (pivotSheet.pivotSource?.sheet !== sourceName) continue;
+    const result = buildPivotForSource(source, pivotSheet.pivotSource);
+    if (!result) continue;
+    pivotSheet.cells = result.cells;
+    pivotSheet.rows = Math.max(ROWS, result.rows);
+    pivotSheet.cols = Math.max(COLS, result.cols);
+    updated += 1;
+    updated += rebuildPivotTablesForSource(pivotSheet.name, visited);
+  }
+  return updated;
+}
+
+function flushPivotRefresh() {
+  clearTimeout(pivotRefreshTimer);
+  pivotRefreshTimer = null;
+  let updated = 0;
+  for (const sourceName of pendingPivotSources) updated += rebuildPivotTablesForSource(sourceName);
+  pendingPivotSources.clear();
+  if (!updated) return 0;
+  if (activeSheet().pivotSource) renderGrid();
+  persist();
+  return updated;
+}
+
+function schedulePivotRefresh(sourceName) {
+  pendingPivotSources.add(sourceName);
+  clearTimeout(pivotRefreshTimer);
+  pivotRefreshTimer = setTimeout(() => {
+    if (flushPivotRefresh()) flash('Riepiloghi pivot aggiornati dai dati di origine.');
+  }, 100);
+}
+
 function createPivotTable() {
   const source = activeSheet();
   const range = parsePivotRange($('#pivotSourceRange').value);
   if (!range || range.bottom <= range.top) return flash('Seleziona un intervallo valido con intestazioni e almeno una riga di dati.');
-  const rowColumn = Number($('#pivotRowField').value), columnColumn = Number($('#pivotColumnField').value) || 0;
-  const valueColumn = Number($('#pivotValueField').value), aggregation = $('#pivotAggregation').value;
-  if (!rowColumn || !valueColumn || rowColumn === valueColumn || (columnColumn && (columnColumn === rowColumn || columnColumn === valueColumn))) {
+  const config = {
+    sheet: source.name,
+    range: $('#pivotSourceRange').value,
+    rowField: Number($('#pivotRowField').value),
+    columnField: Number($('#pivotColumnField').value) || 0,
+    valueField: Number($('#pivotValueField').value),
+    aggregation: $('#pivotAggregation').value
+  };
+  if (!config.rowField || !config.valueField || config.rowField === config.valueField
+    || (config.columnField && (config.columnField === config.rowField || config.columnField === config.valueField))) {
     return flash('Scegli campi distinti per righe, colonne e valori.');
   }
-  const header = (column) => String(pivotValue(source, columnName(column) + range.top) ?? '').trim() || `Colonna ${columnName(column)}`;
-  const rowHeader = header(rowColumn), valueHeader = header(valueColumn), columnHeader = columnColumn ? header(columnColumn) : '';
-  const groups = new Map(), columnKeys = new Set();
-  for (let row = range.top + 1; row <= range.bottom; row++) {
-    const rowValue = pivotValue(source, columnName(rowColumn) + row);
-    const colValue = columnColumn ? pivotValue(source, columnName(columnColumn) + row) : '';
-    const value = pivotValue(source, columnName(valueColumn) + row);
-    const rowKey = String(rowValue ?? '').trim() || '(vuoto)';
-    const colKey = String(colValue ?? '').trim() || '(vuoto)';
-    if ([rowValue, colValue, value].every((item) => item == null || String(item).trim() === '')) continue;
-    if (!groups.has(rowKey)) groups.set(rowKey, new Map());
-    const byColumn = groups.get(rowKey);
-    if (!byColumn.has(colKey)) byColumn.set(colKey, []);
-    if (value != null && String(value).trim() !== '') byColumn.get(colKey).push(value);
-    if (columnColumn) columnKeys.add(colKey);
-  }
-  if (!groups.size) return flash('Non ci sono righe di dati utilizzabili nell’intervallo.');
-  const sortedColumns = [...columnKeys].sort((a, b) => a.localeCompare(b, 'it', { numeric: true }));
-  const valueFor = (values) => {
-    const items = (values || []).filter((value) => value != null && String(value).trim() !== '');
-    if (aggregation === 'count') return items.length;
-    const numbers = items.map((value) => typeof value === 'number' ? value : Number(String(value).replace(',', '.'))).filter(Number.isFinite);
-    if (!numbers.length) return '';
-    if (aggregation === 'average') return numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
-    if (aggregation === 'min') return Math.min(...numbers);
-    if (aggregation === 'max') return Math.max(...numbers);
-    return numbers.reduce((sum, value) => sum + value, 0);
-  };
-  const columnLabels = columnColumn ? sortedColumns : [valueHeader];
-  const output = { A1: { raw: columnColumn ? `${rowHeader} · ${columnHeader}` : rowHeader, style: { bold: true, fill: '#DDEFE5' } } };
-  columnLabels.forEach((label, index) => { output[columnName(index + 2) + '1'] = { raw: columnColumn ? label : `${aggregation === 'sum' ? 'Somma' : aggregation === 'average' ? 'Media' : aggregation === 'count' ? 'Conteggio' : aggregation === 'min' ? 'Minimo' : 'Massimo'} di ${valueHeader}`, style: { bold: true, fill: '#DDEFE5' } }; });
-  const totalColumn = columnName(columnLabels.length + 2);
-  if (columnColumn) output[totalColumn + '1'] = { raw: 'Totale complessivo', style: { bold: true, fill: '#DDEFE5' } };
-  const rowKeys = [...groups.keys()].sort((a, b) => a.localeCompare(b, 'it', { numeric: true }));
-  const valuesByColumn = new Map(columnLabels.map((label) => [label, []]));
-  const allValues = [];
-  rowKeys.forEach((key, index) => {
-    const outputRow = index + 2;
-    output[`A${outputRow}`] = { raw: key, style: {} };
-    columnLabels.forEach((columnKey, valueIndex) => {
-      const sourceValues = groups.get(key).get(columnColumn ? columnKey : '(vuoto)') || [];
-      const value = valueFor(sourceValues);
-      output[columnName(valueIndex + 2) + outputRow] = { raw: value, style: { format: 'number' } };
-      valuesByColumn.get(columnKey).push(...sourceValues); allValues.push(...sourceValues);
-    });
-    if (columnColumn) {
-      const rawValues = [...groups.get(key).values()].flat();
-      output[totalColumn + outputRow] = { raw: valueFor(rawValues), style: { bold: true, format: 'number' } };
-    }
-  });
-  if (columnColumn) {
-    const totalRow = rowKeys.length + 2;
-    output[`A${totalRow}`] = { raw: 'Totale complessivo', style: { bold: true, fill: '#E8F4ED' } };
-    columnLabels.forEach((label, index) => { output[columnName(index + 2) + totalRow] = { raw: valueFor(valuesByColumn.get(label)), style: { bold: true, fill: '#E8F4ED', format: 'number' } }; });
-    output[totalColumn + totalRow] = { raw: valueFor(allValues), style: { bold: true, fill: '#E8F4ED', format: 'number' } };
-  } else {
-    const totalRow = rowKeys.length + 2;
-    output[`A${totalRow}`] = { raw: 'Totale complessivo', style: { bold: true, fill: '#E8F4ED' } };
-    output[`B${totalRow}`] = { raw: valueFor(allValues), style: { bold: true, fill: '#E8F4ED', format: 'number' } };
-  }
+  const result = buildPivotForSource(source, config);
+  if (!result?.hasData) return flash('Non ci sono righe di dati utilizzabili nell’intervallo.');
   remember();
   let name = `${source.name} Pivot`.slice(0, 31), serial = 2;
   while (state.sheets.some((sheet) => sheet.name.toLocaleLowerCase('it') === name.toLocaleLowerCase('it'))) {
     const suffix = ` Pivot ${serial++}`;
     name = `${source.name.slice(0, 31 - suffix.length)}${suffix}`;
   }
-  const totalRows = Object.keys(output).map((address) => parseAddress(address)?.row || 1);
-  const totalCols = Object.keys(output).map((address) => parseAddress(address)?.column || 1);
-  state.sheets.push({ name, rows: Math.max(ROWS, ...totalRows), cols: Math.max(COLS, ...totalCols), cells: output, pivotSource: { sheet: source.name, range: $('#pivotSourceRange').value, rowField: rowColumn, columnField: columnColumn, valueField: valueColumn, aggregation } });
+  state.sheets.push({
+    name,
+    rows: Math.max(ROWS, result.rows),
+    cols: Math.max(COLS, result.cols),
+    cells: result.cells,
+    pivotSource: config
+  });
   state.active = state.sheets.length - 1;
   selectedAddress = 'A1'; selectionAnchor = 'A1';
   els.pivotDialog.close();
-  persist(); render(); flash('Tabella pivot creata in un nuovo foglio.');
+  persist(); render(); flash('Tabella pivot creata; si aggiorna quando cambiano i dati sorgente.');
 }
-
 function renderSheets() {
   els.sheetList.replaceChildren();
   state.sheets.forEach((sheet, index) => {
@@ -557,6 +566,7 @@ function renderSheets() {
 
 function renderGrid() {
   const sheet = activeSheet();
+  els.formula.readOnly = Boolean(sheet.pivotSource);
   const filterSelect = $('#filterColumn');
   const selectedFilter = filterSelect.value || 'A';
   const filterChoices = Array.from({ length: Math.max(18, Math.min(sheet.cols || 18, 120)) }, (_, index) => {
@@ -609,6 +619,8 @@ function renderGrid() {
       input.className = 'cell-input';
       input.dataset.address = address;
       input.dataset.editing = 'false';
+      input.readOnly = Boolean(sheet.pivotSource);
+      if (sheet.pivotSource) input.title = 'Riepilogo calcolato: modifica i dati nel foglio di origine.';
       input.setAttribute('aria-label', address + ' ' + displayValue(cell, sheet));
       input.value = displayValue(cell, sheet);
       input.spellcheck = true;
@@ -802,6 +814,7 @@ function removeDuplicates() {
     for (let column = 1; column <= sheet.cols; column++) delete sheet.cells[columnName(column) + sheet.rows];
     sheet.rows--;
   }
+  schedulePivotRefresh(sheet.name);
   persist(); renderGrid(); flash(`Rimosse ${remove.length} righe duplicate.`);
 }
 
@@ -1117,7 +1130,7 @@ document.addEventListener('keydown', (event) => {
   if (modifier && event.key.toLowerCase() === 's') { event.preventDefault(); exportXlsx(); }
   if (modifier && event.key.toLowerCase() === 'o') { event.preventDefault(); els.fileInput.click(); }
 });
-window.addEventListener('pagehide', flushDraftSave);
+window.addEventListener('pagehide', () => { flushPivotRefresh(); void flushDraftSave(); });
 render();
 installLaunchScreen({
   id: 'sheets', title: 'Che cosa vuoi organizzare?',
