@@ -27,17 +27,6 @@ Legenda: **Presente** = gestito nel modello e nell'export; **Parziale** = import
 - **XLSX:** l'import legge i fogli e limita le celle a 1.000 righe e 120 colonne. Rileva le principali funzioni non gestite e chiede conferma prima di esportare; l'export crea un pacchetto XLSX minimale e non copia le parti OOXML escluse.
 - **PPTX:** l'import riconosce testo, alcune geometrie e immagini e controlla le parti del pacchetto per rilevare note, grafici/oggetti, animazioni, collegamenti, master/layout, riempimenti avanzati e formato slide. L'avviso viene mantenuto nella bozza locale e la conferma prima dell'export permette di annullare la ricostruzione. Il nuovo PPTX resta limitato a elementi semplici e 16:9; verifica la copia in PowerPoint o LibreOffice.
 
-## Contratti di conversione da completare
-
-Ogni adattatore deve dichiarare prima del salvataggio:
-
-1. quali parti sono state importate e quali saltate;
-2. quali funzioni sono modificabili nell'editor;
-3. cosa sarà mantenuto, semplificato o rimosso nell'export;
-4. se il salvataggio è un round trip sicuro oppure una conversione.
-
-Il modello interno deve conservare un registro delle funzioni importate non gestite (nome della parte OOXML, conteggio e descrizione comprensibile). La prima fase non richiede un editor completo per ogni parte: richiede di evitare perdite silenziose e di mantenere intatto il file sorgente.
-
 ## Verifica di interoperabilità
 
 Per ogni formato, preparare fixture sintetiche e file campione autorizzati con casi semplici e avanzati. Il set non deve contenere documenti riservati o dati personali reali.
@@ -51,9 +40,14 @@ Per ogni formato, preparare fixture sintetiche e file campione autorizzati con c
 
 Per ogni fixture salvare il file originale, l'export, il report di conversione e il risultato del confronto. Un caso è **round-trip sicuro** solo se i contenuti del contratto per quel caso sopravvivono a importazione, modifica, esportazione e nuova apertura; il semplice fatto che il file si apra non basta.
 
+## Verifica disponibile e gap
+
+I test automatizzati correnti verificano le traduzioni delle formule XLSX e il rilevamento delle caratteristiche DOCX/PPTX che possono andare perse. Non sono ancora presenti fixture complete che attraversino importazione, modifica, esportazione e riapertura per tutti e tre i formati. Non è stato eseguito un confronto sistematico del rendering in Word, Excel, PowerPoint o LibreOffice. Di conseguenza non si deve descrivere alcun formato come round-trip sicuro.
+
 ## Ordine di lavoro
 
-1. Aggiungere report di conversione e conferma prima dell'export per i tre prodotti.
-2. Aggiungere fixture e prove round-trip di base, iniziando da DOCX.
-3. Allargare i modelli interni solo quando esistono fixture che dimostrano il valore e i limiti del supporto.
-4. Aggiornare questa matrice a ogni nuova area supportata e mantenere distinti i risultati Windows, macOS e browser.
+1. Aggiungere fixture sintetiche e prove round-trip di base, iniziando da DOCX.
+2. Aggiungere casi XLSX per formule, valori e formati; proseguire con PPTX per testo, forme e immagini.
+3. Salvare per ogni fixture il file di partenza, il risultato esportato e le differenze rilevate.
+4. Allargare i modelli interni solo quando le fixture dimostrano il valore e i limiti del supporto.
+5. Aggiornare questa matrice a ogni nuova area supportata e mantenere distinti i risultati Windows, macOS e browser.
