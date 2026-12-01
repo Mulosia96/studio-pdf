@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "test": "node --test",
     "dist:win": "pnpm run build && electron-builder --win nsis",
     "dist:mac": "pnpm run build && electron-builder --mac dmg zip"
   },
