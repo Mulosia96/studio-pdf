@@ -6,6 +6,7 @@ import demoPdfUrl from '../../../examples/Documento_demo.pdf?url'
 import { installTutorial } from './tutorial.js'
 import './style.css'
 import '../../../packages/studio-core/src/studio-ui.css'
+import { installLaunchScreen } from '../../../packages/studio-core/src/launch-screen.js'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
@@ -159,6 +160,13 @@ async function openDemoPdf() {
     console.error(error)
     showToast(`Impossibile aprire il PDF dimostrativo: ${error.message}`)
   }
+}
+
+async function createBlankPdf() {
+  const document = await PDFDocument.create()
+  document.addPage([595.28, 841.89])
+  const bytes = new Uint8Array(await document.save())
+  await addFiles([{ name: 'Documento nuovo.pdf', bytes }], true)
 }
 
 async function addFiles(files, replace = false) {
@@ -1849,6 +1857,16 @@ function installEvents() {
 
 installEvents()
 updateDocumentChrome()
+installLaunchScreen({
+  id: 'pdf',
+  title: 'Da dove vuoi iniziare?',
+  description: 'Apri un PDF, prova gli strumenti su un documento dimostrativo o crea una pagina vuota.',
+  actions: [
+    { title: 'Apri un PDF', description: 'Carica un documento dal dispositivo', icon: '↑', primary: true, run: () => chooseFiles(true) },
+    { title: 'Prova la demo', description: 'Esplora note, firma e strumenti PDF', icon: '✦', run: openDemoPdf },
+    { title: 'PDF vuoto', description: 'Crea un nuovo documento A4', icon: '+', run: createBlankPdf }
+  ]
+})
 installTutorial('Studio PDF', [
   'Apri un PDF oppure carica il documento demo; le pagine compaiono nella colonna a sinistra.',
   'Quando si apre un file, Studio PDF analizza il testo e avvia l’OCR sulle pagine scansionate. La scansione continua in background.',

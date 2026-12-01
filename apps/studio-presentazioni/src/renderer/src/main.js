@@ -3,6 +3,7 @@ import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 import './style.css';
 import '../../../../../packages/studio-core/src/studio-ui.css';
+import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'studio-presentazioni-document-v1';
@@ -50,6 +51,28 @@ function loadState() {
     if (saved?.slides?.length) return saved;
   } catch {}
   return structuredClone(sample);
+}
+function blankPresentation(name = 'Presentazione senza titolo') {
+  return { documentId: crypto.randomUUID(), name, slides: [{ id: crypto.randomUUID(), background: '#f4f7fb', notes: '', objects: [] }] };
+}
+function textObject(text, x, y, w, h, fontSize, color, align = 'left') {
+  return { id: crypto.randomUUID(), type: 'text', text, x, y, w, h, fontSize, color, fill: '#f4f7fb', transparent: true, align };
+}
+function presentationTemplate(name, pages) {
+  const slides = pages.map((page, index) => ({
+    id: crypto.randomUUID(), background: index % 2 ? '#f2f8f3' : '#f4f7fb', notes: page.notes || '',
+    objects: [textObject(page.title, 8, 12, 82, 20, index ? 34 : 40, index % 2 ? '#153c31' : '#172235'), textObject(page.body, 9, 40, 78, 40, 21, '#536276')]
+  }));
+  return { documentId: crypto.randomUUID(), name, slides };
+}
+async function startPresentation(next) {
+  await flushDraftSave();
+  state = structuredClone(next);
+  activeSlideId = state.slides[0]?.id;
+  selectedObjectId = null;
+  persist();
+  render();
+  return true;
 }
 function activeSlide() { return state.slides.find((slide) => slide.id === activeSlideId) || state.slides[0]; }
 function selectedObject() { return activeSlide()?.objects.find((object) => object.id === selectedObjectId) || null; }
@@ -360,8 +383,7 @@ async function exportFile() {
 el.projectName.addEventListener('input', () => { state.name = el.projectName.value; persist(); });
 $('newButton').addEventListener('click', async () => {
   if (!confirm('Creare una nuova presentazione? La bozza attuale verrà sostituita.')) return;
-  await flushDraftSave();
-  state = { documentId: crypto.randomUUID(), name: 'Presentazione senza titolo', slides: [{ id: crypto.randomUUID(), background: '#f4f7fb', notes: '', objects: [] }] }; activeSlideId = state.slides[0].id; selectedObjectId = null; persist(); render();
+  await startPresentation(blankPresentation());
 });
 $('addSlideButton').addEventListener('click', newSlide);
 $('duplicateSlideButton').addEventListener('click', duplicateSlide);
@@ -463,6 +485,20 @@ window.addEventListener('keydown', (event) => {
   if ((event.key === 'Delete' || event.key === 'Backspace') && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) $('removeObjectButton').click();
 });
 render();
+installLaunchScreen({
+  id: 'slides', title: 'Dai forma alla tua presentazione',
+  description: 'Apri un PPTX, esplora una demo, crea una slide vuota o scegli un modello da personalizzare.',
+  actions: [
+    { title: 'Apri una presentazione', description: 'Carica un file PPTX', icon: '↑', primary: true, run: () => el.pptxInput.click() },
+    { title: 'Prova la demo', description: 'Sfoglia una presentazione già composta', icon: '✦', run: () => startPresentation(sample) },
+    { title: 'Presentazione vuota', description: 'Inizia da una slide bianca', icon: '+', run: () => startPresentation(blankPresentation()) }
+  ],
+  templates: [
+    { title: 'Proposta di progetto', description: 'Obiettivo, piano e prossimo passo', icon: '◇', run: () => startPresentation(presentationTemplate('Proposta di progetto', [{ title: 'Dalle idee a un risultato', body: 'Una proposta chiara per il prossimo progetto.', notes: 'Presenta lo scopo in una frase.' }, { title: 'Il piano', body: '01 · Ascoltare\n02 · Progettare\n03 · Realizzare', notes: 'Adatta le tre fasi al tuo lavoro.' }, { title: 'Il prossimo passo', body: 'Scegli una priorità e condividi il risultato atteso.', notes: 'Chiudi con una decisione concreta.' }])) },
+    { title: 'Aggiornamento team', description: 'Risultati, priorità e decisioni', icon: '▤', run: () => startPresentation(presentationTemplate('Aggiornamento team', [{ title: 'Aggiornamento del team', body: '[Periodo] · [Progetto]', notes: 'Dichiara il periodo di riferimento.' }, { title: 'Risultati raggiunti', body: '• [Risultato 1]\n• [Risultato 2]\n• [Impatto sul lavoro]', notes: 'Usa dati verificabili.' }, { title: 'Priorità e blocchi', body: 'Priorità: [attività]\nSupporto richiesto: [persona o decisione]', notes: 'Assegna un responsabile a ogni attività.' }])) },
+    { title: 'Presentazione didattica', description: 'Spiega un tema in tre passaggi', icon: '✎', run: () => startPresentation(presentationTemplate('Presentazione didattica', [{ title: 'Il tema di oggi', body: '[Argomento] · [Destinatari]', notes: 'Inizia dalla domanda a cui risponderai.' }, { title: 'Concetto chiave', body: '[Spiegazione breve]\n\nEsempio: [caso concreto]', notes: 'Una sola idea per slide.' }, { title: 'Ricapitoliamo', body: '1. [Punto chiave]\n2. [Applicazione]\n3. [Domanda finale]', notes: 'Lascia uno spazio per le domande.' }])) }
+  ]
+});
 window.addEventListener('pagehide', flushDraftSave);
 installTutorial('Studio Presentazioni', [
   'Aggiungi diapositive e inserisci titoli, testi, forme, icone, immagini o una tabella.',

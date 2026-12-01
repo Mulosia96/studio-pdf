@@ -5,6 +5,7 @@ import { toBlobURL } from '@ffmpeg/util';
 import ffmpegCoreURL from './vendor/ffmpeg-core.js?url';
 import ffmpegWasmURL from './vendor/ffmpeg-core.wasm?url';
 import { installTutorial } from './tutorial.js';
+import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 
 const $ = (selector) => document.querySelector(selector);
 const ui = {
@@ -1022,12 +1023,28 @@ function setAspectRatio(ratio) {
   renderCanvas(); updateTransport();
 }
 
-function clearProject() {
-  if (state.items.length && !window.confirm('Vuoi iniziare un nuovo progetto? Le modifiche correnti andranno perse.')) return;
+function clearProject(ask = true) {
+  if (ask && state.items.length && !window.confirm('Vuoi iniziare un nuovo progetto? Le modifiche correnti andranno perse.')) return false;
   for (const asset of state.assets) { asset.audioSource?.disconnect(); asset.audioGain?.disconnect(); asset.video?.pause(); asset.audio?.pause(); asset.video?.remove(); asset.audio?.remove(); URL.revokeObjectURL(asset.url); }
   state.assets = []; state.items = []; state.selectedId = null; state.playhead = 0; state.activeClipId = null; state.projectName = 'Progetto senza titolo';
   setAspectRatio('16:9');
   ui.mediaList.replaceChildren(); render(); setStatus('Nuovo progetto pronto.');
+  return true;
+}
+
+async function createVideoStarter({ projectName, title, subtitle, background, accent }) {
+  if (state.items.length && !window.confirm('La timeline corrente verrà sostituita dal modello. Vuoi continuare?')) return false;
+  clearProject(false);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="${background}"/><circle cx="1060" cy="125" r="220" fill="${accent}" opacity=".2"/><rect x="90" y="100" width="12" height="520" rx="6" fill="${accent}"/><text x="150" y="315" fill="#ffffff" font-family="Arial,sans-serif" font-size="68" font-weight="700">${title}</text><text x="155" y="390" fill="#d5e0ec" font-family="Arial,sans-serif" font-size="30">${subtitle}</text></svg>`;
+  await importFiles([new File([svg], `${projectName}.svg`, { type: 'image/svg+xml' })]);
+  const clip = state.items.find((item) => item.type === 'clip');
+  if (!clip) return false;
+  state.projectName = projectName;
+  const overlay = { id: id(), type: 'title', text: title, startTime: 0, duration: Math.min(3, clip.outPoint - clip.inPoint), fontSize: 50, color: '#ffffff', x: 0.5, y: 0.78 };
+  state.items.push(overlay);
+  state.selectedId = overlay.id;
+  render();
+  return true;
 }
 
 function handleKeydown(event) {
@@ -1139,6 +1156,20 @@ function animationLoop(now) {
 ui.stage.addEventListener('dragover', (event) => { if (event.dataTransfer?.files?.length) event.preventDefault(); });
 requestAnimationFrame(animationLoop);
 render();
+installLaunchScreen({
+  id: 'video', title: 'Apri o crea un progetto video',
+  description: 'Carica un montaggio esistente, importa i tuoi media o prova una timeline modello.',
+  actions: [
+    { title: 'Apri progetto', description: 'Riprendi un progetto Studio Video', icon: '↑', primary: true, run: openProject },
+    { title: 'Importa video o audio', description: 'Aggiungi i file alla timeline', icon: '＋', run: () => ui.videoInput.click() },
+    { title: 'Nuovo progetto', description: 'Inizia con una timeline vuota', icon: '+', run: () => clearProject() },
+    { title: 'Prova la versione demo', description: 'Esplora una clip e un titolo', icon: '✦', run: () => createVideoStarter({ projectName: 'Demo Studio Video', title: 'Una storia da raccontare', subtitle: 'Un montaggio, passo dopo passo.', background: '#182b3e', accent: '#55c9a5' }) }
+  ],
+  templates: [
+    { title: 'Introduzione', description: 'Clip titolo modificabile in timeline', icon: '▶', run: () => createVideoStarter({ projectName: 'Introduzione', title: 'Il tuo progetto', subtitle: 'Presentalo in pochi secondi.', background: '#1e3347', accent: '#75d9b2' }) },
+    { title: 'Annuncio', description: 'Un formato semplice per una novità', icon: '✦', run: () => createVideoStarter({ projectName: 'Annuncio', title: 'Una novità in arrivo', subtitle: 'Aggiungi media e dettagli.', background: '#34274a', accent: '#f0a36d' }) }
+  ]
+});
 installTutorial('Studio Video', [
   'Importa video, immagini e audio con i pulsanti in alto o trascina i file nel progetto. Le immagini diventano clip statiche di cinque secondi.',
   'Trascina le clip nella timeline; aggiungi titoli e forme sovrapposte dal monitor. Le forme e i titoli sono riposizionabili nell’anteprima.',

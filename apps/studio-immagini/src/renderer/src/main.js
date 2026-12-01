@@ -1,5 +1,6 @@
 import './style.css'
 import '../../../../../packages/studio-core/src/studio-ui.css'
+import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js'
 import { installTutorial } from './tutorial.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -675,10 +676,12 @@ async function loadAsProject(file) {
     refreshUI()
     fitToStage()
     setStatus(`${decoded.bitmap.width} × ${decoded.bitmap.height} px · file locale`)
+    return true
   } catch (error) {
     console.error(error)
     notify(error.message || 'Non è stato possibile aprire l’immagine.')
     setStatus('Immagine non aperta')
+    return false
   }
 }
 
@@ -1684,6 +1687,23 @@ function installEvents() {
 
 installEvents()
 refreshUI()
+const makeImageStarter = ({ name, width, height, background, accent, title, subtitle }) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="${background}"/><circle cx="${Math.round(width * .82)}" cy="${Math.round(height * .18)}" r="${Math.round(Math.min(width, height) * .22)}" fill="${accent}" opacity=".16"/><rect x="${Math.round(width * .08)}" y="${Math.round(height * .11)}" width="8" height="${Math.round(height * .78)}" rx="4" fill="${accent}"/><text x="${Math.round(width * .14)}" y="${Math.round(height * .46)}" font-family="Arial,sans-serif" font-size="${Math.round(height * .075)}" font-weight="700" fill="#1d2b3b">${title}</text><text x="${Math.round(width * .145)}" y="${Math.round(height * .56)}" font-family="Arial,sans-serif" font-size="${Math.round(height * .033)}" fill="#506174">${subtitle}</text><text x="${Math.round(width * .145)}" y="${Math.round(height * .84)}" font-family="Arial,sans-serif" font-size="${Math.round(height * .022)}" fill="${accent}">STUDIO IMMAGINI · MODELLO MODIFICABILE</text></svg>`
+  return loadAsProject(new File([svg], `${name}.svg`, { type: 'image/svg+xml' }))
+}
+const imageLaunch = installLaunchScreen({
+  id: 'images', title: 'Crea la tua prossima immagine',
+  description: 'Apri un’immagine, parti da una tela vuota o personalizza un modello pronto.',
+  actions: [
+    { title: 'Apri un’immagine', description: 'Carica JPEG, PNG o un altro formato supportato', icon: '↑', primary: true, run: () => openImagePicker(false) },
+    { title: 'Prova un modello', description: 'Esplora livelli, testo e forme', icon: '✦', run: () => makeImageStarter({ name: 'Demo Studio Immagini', width: 1080, height: 1080, background: '#edf5ef', accent: '#30846a', title: 'Una storia da raccontare', subtitle: 'La tua idea, in primo piano.' }) },
+    { title: 'Nuova tela vuota', description: 'Inizia con una pagina bianca', icon: '+', run: () => makeImageStarter({ name: 'Immagine senza titolo', width: 1200, height: 800, background: '#ffffff', accent: '#d8e1e9', title: ' ', subtitle: ' ' }) }
+  ],
+  templates: [
+    { title: 'Post social', description: 'Quadrato 1080 × 1080 px', icon: '▧', run: () => makeImageStarter({ name: 'Post social', width: 1080, height: 1080, background: '#f1f3fc', accent: '#6559c7', title: 'Una nuova idea', subtitle: 'Aggiungi il tuo messaggio.' }) },
+    { title: 'Copertina video', description: 'Formato 16:9 per video', icon: '▶', run: () => makeImageStarter({ name: 'Copertina video', width: 1280, height: 720, background: '#eaf2f8', accent: '#327899', title: 'Il tuo prossimo video', subtitle: 'Una copertina pronta da personalizzare.' }) }
+  ]
+})
 installTutorial('Studio Immagini', [
   'Apri un’immagine e usa Aggiungi immagine per comporre più livelli. Nel pannello a destra puoi cambiare testo, colore, contorno, opacità e dimensioni.',
   'Apri Forme e scegli un elemento; trascina un livello sull’area per spostarlo e usa il punto nell’angolo per ridimensionarlo.',

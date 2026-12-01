@@ -1,5 +1,6 @@
 import './style.css'
 import '../../../../../packages/studio-core/src/studio-ui.css'
+import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js'
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js'
 import { installTutorial } from '../../../../../apps/studio-fogli/src/renderer/src/tutorial.js'
 
@@ -71,6 +72,38 @@ function demoState() {
     profiles: Object.fromEntries(CHANNELS.map((channel) => [channel.id, { handle: '', active: true }])),
     preferences: { weekStartsMonday: true }
   }
+}
+
+function emptySocialState(workspaceName = '') {
+  return {
+    documentId: uuid(), workspaceName, brandVoice: '', posts: [], campaigns: [], assets: [],
+    profiles: Object.fromEntries(CHANNELS.map((channel) => [channel.id, { handle: '', active: true }])),
+    preferences: { weekStartsMonday: true }
+  }
+}
+
+function startSocialWorkspace(kind, name) {
+  if (!name?.trim()) return false
+  if (kind === 'demo') state = demoState()
+  else state = emptySocialState(name.trim())
+  state.workspaceName = name.trim()
+  if (kind === 'calendar-template') {
+    const now = new Date()
+    const campaignId = uuid()
+    state.campaigns.push({ id: campaignId, name: 'Piano editoriale · prima settimana', objective: 'Notorietà', budget: 0, start: todayISO(), end: '', description: 'Modello da adattare al tuo brand.', createdAt: now.toISOString() })
+    const outlines = [
+      ['Una presentazione', 'Racconta chi sei, cosa fai e a chi ti rivolgi.'],
+      ['Un consiglio utile', 'Condividi un passaggio concreto che il tuo pubblico può provare.'],
+      ['Una domanda', 'Invita le persone a raccontare la loro esperienza.']
+    ]
+    state.posts = outlines.map(([title, caption], index) => {
+      const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + index + 1, 10, 0)
+      return { id: uuid(), title, caption, channels: ['instagram', 'linkedin'], status: 'draft', scheduledAt: date.toISOString(), objective: index === 2 ? 'community' : 'awareness', tone: 'friendly', cta: '', audience: '', campaignId, assetId: '', createdAt: now.toISOString(), demo: false, metrics: { reach: 0, impressions: 0, likes: 0, comments: 0, saves: 0, clicks: 0, note: '' } }
+    })
+  }
+  saveSoon()
+  renderView()
+  return true
 }
 
 function saveSoon() {
@@ -573,7 +606,21 @@ function closeModals(event) {
 function start() {
   if(location.hostname.endsWith('chatgpt.site')){const brand=$('.brand');brand.href='/';brand.title='Torna alla dashboard Studio Suite'}
   document.addEventListener('keydown',closeModals)
-  draftStore.loadActive(demoState()).then((loaded)=>{state=loaded;state.posts||=[];state.campaigns||=[];state.assets||=[];state.profiles||=Object.fromEntries(CHANNELS.map((channel)=>[channel.id,{handle:'',active:true}]));state.workspaceName||='Il mio spazio';initialize()}).catch(()=>{state=demoState();initialize()})
+  const installWelcome = () => installLaunchScreen({
+    id: 'social', title: 'Benvenuto in Studio Social',
+    description: 'Dai un nome al tuo spazio. Puoi provare un workspace dimostrativo o costruire la tua pianificazione da zero.',
+    nameField: { label: 'Nome dello spazio o del brand', placeholder: 'Es. Studio Aurora', value: state.workspaceName === 'Il mio spazio' ? '' : state.workspaceName, maxLength: 60 },
+    actions: [
+      { title: 'Prova la versione demo', description: 'Contenuti, campagna e metriche di esempio', icon: '✦', primary: true, run: ({ name }) => startSocialWorkspace('demo', name) },
+      { title: 'Crea da zero', description: 'Apri un workspace personale vuoto', icon: '+', run: ({ name }) => startSocialWorkspace('empty', name) },
+      { title: 'Importa un backup', description: 'Carica un archivio JSON o un CSV', icon: '↑', run: ({ name }) => { state.workspaceName = name.trim(); saveSoon(); $('#importFile').click(); return true } }
+    ],
+    templates: [
+      { title: 'Prima settimana', description: 'Campagna e tre tracce di contenuto', icon: '▦', run: ({ name }) => startSocialWorkspace('calendar-template', name) }
+    ],
+    onResume: ({ name }) => { if (name) { state.workspaceName = name.trim(); saveSoon(); renderView() } }
+  })
+  draftStore.loadActive(emptySocialState()).then((loaded)=>{state=loaded;state.posts||=[];state.campaigns||=[];state.assets||=[];state.profiles||=Object.fromEntries(CHANNELS.map((channel)=>[channel.id,{handle:'',active:true}]));state.workspaceName||='Il mio spazio';initialize();installWelcome()}).catch(()=>{state=emptySocialState();initialize();installWelcome()})
 }
 
 function closeOtherDialog(dialogId) { const dialog=$('#'+dialogId);if(dialog.open)dialog.close() }
