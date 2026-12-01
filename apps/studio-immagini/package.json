@@ -10,8 +10,8 @@
   "scripts": {
     "dev": "node scripts/prepare-image-assets.mjs && electron-vite dev",
     "build": "node scripts/prepare-image-assets.mjs && electron-vite build",
-    "dist:win": "node scripts/prepare-image-assets.mjs && electron-vite build && electron-builder --win nsis",
-    "dist:mac": "node scripts/prepare-image-assets.mjs && electron-vite build && electron-builder --mac dmg zip"
+    "dist:win": "node scripts/prepare-image-assets.mjs && electron-vite build && electron-builder --win nsis --publish never",
+    "dist:mac": "node scripts/prepare-image-assets.mjs && electron-vite build && electron-builder --mac dmg zip --publish never"
   },
   "dependencies": {
     "@discourse/heic": "1.0.0",

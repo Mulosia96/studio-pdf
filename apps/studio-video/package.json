@@ -11,8 +11,8 @@
     "dev": "electron-vite dev",
     "prepare:ffmpeg": "node scripts/prepare-ffmpeg-assets.mjs",
     "build": "pnpm run prepare:ffmpeg && electron-vite build",
-    "dist:win": "pnpm run build && electron-builder --win nsis",
-    "dist:mac": "pnpm run build && electron-builder --mac dmg zip"
+    "dist:win": "pnpm run build && electron-builder --win nsis --publish never",
+    "dist:mac": "pnpm run build && electron-builder --mac dmg zip --publish never"
   },
   "dependencies": {
     "@ffmpeg/core": "0.12.10",
