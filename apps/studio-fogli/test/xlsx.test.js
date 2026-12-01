@@ -1,8 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { DOMParser as XmlDomParser } from '@xmldom/xmldom';
 import JSZip from 'jszip';
 import { evaluateFormula } from '../src/renderer/src/formula.js';
-import { fromOfficeFormula, inspectXlsxConversion, toOfficeFormula, writeCsv, writeXlsx } from '../src/renderer/src/xlsx.js';
+import { fromOfficeFormula, inspectXlsxConversion, readXlsx, toOfficeFormula, writeCsv, writeXlsx } from '../src/renderer/src/xlsx.js';
+
+globalThis.DOMParser = class extends XmlDomParser {
+  parseFromString(...args) {
+    const document = super.parseFromString(...args);
+    document.querySelector ??= () => null;
+    for (const element of Array.from(document.getElementsByTagName('*'))) {
+      if (!('children' in element)) {
+        Object.defineProperty(element, 'children', {
+          get() { return Array.from(this.childNodes || []).filter((node) => node.nodeType === 1); }
+        });
+      }
+    }
+    return document;
+  }
+};
 
 test('importa le formule XLSX con i nomi italiani', () => {
   assert.equal(
@@ -72,6 +88,36 @@ test('scrive nel file XLSX formule standard e il numero corretto di font', async
   assert.equal(declaredFonts, 3);
 });
 
+test('riapre una fixture XLSX esportata con valori, formule e formattazione', async () => {
+  const source = {
+    name: 'Fixture',
+    active: 0,
+    sheets: [{
+      name: 'Dati',
+      rows: 4,
+      cols: 3,
+      cells: {
+        A1: { raw: 'Voce', style: { bold: true, fontFamily: 'Aptos', color: '#123456' } },
+        A2: { raw: 'Totale' },
+        B2: { raw: 10 },
+        C2: { raw: '=SOMMA(B2;5)' }
+      }
+    }]
+  };
+  const bytes = await writeXlsx(source);
+  const imported = await readXlsx(new File([bytes], 'Fixture.xlsx'));
+  const cells = imported.sheets[0].cells;
+
+  assert.equal(imported.sheets[0].name, 'Dati');
+  assert.equal(cells.A1.raw, 'Voce');
+  assert.equal(cells.A1.style.bold, true);
+  assert.equal(cells.A1.style.fontFamily, 'Aptos');
+  assert.equal(cells.A1.style.color, '#123456');
+  assert.equal(cells.B2.raw, 10);
+  assert.equal(cells.C2.raw, '=SOMMA(B2;5)');
+  assert.deepEqual(imported.conversionWarnings, []);
+});
+
 test('protegge il CSV da formule importate mantenendo i numeri negativi', () => {
   const csv = writeCsv({ cells: {
     A1: { raw: '+1+1' },
@@ -83,3 +129,4 @@ test('protegge il CSV da formule importate mantenendo i numeri negativi', () => 
 
   assert.equal(csv, "'+1+1\r\n'-2+3\r\n'@SUM(A1)\r\n'  =1+1\r\n-12");
 });
+

@@ -204,7 +204,8 @@ export async function readXlsx(file) {
     sheets.push({ name: node.getAttribute('name') || 'Foglio' + (sheets.length + 1), cells, rows: Math.max(30, maxRow), cols: Math.max(12, maxColumn) });
   }
   if (!sheets.length) throw new Error('Il file XLSX non contiene fogli leggibili.');
-  return { name: file.name.replace(/\.[^.]+$/, ''), sheets, active: 0 };
+  const conversionWarnings = inspectXlsxConversion({ worksheetXmls, workbookXml, files: Object.keys(zip.files), skippedCellCount });
+  return { name: file.name.replace(/\.[^.]+$/, ''), sheets, active: 0, conversionWarnings };
 }
 
 function styleKey(style = {}) {

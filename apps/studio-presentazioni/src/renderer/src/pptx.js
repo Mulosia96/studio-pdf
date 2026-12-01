@@ -60,6 +60,19 @@ function shapeGeometry(shape, width, height) {
   };
 }
 
+function mediaMimeType(path) {
+  const extension = String(path || '').split('.').pop().toLowerCase();
+  return ({
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    gif: 'image/gif',
+    bmp: 'image/bmp',
+    svg: 'image/svg+xml',
+  })[extension] || 'application/octet-stream';
+}
+
 export async function importPptx(file) {
   const zip = await JSZip.loadAsync(file);
   const presFile = zip.file('ppt/presentation.xml');
@@ -118,7 +131,7 @@ export async function importPptx(file) {
       const path = target && relativePath(slidePath, target);
       const media = path && zip.file(path);
       if (!media) continue;
-      const blob = await media.async('blob');
+      const blob = new Blob([await media.async('uint8array')], { type: mediaMimeType(path) });
       const data = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result);
@@ -199,3 +212,4 @@ export async function exportPptx(presentation) {
   });
   return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', compression: 'DEFLATE' });
 }
+

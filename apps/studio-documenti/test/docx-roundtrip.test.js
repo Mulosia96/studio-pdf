@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import mammoth from 'mammoth';
+import { Document, Paragraph, Packer, TextRun } from 'docx';
 import { docxExportWarning, inspectDocxRoundTrip } from '../src/renderer/src/docx-roundtrip.js';
 
 test('rileva le parti DOCX che non restano editabili nella copia ricostruita', async () => {
@@ -38,3 +40,36 @@ test('non segnala perdite specifiche in un DOCX lineare e conferma comunque la r
   assert.match(docxExportWarning(warnings), /non conserva integralmente/);
   assert.match(docxExportWarning(warnings), /Continuare/);
 });
+
+test('le librerie DOCX usate dall’app aprono e ricreano testo e grassetto in una fixture', async () => {
+  const source = await Packer.toBuffer(new Document({
+    sections: [{
+      children: [
+        new Paragraph({ children: [new TextRun('Testo iniziale '), new TextRun({ text: 'in grassetto', bold: true })] })
+      ]
+    }]
+  }));
+  const imported = await mammoth.convertToHtml({ buffer: Buffer.from(source) }, {
+    externalFileAccess: false,
+    includeEmbeddedStyleMap: false
+  });
+
+  assert.match(imported.value, /Testo iniziale/);
+  assert.match(imported.value, /<strong>in grassetto<\/strong>/);
+
+  const edited = await Packer.toBuffer(new Document({
+    sections: [{
+      children: [
+        new Paragraph({ children: [new TextRun('Testo modificato '), new TextRun({ text: 'in grassetto', bold: true })] })
+      ]
+    }]
+  }));
+  const reopened = await mammoth.convertToHtml({ buffer: Buffer.from(edited) }, {
+    externalFileAccess: false,
+    includeEmbeddedStyleMap: false
+  });
+
+  assert.match(reopened.value, /Testo modificato/);
+  assert.match(reopened.value, /<strong>in grassetto<\/strong>/);
+});
+
