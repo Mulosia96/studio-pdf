@@ -303,7 +303,8 @@ export function writeCsv(sheet) {
   const rows = points.reduce((max, point) => Math.max(max, point.row), 1);
   const cols = points.reduce((max, point) => Math.max(max, point.column), 1);
   const quote = (value) => {
-    const text = String(value ?? '');
+    let text = String(value ?? '');
+    if (typeof value === 'string' && /^[\u0000-\u0020\uFEFF]*[=+\-@]/u.test(text)) text = "'" + text;
     return /[",\r\n;]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
   };
   const lines = [];
@@ -312,7 +313,8 @@ export function writeCsv(sheet) {
     for (let column = 1; column <= cols; column++) {
       const address = columnName(column) + row;
       const cell = cells[address];
-      values.push(quote(cell?.raw?.startsWith?.('=') ? evaluateFormula(cell.raw, sheet) : cell?.raw ?? ''));
+      const value = cell?.raw?.startsWith?.('=') ? evaluateFormula(cell.raw, sheet) : cell?.raw ?? '';
+      values.push(quote(value));
     }
     lines.push(values.join(','));
   }
