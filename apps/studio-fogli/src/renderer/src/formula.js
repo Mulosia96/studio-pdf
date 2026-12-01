@@ -26,10 +26,31 @@ export function normalizeAddress(address) {
   return point ? columnName(point.column) + point.row : null;
 }
 
+export const FUNCTION_NAMES_IT = Object.freeze({
+  SUM: 'SOMMA', PRODUCT: 'PRODOTTO', AVERAGE: 'MEDIA', COUNT: 'CONTA.NUMERI', COUNTA: 'CONTA.VALORI', COUNTBLANK: 'CONTA.VUOTE',
+  MIN: 'MIN', MAX: 'MAX', MEDIAN: 'MEDIANA', LARGE: 'GRANDE', SMALL: 'PICCOLO', COUNTIF: 'CONTA.SE', COUNTIFS: 'CONTA.PIÙ.SE',
+  SUMIF: 'SOMMA.SE', SUMIFS: 'SOMMA.PIÙ.SE', AVERAGEIF: 'MEDIA.SE', MAXIFS: 'MAX.PIÙ.SE', MINIFS: 'MIN.PIÙ.SE', SUMPRODUCT: 'MATR.SOMMA.PRODOTTO',
+  IF: 'SE', IFERROR: 'SE.ERRORE', AND: 'E', OR: 'O', NOT: 'NON', TRUE: 'VERO', FALSE: 'FALSO',
+  VLOOKUP: 'CERCA.VERT', HLOOKUP: 'CERCA.ORIZZ', INDEX: 'INDICE', MATCH: 'CONFRONTA',
+  LEN: 'LUNGHEZZA', LEFT: 'SINISTRA', RIGHT: 'DESTRA', MID: 'STRINGA.ESTRAI', LOWER: 'MINUSC', UPPER: 'MAIUSC', PROPER: 'MAIUSC.INIZ',
+  TRIM: 'ANNULLA.SPAZI', CONCAT: 'CONCAT', CONCATENATE: 'CONCATENA', TEXTJOIN: 'TESTO.UNISCI', SUBSTITUTE: 'SOSTITUISCI', REPLACE: 'RIMPIAZZA', FIND: 'TROVA', SEARCH: 'RICERCA', EXACT: 'IDENTICO', VALUE: 'VALORE',
+  ABS: 'ASS', ROUND: 'ARROTONDA', ROUNDUP: 'ARROTONDA.PER.ECC', ROUNDDOWN: 'ARROTONDA.PER.DIF', TRUNC: 'TRONCA', MOD: 'RESTO', INT: 'INT', SIGN: 'SEGNO',
+  CEILING: 'ARROTONDA.ECCESSO', FLOOR: 'ARROTONDA.DIFETTO', SQRT: 'RADQ', POWER: 'POTENZA', EXP: 'EXP', LOG: 'LOG', LN: 'LN', LOG10: 'LOG10', PI: 'PI.GRECO',
+  SIN: 'SEN', COS: 'COS', TAN: 'TAN', ASIN: 'ARCSEN', ACOS: 'ARCCOS', ATAN: 'ARCTAN', ATAN2: 'ARCTAN.2', RADIANS: 'RADIANTI', DEGREES: 'GRADI', GCD: 'MCD', LCM: 'MCM',
+  TODAY: 'OGGI', NOW: 'ADESSO', DATE: 'DATA', YEAR: 'ANNO', MONTH: 'MESE', DAY: 'GIORNO', WEEKDAY: 'GIORNO.SETTIMANA', EOMONTH: 'FINE.MESE', TIME: 'ORARIO', TIMEVALUE: 'ORARIO.VALORE'
+});
+
+const FUNCTION_ALIASES = Object.freeze(Object.fromEntries(Object.entries(FUNCTION_NAMES_IT).flatMap(([english, italian]) => [[english, english], [italian, english]])));
+
+export function canonicalFunctionName(name) {
+  const normalized = String(name).toLocaleUpperCase('it-IT');
+  return FUNCTION_ALIASES[normalized] || normalized;
+}
+
 function tokenize(source) {
   const tokens = [];
   let index = 0;
-  const pattern = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|("(?:[^"]|"")*")|(\$?[A-Z]{1,3}\$?\d+)|([A-Z_][A-Z0-9_]*)|(<=|>=|<>|[+\-*/^&=<>():,;]))/iy;
+  const pattern = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|("(?:[^"]|"")*")|(\$?[A-Z]{1,3}\$?\d+)|([\p{L}_][\p{L}\p{N}_.]*)|(<=|>=|<>|[+\-*/^&=<>():,;]))/iuy;
   while (index < source.length) {
     pattern.lastIndex = index;
     const match = pattern.exec(source);
@@ -120,9 +141,9 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
         return resolve(token.value);
       }
       if (token.type === 'name') {
-        if (token.value === 'TRUE' || token.value === 'FALSE') {
+        if (['TRUE', 'FALSE', 'VERO', 'FALSO'].includes(token.value)) {
           if (eat('(')) eat(')');
-          return token.value === 'TRUE';
+          return token.value === 'TRUE' || token.value === 'VERO';
         }
         if (!eat('(')) throw new Error('#NAME?');
         const args = [];
@@ -186,6 +207,7 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
 }
 
 function callFunction(name, args) {
+  name = canonicalFunctionName(name);
   const values = flatten(args);
   const error = values.find((value) => typeof value === 'string' && value.startsWith('#'));
   if (error && name !== 'IFERROR') return error;
