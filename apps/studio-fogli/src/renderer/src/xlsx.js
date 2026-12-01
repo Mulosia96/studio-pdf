@@ -1,10 +1,68 @@
 import JSZip from 'jszip';
-import { columnName, evaluateFormula, parseAddress } from './formula.js';
+import { columnName, evaluateFormula, FUNCTION_NAMES_IT, parseAddress } from './formula.js';
 
 const esc = (value) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const lname = (node) => node?.localName || node?.nodeName?.split(':').pop() || '';
 const all = (node, name) => Array.from(node?.getElementsByTagName?.('*') || []).filter((item) => lname(item) === name);
 const first = (node, name) => all(node, name)[0] || null;
+
+const FUNCTION_NAMES_EN_BY_IT = Object.freeze(Object.fromEntries(
+  Object.entries(FUNCTION_NAMES_IT).map(([english, italian]) => [italian.toLocaleUpperCase('it-IT'), english])
+));
+
+function rewriteFormulaNames(expression, direction) {
+  const source = String(expression ?? '').replace(/^=/, '');
+  let output = '';
+  let index = 0;
+  while (index < source.length) {
+    const character = source[index];
+    if (character === '"' || character === "'") {
+      const quote = character;
+      output += character;
+      index++;
+      while (index < source.length) {
+        const quoted = source[index];
+        output += quoted;
+        index++;
+        if (quoted === quote) {
+          if (source[index] === quote) {
+            output += source[index];
+            index++;
+          } else break;
+        }
+      }
+      continue;
+    }
+
+    const token = /^[\p{L}_][\p{L}\p{N}_.]*/u.exec(source.slice(index))?.[0];
+    if (token) {
+      const normalized = token.toLocaleUpperCase('it-IT');
+      let next = index + token.length;
+      while (/\s/.test(source[next] || '')) next++;
+      if (source[next] === '(' || ['TRUE', 'FALSE', 'VERO', 'FALSO'].includes(normalized)) {
+        if (direction === 'local') {
+          output += normalized === 'TRUE' ? 'VERO' : normalized === 'FALSE' ? 'FALSO' : (FUNCTION_NAMES_IT[normalized] || token);
+        } else {
+          output += normalized === 'VERO' ? 'TRUE' : normalized === 'FALSO' ? 'FALSE' : (FUNCTION_NAMES_EN_BY_IT[normalized] || token);
+        }
+      } else output += token;
+      index += token.length;
+      continue;
+    }
+
+    output += direction === 'office' && character === ';' ? ',' : character;
+    index++;
+  }
+  return output;
+}
+
+export function fromOfficeFormula(expression) {
+  return rewriteFormulaNames(expression, 'local');
+}
+
+export function toOfficeFormula(expression) {
+  return rewriteFormulaNames(expression, 'office');
+}
 
 function parseXml(text) {
   const xml = new DOMParser().parseFromString(text, 'application/xml');
@@ -96,7 +154,7 @@ export async function readXlsx(file) {
       if (!point || point.row > 1000 || point.column > 120) continue;
       const formula = first(cell, 'f');
       cells[address.toUpperCase()] = {
-        raw: formula ? '=' + (formula.textContent || '') : cellValue(cell, strings),
+        raw: formula ? '=' + fromOfficeFormula(formula.textContent || '') : cellValue(cell, strings),
         style: styles[Number(cell.getAttribute('s') || 0)] || {}
       };
       maxRow = Math.max(maxRow, point.row);
@@ -154,7 +212,7 @@ function makeStyles(sheets) {
     return '<font>' + (bold ? '<b/>' : '') + (italic ? '<i/>' : '') + '<sz val="' + (fontSize || 11) + '"/>' + (color ? '<color rgb="FF' + esc(color.replace('#', '')) + '"/>' : '<color theme="1"/>') + '<name val="' + esc(fontFamily || 'Calibri') + '"/><family val="2"/></font>';
   }).join('');
   const fillEntries = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>', ...fills.map((color) => '<fill><patternFill patternType="solid"><fgColor rgb="FF' + color.replace('#', '') + '"/><bgColor indexed="64"/></patternFill></fill>')].join('');
-  const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;€&quot; #,##0.00"/></numFmts><fonts count="2">' + fonts + '</fonts><fills count="' + (2 + fills.length) + '">' + fillEntries + '</fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + keys.length + '">' + xfs + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;€&quot; #,##0.00"/></numFmts><fonts count="' + (fontKeys.length + 1) + '">' + fonts + '</fonts><fills count="' + (2 + fills.length) + '">' + fillEntries + '</fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + keys.length + '">' + xfs + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
   return { xml, ids };
 }
 
@@ -165,9 +223,10 @@ function makeCell(address, cell, sheet, styleIds) {
   const raw = String(cell.raw ?? '');
   if (raw.startsWith('=')) {
     const result = evaluateFormula(raw, sheet);
-    if (typeof result === 'number' && Number.isFinite(result)) return '<c r="' + address + '"' + styleAttr + '><f>' + esc(raw.slice(1)) + '</f><v>' + result + '</v></c>';
-    if (typeof result === 'boolean') return '<c r="' + address + '" t="b"' + styleAttr + '><f>' + esc(raw.slice(1)) + '</f><v>' + (result ? '1' : '0') + '</v></c>';
-    return '<c r="' + address + '" t="str"' + styleAttr + '><f>' + esc(raw.slice(1)) + '</f><v>' + esc(result) + '</v></c>';
+    const officeFormula = esc(toOfficeFormula(raw.slice(1)));
+    if (typeof result === 'number' && Number.isFinite(result)) return '<c r="' + address + '"' + styleAttr + '><f>' + officeFormula + '</f><v>' + result + '</v></c>';
+    if (typeof result === 'boolean') return '<c r="' + address + '" t="b"' + styleAttr + '><f>' + officeFormula + '</f><v>' + (result ? '1' : '0') + '</v></c>';
+    return '<c r="' + address + '" t="str"' + styleAttr + '><f>' + officeFormula + '</f><v>' + esc(result) + '</v></c>';
   }
   if (typeof cell.raw === 'number' || (raw.trim() !== '' && Number.isFinite(Number(raw)))) return '<c r="' + address + '"' + styleAttr + '><v>' + Number(cell.raw) + '</v></c>';
   if (typeof cell.raw === 'boolean') return '<c r="' + address + '" t="b"' + styleAttr + '><v>' + (cell.raw ? 1 : 0) + '</v></c>';
