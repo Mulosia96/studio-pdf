@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f5f7f9">
+  <meta name="description" content="Pianifica contenuti, calendari editoriali, campagne e risultati social in un unico spazio locale.">
+  <title>Studio Social</title>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="Torna a Studio Suite"><span class="brand-mark">SS</span><span><strong>Studio Social</strong><small>pianificazione editoriale</small></span></a>
+      <div class="workspace-switch"><span class="workspace-avatar">S</span><span><strong id="workspaceName">Il mio spazio</strong><small>Area di lavoro</small></span><span class="chevron">⌄</span></div>
+      <nav class="main-nav" aria-label="Navigazione">
+        <p class="nav-caption">AREA DI LAVORO</p>
+        <button class="nav-link active" data-view="dashboard"><span class="nav-icon">◫</span>Panoramica</button>
+        <button class="nav-link" data-view="calendar"><span class="nav-icon">▦</span>Calendario<span class="nav-badge" id="scheduledCount">0</span></button>
+        <button class="nav-link" data-view="content"><span class="nav-icon">▤</span>Contenuti<span class="nav-badge" id="draftCount">0</span></button>
+        <button class="nav-link" data-view="campaigns"><span class="nav-icon">◇</span>Campagne</button>
+        <button class="nav-link" data-view="library"><span class="nav-icon">▧</span>Libreria media</button>
+        <button class="nav-link" data-view="analytics"><span class="nav-icon">▥</span>Risultati</button>
+        <p class="nav-caption nav-caption-spaced">GESTIONE</p>
+        <button class="nav-link" data-view="accounts"><span class="nav-icon">◎</span>Profili social</button>
+        <button class="nav-link" data-view="settings"><span class="nav-icon">⚙</span>Impostazioni</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="local-note"><span class="local-dot"></span><div><strong>Dati sul dispositivo</strong><small>Salvataggio locale attivo</small></div></div>
+        <a class="suite-link" href="/">← Torna alla suite</a>
+      </div>
+    </aside>
+    <main class="main-panel">
+      <header class="topbar">
+        <div><p class="breadcrumb">Studio Suite <span>/</span> Social</p><p class="workspace-title" id="viewHeading">Panoramica</p></div>
+        <div class="top-actions"><button class="button secondary" id="importButton">Importa</button><button class="button secondary" id="exportButton">Esporta</button><button class="button primary" id="newPostButton"><span>＋</span> Nuovo contenuto</button><input id="importFile" type="file" accept=".json,.csv,application/json,text/csv" hidden></div>
+      </header>
+      <div id="viewRoot" class="view-root" tabindex="-1"></div>
+    </main>
+  </div>
+
+  <dialog id="postDialog" class="modal post-modal"><form id="postForm"><div class="modal-head"><div><span class="eyebrow">EDITOR CONTENUTI</span><h2 id="postDialogTitle">Nuovo contenuto</h2></div><button class="icon-button" type="button" data-close="postDialog" aria-label="Chiudi">×</button></div>
+    <div class="post-form-grid"><section class="post-form-main">
+      <label class="field-label">Titolo interno<input id="postTitle" maxlength="90" placeholder="Es. Lancio collezione primavera"></label>
+      <fieldset class="platform-field"><legend>Canali social</legend><div class="platform-options" id="platformOptions"></div></fieldset>
+      <label class="field-label">Testo del contenuto<textarea id="postCaption" rows="7" maxlength="63206" placeholder="Scrivi una caption, un post o una descrizione video..."></textarea></label>
+      <div class="caption-meta"><span id="captionCount">0 caratteri</span><span id="platformCounters"></span></div>
+      <div class="editor-tools"><button class="text-action" type="button" id="ideaButton">✦ Suggerisci una bozza</button><button class="text-action" type="button" id="hashtagButton"># Suggerisci hashtag</button><button class="text-action" type="button" id="copyCaptionButton">▢ Copia testo</button></div>
+      <div class="assistant-fields"><label class="field-label">Obiettivo<select id="postObjective"><option value="awareness">Notorietà</option><option value="engagement">Interazione</option><option value="traffic">Traffico al sito</option><option value="leads">Contatti</option><option value="sales">Vendite</option><option value="community">Community</option></select></label><label class="field-label">Tono<select id="postTone"><option value="friendly">Amichevole</option><option value="professional">Professionale</option><option value="inspiring">Ispirazionale</option><option value="playful">Leggero</option><option value="direct">Diretto</option></select></label></div>
+      <label class="field-label">Invito all’azione<input id="postCta" maxlength="100" placeholder="Es. Scopri di più dal link in bio"></label>
+      <div class="asset-select-row"><label class="field-label">Media allegato<select id="postAsset"><option value="">Nessun media</option></select></label><button class="button secondary small" type="button" id="uploadAssetButton">Carica media</button></div>
+      <div id="postAssetPreview" class="post-asset-preview" hidden></div>
+    </section><aside class="post-form-side">
+      <label class="field-label">Stato<select id="postStatus"><option value="draft">Bozza</option><option value="review">In revisione</option><option value="approved">Approvato</option><option value="scheduled">Pianificato</option><option value="published">Pubblicato</option><option value="changes">Da rivedere</option></select></label>
+      <label class="field-label">Data e ora<input id="postDate" type="datetime-local"></label>
+      <button class="text-action best-time" type="button" id="bestTimeButton">◷ Suggerisci un orario</button>
+      <label class="field-label">Campagna<select id="postCampaign"><option value="">Senza campagna</option></select></label>
+      <label class="field-label">Pubblico o nota<input id="postAudience" maxlength="120" placeholder="A chi è rivolto?"></label>
+      <div class="preview-card"><div class="preview-card-head"><span class="avatar-mini">S</span><span><strong id="previewAccountName">Il tuo profilo</strong><small id="previewPlatformName">Anteprima</small></span><span class="preview-menu">•••</span></div><div id="previewMedia" class="preview-media">L’anteprima del media apparirà qui</div><div class="preview-caption" id="previewCaption">Il testo del contenuto apparirà qui.</div></div>
+      <div class="platform-note">La pianificazione è salvata qui. La pubblicazione diretta richiede un collegamento autorizzato alla piattaforma.</div>
+    </aside></div>
+    <div class="modal-actions"><button class="button secondary" type="button" data-close="postDialog">Annulla</button><button class="button primary" type="submit">Salva contenuto</button></div>
+    <input id="assetUpload" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" hidden>
+  </form></dialog>
+
+  <dialog id="campaignDialog" class="modal compact-modal"><form id="campaignForm"><div class="modal-head"><div><span class="eyebrow">PIANIFICAZIONE</span><h2>Nuova campagna</h2></div><button class="icon-button" type="button" data-close="campaignDialog" aria-label="Chiudi">×</button></div><label class="field-label">Nome campagna<input id="campaignName" required maxlength="80" placeholder="Es. Lancio primavera"></label><div class="assistant-fields"><label class="field-label">Obiettivo<select id="campaignObjective"><option>Notorietà</option><option>Interazione</option><option>Traffico</option><option>Contatti</option><option>Vendite</option></select></label><label class="field-label">Budget previsto (€)<input id="campaignBudget" type="number" min="0" step="50" placeholder="0"></label></div><div class="assistant-fields"><label class="field-label">Inizio<input id="campaignStart" type="date"></label><label class="field-label">Fine<input id="campaignEnd" type="date"></label></div><label class="field-label">Descrizione<input id="campaignDescription" maxlength="180" placeholder="Messaggio o risultato atteso"></label><div class="modal-actions"><button class="button secondary" type="button" data-close="campaignDialog">Annulla</button><button class="button primary" type="submit">Crea campagna</button></div></form></dialog>
+
+  <dialog id="metricsDialog" class="modal compact-modal"><form id="metricsForm"><div class="modal-head"><div><span class="eyebrow">RISULTATI</span><h2>Registra le metriche</h2></div><button class="icon-button" type="button" data-close="metricsDialog" aria-label="Chiudi">×</button></div><input id="metricsPostId" type="hidden"><p class="muted-copy" id="metricsPostName"></p><div class="metrics-input-grid"><label class="field-label">Copertura<input name="reach" type="number" min="0"></label><label class="field-label">Impressioni<input name="impressions" type="number" min="0"></label><label class="field-label">Mi piace<input name="likes" type="number" min="0"></label><label class="field-label">Commenti<input name="comments" type="number" min="0"></label><label class="field-label">Salvataggi<input name="saves" type="number" min="0"></label><label class="field-label">Clic<input name="clicks" type="number" min="0"></label></div><label class="field-label">Nota sui risultati<textarea name="note" rows="3" placeholder="Cosa ha funzionato? Cosa migliorare?"></textarea></label><div class="modal-actions"><button class="button secondary" type="button" data-close="metricsDialog">Annulla</button><button class="button primary" type="submit">Salva risultati</button></div></form></dialog>
+
+  <dialog id="exportDialog" class="modal compact-modal"><form method="dialog"><div class="modal-head"><div><span class="eyebrow">DATI E BACKUP</span><h2>Esporta la pianificazione</h2></div><button class="icon-button" aria-label="Chiudi">×</button></div><p class="muted-copy">Esporta tutti i contenuti, le campagne, i profili e la libreria locale.</p><div class="export-actions"><button class="button primary" id="exportJsonButton" type="button">Scarica backup JSON</button><button class="button secondary" id="exportCsvButton" type="button">Scarica CSV contenuti</button><button class="button secondary" id="exportIcsButton" type="button">Scarica calendario .ics</button></div></form></dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

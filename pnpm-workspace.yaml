@@ -6,6 +6,7 @@ packages:
   - apps/studio-presentazioni
   - apps/studio-immagini
   - apps/studio-spazio
+  - apps/studio-social
 
 allowBuilds:
   electron-winstaller: false
