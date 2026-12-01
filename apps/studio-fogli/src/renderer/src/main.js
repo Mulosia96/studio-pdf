@@ -1,6 +1,6 @@
 import './style.css';
 import '../../../../../packages/studio-core/src/studio-ui.css';
-import { columnName, displayValue, evaluateFormula, normalizeAddress, parseAddress } from './formula.js';
+import { canonicalFunctionName, columnName, displayValue, evaluateFormula, FUNCTION_NAMES_IT, normalizeAddress, parseAddress } from './formula.js';
 import { parseCsv, readXlsx, writeCsv, writeXlsx } from './xlsx.js';
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
@@ -8,13 +8,14 @@ import { createLocalDraftStore } from '../../../../../packages/studio-core/src/l
 const $ = (selector) => document.querySelector(selector);
 const ROWS = 40;
 const COLS = 18;
-const FORMULA_FUNCTIONS = [
+const FORMULA_FUNCTIONS_EN = [
   'SUM', 'AVERAGE', 'COUNT', 'COUNTA', 'COUNTBLANK', 'MIN', 'MAX', 'MEDIAN', 'LARGE', 'SMALL', 'COUNTIF', 'COUNTIFS', 'SUMIF', 'SUMIFS', 'AVERAGEIF', 'MAXIFS', 'MINIFS', 'SUMPRODUCT',
   'IF', 'IFERROR', 'AND', 'OR', 'NOT', 'TRUE', 'FALSE', 'VLOOKUP', 'HLOOKUP', 'INDEX', 'MATCH',
   'LEN', 'LEFT', 'RIGHT', 'MID', 'LOWER', 'UPPER', 'PROPER', 'TRIM', 'CONCAT', 'CONCATENATE', 'TEXTJOIN', 'SUBSTITUTE', 'REPLACE', 'FIND', 'SEARCH', 'EXACT', 'VALUE',
   'ABS', 'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'TRUNC', 'MOD', 'INT', 'SIGN', 'CEILING', 'FLOOR', 'SQRT', 'POWER', 'EXP', 'LOG', 'LN', 'LOG10', 'PI', 'SIN', 'COS', 'TAN', 'ASIN', 'ACOS', 'ATAN', 'ATAN2', 'RADIANS', 'DEGREES', 'GCD', 'LCM',
   'TODAY', 'NOW', 'DATE', 'YEAR', 'MONTH', 'DAY', 'WEEKDAY', 'EOMONTH', 'TIME', 'TIMEVALUE'
 ];
+const FORMULA_FUNCTIONS = [...new Set(FORMULA_FUNCTIONS_EN.map((name) => FUNCTION_NAMES_IT[name] || name))];
 const storageKey = 'studio-fogli:workbook:v1';
 const draftStore = createLocalDraftStore({ product: 'fogli', legacyKey: storageKey });
 if (location.hostname.endsWith('chatgpt.site')) {
@@ -63,7 +64,7 @@ function starterState() {
         A2: { raw: 'Software', style: {} }, B2: { raw: 140, style: { format: 'currency' } }, C2: { raw: 88, style: { format: 'currency' } }, D2: { raw: '=B2-C2', style: { format: 'currency' } },
         A3: { raw: 'Materiali', style: {} }, B3: { raw: 220, style: { format: 'currency' } }, C3: { raw: 164, style: { format: 'currency' } }, D3: { raw: '=B3-C3', style: { format: 'currency' } },
         A4: { raw: 'Trasferte', style: {} }, B4: { raw: 180, style: { format: 'currency' } }, C4: { raw: 92, style: { format: 'currency' } }, D4: { raw: '=B4-C4', style: { format: 'currency' } },
-        A5: { raw: 'Totale', style: { bold: true, fill: '#E4F4EC' } }, B5: { raw: '=SUM(B2:B4)', style: { bold: true, fill: '#E4F4EC', format: 'currency' } }, C5: { raw: '=SUM(C2:C4)', style: { bold: true, fill: '#E4F4EC', format: 'currency' } }, D5: { raw: '=SUM(D2:D4)', style: { bold: true, fill: '#E4F4EC', format: 'currency' } }
+        A5: { raw: 'Totale', style: { bold: true, fill: '#E4F4EC' } }, B5: { raw: '=SOMMA(B2:B4)', style: { bold: true, fill: '#E4F4EC', format: 'currency' } }, C5: { raw: '=SOMMA(C2:C4)', style: { bold: true, fill: '#E4F4EC', format: 'currency' } }, D5: { raw: '=SOMMA(D2:D4)', style: { bold: true, fill: '#E4F4EC', format: 'currency' } }
       }
     }]
   };
@@ -307,12 +308,12 @@ function moveFormulaSuggestion(direction) {
 }
 
 function showFormulaSuggestions(input) {
-  const match = /^([=+])\s*([A-Za-z_][A-Za-z0-9_]*)?$/.exec(input.value);
+  const match = /^([=+])\s*([\p{L}_][\p{L}\p{N}_.]*)?$/u.exec(input.value);
   if (!match) {
     if (formulaSuggestionInput === input) hideFormulaSuggestions();
     return;
   }
-  const prefix = (match[2] || '').toUpperCase();
+  const prefix = (match[2] || '').toLocaleUpperCase('it-IT');
   const options = FORMULA_FUNCTIONS.filter((name) => name.startsWith(prefix)).slice(0, 8);
   if (!options.length) {
     hideFormulaSuggestions();
@@ -337,7 +338,7 @@ function showFormulaSuggestions(input) {
     const functionName = document.createElement('strong');
     functionName.textContent = name;
     const description = document.createElement('small');
-    description.textContent = formulaDescriptions[name] || 'Inserisci funzione';
+    description.textContent = formulaDescriptions[canonicalFunctionName(name)] || 'Inserisci funzione';
     option.append(functionName, description);
     option.addEventListener('mousedown', (event) => event.preventDefault());
     option.addEventListener('click', () => acceptFormulaSuggestion(input, name));
@@ -894,7 +895,8 @@ function addFunction(name) {
   if (!point) return;
   const from = columnName(point.column) + '1';
   const to = columnName(point.column) + Math.max(1, point.row - 1);
-  commitCell(selectedAddress, name === 'SUM' ? '=SUM(' + from + ':' + to + ')' : '=AVERAGE(' + from + ':' + to + ')');
+  const localized = FUNCTION_NAMES_IT[name] || name;
+  commitCell(selectedAddress, `=${localized}(${from}:${to})`);
 }
 
 function escapeText(value) {
@@ -964,7 +966,7 @@ function showFormulaCatalog() {
     'Testo': ['LEN', 'LEFT', 'RIGHT', 'MID', 'LOWER', 'UPPER', 'PROPER', 'TRIM', 'CONCAT', 'CONCATENATE', 'TEXTJOIN', 'SUBSTITUTE', 'REPLACE', 'FIND', 'SEARCH', 'EXACT', 'VALUE'],
     'Date e orari': ['TODAY', 'NOW', 'DATE', 'YEAR', 'MONTH', 'DAY', 'WEEKDAY', 'EOMONTH', 'TIME', 'TIMEVALUE']
   };
-  $('#formulaCatalog').innerHTML = Object.entries(groups).map(([group, names]) => `<section><h3>${group}</h3><div>${names.map((name) => `<button type="button" data-formula="${name}">${name}</button>`).join('')}</div></section>`).join('');
+  $('#formulaCatalog').innerHTML = Object.entries(groups).map(([group, names]) => `<section><h3>${group}</h3><div>${names.map((name) => { const localized = FUNCTION_NAMES_IT[name] || name; return `<button type="button" data-formula="${localized}">${localized}</button>`; }).join('')}</div></section>`).join('');
   if (!$('#formulaDialog').open) $('#formulaDialog').showModal();
 }
 
@@ -1087,7 +1089,7 @@ document.addEventListener('keydown', (event) => {
 window.addEventListener('pagehide', flushDraftSave);
 render();
 installTutorial('Studio Fogli', [
-  'Inserisci i dati nella griglia; usa il campo fx per formule e riferimenti come =SUM(B2:B8).',
+  'Inserisci i dati nella griglia; usa il campo fx per formule e riferimenti come =SOMMA(B2:B8).',
   'Seleziona le celle con un clic o trascinando. Usa le frecce per spostarti; Maiusc + freccia estende la selezione e Ctrl/Cmd + Maiusc + freccia la estende fino al bordo del foglio.',
   'Inizia una formula con = o + e digita il nome: scegli un suggerimento con il mouse, Tab o le frecce su/giù.',
   'Seleziona una cella per formattare carattere, colore, allineamento e formato numero. Copia formato applica lo stile a una cella successiva.',
