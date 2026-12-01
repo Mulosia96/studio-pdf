@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import JSZip from 'jszip';
 import { evaluateFormula } from '../src/renderer/src/formula.js';
-import { fromOfficeFormula, toOfficeFormula, writeCsv, writeXlsx } from '../src/renderer/src/xlsx.js';
+import { fromOfficeFormula, inspectXlsxConversion, toOfficeFormula, writeCsv, writeXlsx } from '../src/renderer/src/xlsx.js';
 
 test('importa le formule XLSX con i nomi italiani', () => {
   assert.equal(
@@ -33,6 +33,21 @@ test('esporta separatori e decimali nella sintassi standard XLSX', () => {
 
 test('non riscrive il testo tra virgolette durante la conversione', () => {
   assert.equal(toOfficeFormula('CONCAT("SOMMA(";A1)'), 'CONCAT("SOMMA(",A1)');
+});
+
+test('segnala le parti XLSX che andrebbero perse nella ricostruzione', () => {
+  const warnings = inspectXlsxConversion({
+    worksheetXmls: ['<worksheet><autoFilter/><conditionalFormatting/><mergeCells/><hyperlinks/></worksheet>'],
+    workbookXml: '<workbook><definedNames/><externalReferences/></workbook>',
+    files: ['xl/pivotCache/pivotCacheDefinition1.xml', 'xl/charts/chart1.xml', 'xl/comments1.xml'],
+    skippedCellCount: 2
+  });
+
+  assert.deepEqual(warnings, [
+    'filtri automatici', 'formattazione condizionale', 'celle unite', 'collegamenti nelle celle',
+    'intervalli denominati', 'collegamenti a cartelle esterne', 'tabelle pivot', 'grafici Excel',
+    'commenti nelle celle', '2 celle oltre il limite importabile di 1.000 righe e 120 colonne'
+  ]);
 });
 
 test('scrive nel file XLSX formule standard e il numero corretto di font', async () => {

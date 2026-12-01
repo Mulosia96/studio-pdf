@@ -138,28 +138,61 @@ function cellValue(cell, strings) {
   return Number.isFinite(number) ? number : value;
 }
 
+
+export function inspectXlsxConversion({ worksheetXmls = [], workbookXml = '', files = [], skippedCellCount = 0 } = {}) {
+  const warnings = new Set();
+  const worksheetFeatures = [
+    ['autoFilter', 'filtri automatici'], ['conditionalFormatting', 'formattazione condizionale'],
+    ['dataValidations', 'convalida dati'], ['mergeCells', 'celle unite'], ['hyperlinks', 'collegamenti nelle celle'],
+    ['tableParts', 'tabelle Excel'], ['drawing', 'grafici o immagini'], ['sheetProtection', 'protezione dei fogli'],
+    ['extLst', 'estensioni specifiche di Excel']
+  ];
+  for (const xml of worksheetXmls) {
+    for (const [element, label] of worksheetFeatures) {
+      if (new RegExp(`<(?:(?:[\\w.-]+):)?${element}(?:\\s|/?>)`, 'i').test(xml)) warnings.add(label);
+    }
+  }
+  if (/<(?:(?:[\\w.-]+):)?definedNames(?:\\s|\\/?>)/i.test(workbookXml)) warnings.add('intervalli denominati');
+  if (/<(?:(?:[\\w.-]+):)?externalReferences(?:\\s|\\/?>)/i.test(workbookXml)) warnings.add('collegamenti a cartelle esterne');
+  const paths = files.map((path) => path.toLocaleLowerCase('en-US'));
+  if (paths.some((path) => /^xl\\/(?:pivottables|pivotcache)\\//.test(path))) warnings.add('tabelle pivot');
+  if (paths.some((path) => /^xl\\/charts\\/chart\\d+\\.xml$/.test(path))) warnings.add('grafici Excel');
+  if (paths.some((path) => /^xl\\/tables\\/table\\d+\\.xml$/.test(path))) warnings.add('definizioni di tabelle Excel');
+  if (paths.some((path) => /^xl\\/externallinks\\//.test(path))) warnings.add('collegamenti a cartelle esterne');
+  if (paths.some((path) => /^xl\\/comments\\d*\\.xml$/.test(path) || /^xl\\/threadedcomments\\//.test(path))) warnings.add('commenti nelle celle');
+  if (paths.some((path) => /(?:^|\\/)vbaproject\\.bin$/.test(path))) warnings.add('macro VBA');
+  if (skippedCellCount > 0) warnings.add(`${skippedCellCount} celle oltre il limite importabile di 1.000 righe e 120 colonne`);
+  return [...warnings];
+}
+
 export async function readXlsx(file) {
   const zip = await JSZip.loadAsync(file);
   const workbookFile = zip.file('xl/workbook.xml');
   const relationsFile = zip.file('xl/_rels/workbook.xml.rels');
   if (!workbookFile || !relationsFile) throw new Error('Il file non contiene una cartella di lavoro XLSX valida.');
-  const workbook = parseXml(await workbookFile.async('text'));
+  const workbookXml = await workbookFile.async('text');
+  const workbook = parseXml(workbookXml);
   const relations = parseXml(await relationsFile.async('text'));
   const targets = new Map(all(relations, 'Relationship').map((node) => [node.getAttribute('Id'), normalizeTarget(node.getAttribute('Target') || '')]));
   const strings = readSharedStrings(await zip.file('xl/sharedStrings.xml')?.async('text'));
   const styles = readStyles(await zip.file('xl/styles.xml')?.async('text'));
   const sheets = [];
+  const worksheetXmls = [];
+  let skippedCellCount = 0;
   for (const node of all(workbook, 'sheet')) {
     const relation = node.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') || node.getAttribute('r:id') || node.getAttribute('id');
     const target = targets.get(relation);
     if (!target || !zip.file(target)) continue;
-    const xml = parseXml(await zip.file(target).async('text'));
+    const worksheetXml = await zip.file(target).async('text');
+    worksheetXmls.push(worksheetXml);
+    const xml = parseXml(worksheetXml);
     const cells = {};
     let maxRow = 1, maxColumn = 1;
     for (const cell of all(xml, 'c')) {
       const address = cell.getAttribute('r');
       const point = parseAddress(address);
-      if (!point || point.row > 1000 || point.column > 120) continue;
+      if (!point) continue;
+      if (point.row > 1000 || point.column > 120) { skippedCellCount += 1; continue; }
       const formula = first(cell, 'f');
       cells[address.toUpperCase()] = {
         raw: formula ? '=' + fromOfficeFormula(formula.textContent || '') : cellValue(cell, strings),

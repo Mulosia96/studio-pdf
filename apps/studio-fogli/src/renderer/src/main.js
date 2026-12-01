@@ -26,6 +26,7 @@ if (location.hostname.endsWith('chatgpt.site')) {
 }
 const state = await draftStore.loadActive(loadState());
 state.documentId ||= crypto.randomUUID();
+state.conversionWarnings ||= [];
 let selectedAddress = 'A1';
 let selectionAnchor = 'A1';
 let pointerSelection = null;
@@ -88,6 +89,7 @@ function tableWorkbook(name, headers, rows, sheetName = 'Dati') {
 
 function applyWorkbook(workbook) {
   Object.assign(state, structuredClone(workbook));
+  state.conversionWarnings = workbook.conversionWarnings || [];
   selectedAddress = 'A1';
   selectionAnchor = 'A1';
   persist();
@@ -879,6 +881,12 @@ async function saveBytes(bytes, filename, extension, mime) {
 
 async function exportXlsx() {
   try {
+    const warnings = state.conversionWarnings || [];
+    if (warnings.length) {
+      const summary = warnings.slice(0, 5).join('; ') + (warnings.length > 5 ? ` e altri ${warnings.length - 5}` : '');
+      const approved = confirm(`Questa cartella contiene elementi che Studio non mantiene nell'export XLSX: ${summary}.\\n\\nLa copia esportata potrebbe perdere questi dati. Conserva l'originale e continua solo se vuoi procedere con la conversione.`);
+      if (!approved) return;
+    }
     const bytes = await writeXlsx(state);
     const name = (state.name || 'cartella-di-lavoro').replace(/[\\/:*?"<>|]/g, '-') + '.xlsx';
     await saveBytes(bytes, name, 'xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -905,11 +913,14 @@ async function openWorkbook(file) {
     state.documentId = crypto.randomUUID();
     state.sheets = result.sheets;
     state.active = result.active || 0;
+    state.conversionWarnings = result.conversionWarnings || [];
     selectedAddress = 'A1';
     selectionAnchor = 'A1';
     persist();
     render();
-    flash('Cartella di lavoro aperta.');
+    flash(result.conversionWarnings?.length
+      ? `Aperta con ${result.conversionWarnings.length} avvisi: ${result.conversionWarnings.slice(0, 2).join('; ')}. Verifica prima di esportare.`
+      : 'Cartella di lavoro aperta.');
   } catch (error) { flash(error.message || 'Il file non è leggibile.'); }
   finally { els.fileInput.value = ''; }
 }

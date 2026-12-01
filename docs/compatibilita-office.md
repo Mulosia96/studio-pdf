@@ -18,13 +18,13 @@ Legenda: **Presente** = gestito nel modello e nell'export; **Parziale** = import
 | Oggetti | Parziale: immagini e tabelle semplici | Assente: immagini, grafici, tabelle Excel e oggetti incorporati | Parziale: immagini e forme elementari |
 | Calcoli o collegamenti | Parziale: collegamenti esterni e interni semplici | Parziale: formule e funzioni supportate da Studio, tradotte tra nomi italiani e OOXML inglese | Parziale: link gestiti dall'editor, ma non inclusi nell'export PPTX corrente |
 | Impaginazione e metadati | Parziale: dimensione foglio, orientamento, margini, intestazione, piè di pagina e numero pagina | Assente: larghezze colonna, altezze riga, stampa e gran parte delle impostazioni foglio | Parziale: testo, immagini, sfondo; export fissato al formato 16:9 |
-| Elementi avanzati | Assente: note a piè di pagina, revisioni, commenti, campi complessi, sezioni e caselle di testo posizionate | Assente: pivot, filtri, convalida dati, formattazione condizionale e macro | Assente: note relatore, master/layout, animazioni, gruppi e varianti di tema |
+| Elementi avanzati | Assente: note a piè di pagina, revisioni, commenti, campi complessi, sezioni e caselle di testo posizionate | Assente: pivot, filtri, convalida dati, formattazione condizionale e macro; ora rilevati e segnalati in apertura | Assente: note relatore, master/layout, animazioni, gruppi e varianti di tema |
 | Conservazione dei componenti Office sconosciuti | Assente: il DOCX viene convertito nel contenuto dell'editor e ricreato | Assente: il file viene letto e ricostruito dal modello Studio | Assente: il PPTX viene letto e ricostruito dal modello Studio |
 
 ### Limiti misurati negli adattatori attuali
 
 - **DOCX:** l'anteprima primaria usa `docx-preview`; se non riesce, viene usata una conversione di compatibilità con Mammoth. L'export ricostruisce il pacchetto dal DOM dell'editor e mantiene solo strutture riconosciute dal convertitore. Impaginazioni complesse possono quindi cambiare.
-- **XLSX:** l'import legge i fogli e limita le celle a 1.000 righe e 120 colonne. L'export crea un pacchetto XLSX minimale; non copia automaticamente parti OOXML non gestite dal modello.
+- **XLSX:** l'import legge i fogli e limita le celle a 1.000 righe e 120 colonne. Rileva le principali funzioni non gestite e chiede conferma prima di esportare; l'export crea un pacchetto XLSX minimale e non copia le parti OOXML escluse.
 - **PPTX:** l'import riconosce testo, alcune geometrie e immagini. L'export genera un pacchetto semplice con pagina 16:9 e transizioni fade, slide o zoom; non conserva fedelmente temi, master o animazioni di origine.
 
 ## Contratti di conversione da completare
