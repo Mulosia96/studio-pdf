@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { inspectPptxRoundTrip } from './pptx-roundtrip.js';
 
 const NS = {
   a: 'http://schemas.openxmlformats.org/drawingml/2006/main',
@@ -72,12 +73,14 @@ export async function importPptx(file) {
   const height = Number(size?.getAttribute('cy') || 6858000) / EMU;
   const slideIds = descendants(pres, 'sldId', NS.p);
   const slides = [];
+  const importedXml = [presXml];
   for (let i = 0; i < slideIds.length; i++) {
     const relId = slideIds[i].getAttributeNS(NS.r, 'id');
     const slidePath = relativePath('ppt/presentation.xml', rels[relId] || 'slides/slide' + (i + 1) + '.xml');
     const slideEntry = zip.file(slidePath);
     if (!slideEntry) continue;
     const slideXml = await slideEntry.async('text');
+    importedXml.push(slideXml);
     const slideDoc = xmlDoc(slideXml);
     const slideRelPath = slidePath.replace(/([^/]+)\.xml$/, '_rels/$1.xml.rels');
     const slideRelEntry = zip.file(slideRelPath);
@@ -128,7 +131,9 @@ export async function importPptx(file) {
     slides.push({ id: crypto.randomUUID(), background: bgColor, notes: '', objects: objects.length ? objects : [] });
   }
   if (!slides.length) throw new Error('Non ho trovato diapositive leggibili nel file.');
-  return { name: file.name.replace(/\.pptx$/i, '') || 'Presentazione importata', slides };
+  const relationshipXml = await Promise.all(Object.values(zip.files).filter((entry) => !entry.dir && /\.rels$/i.test(entry.name)).map((entry) => entry.async('text')));
+  const importWarnings = inspectPptxRoundTrip({ paths: Object.keys(zip.files), xml: [...importedXml, ...relationshipXml].join('\n'), width, height });
+  return { name: file.name.replace(/\.pptx$/i, '') || 'Presentazione importata', slides, sourceFormat: 'pptx', importWarnings };
 }
 
 function esc(value) {
