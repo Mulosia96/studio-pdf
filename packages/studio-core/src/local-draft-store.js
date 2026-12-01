@@ -101,19 +101,22 @@ export function createLocalDraftStore({ product, legacyKey }) {
     const id = snapshot.documentId;
     const storage = browserStorage();
     if (!storage) throw new Error('Salvataggio locale non disponibile nel browser.');
+    const key = localDraftKey(product, id);
+    let previous = null;
+    try { previous = JSON.parse(storage.getItem(key) || 'null'); } catch { /* Una copia danneggiata riparte dalla revisione iniziale. */ }
     const record = {
       product,
       documentId: id,
       schemaVersion: 1,
-      revision: 1,
+      revision: (Number(previous?.revision) || 0) + 1,
       title: String(title || snapshot.title || snapshot.name || 'Senza titolo').slice(0, 180),
       savedAt: new Date().toISOString(),
-      sync: { status: 'local-only', remoteId: null, lastSyncedAt: null },
+      sync: { status: 'local-only', remoteId: previous?.sync?.remoteId || null, lastSyncedAt: previous?.sync?.lastSyncedAt || null },
       content: snapshot
     };
-    storage.setItem(localDraftKey(product, id), JSON.stringify(record));
-    storage.setItem(activeKey(product), id);
-    if (legacyKey) storage.setItem(legacyKey, JSON.stringify(snapshot));
+    storage.setItem(key, JSON.stringify(record));
+    try { storage.setItem(activeKey(product), id); } catch { /* La bozza resta leggibile dal suo identificativo. */ }
+    try { if (legacyKey) storage.setItem(legacyKey, JSON.stringify(snapshot)); } catch { /* La copia legacy non deve bloccare il salvataggio principale. */ }
     return { ...record, backend: 'localStorage' };
   }
 
@@ -159,20 +162,11 @@ export function createLocalDraftStore({ product, legacyKey }) {
       const current = await load(id);
       if (current) return current;
     }
-    try {
-      const db = await database();
-      if (db) {
-        const tx = db.transaction(DRAFTS_STORE, 'readonly');
-        const done = transactionDone(tx);
-        const request = tx.objectStore(DRAFTS_STORE).index('byProduct').getAll(product);
-        const [records] = await Promise.all([requestValue(request), done]);
-        const latest = records.sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)))[0];
-        if (latest?.content) {
-          try { browserStorage()?.setItem(activeKey(product), latest.documentId); } catch { /* L’attuale file resta aperto. */ }
-          return clone(latest.content);
-        }
-      }
-    } catch { /* Legacy storage rimane disponibile come ripiego. */ }
+    const [latest] = await listRecent(1);
+    if (latest?.content) {
+      try { browserStorage()?.setItem(activeKey(product), latest.documentId); } catch { /* L’attuale file resta aperto. */ }
+      return clone(latest.content);
+    }
     if (legacyKey) {
       try {
         const legacy = JSON.parse(browserStorage()?.getItem(legacyKey) || 'null');
@@ -187,21 +181,38 @@ export function createLocalDraftStore({ product, legacyKey }) {
   }
 
   async function listRecent(limit = 50) {
+    const records = [];
     try {
       const db = await database();
       if (db) {
         const tx = db.transaction(DRAFTS_STORE, 'readonly');
         const done = transactionDone(tx);
-        const [records] = await Promise.all([requestValue(tx.objectStore(DRAFTS_STORE).index('byProduct').getAll(product)), done]);
-        return records.sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt))).slice(0, limit);
+        const [indexedRecords] = await Promise.all([requestValue(tx.objectStore(DRAFTS_STORE).index('byProduct').getAll(product)), done]);
+        records.push(...indexedRecords);
       }
-    } catch { /* Prova la copia localStorage. */ }
+    } catch { /* Integra le copie locali di ripiego. */ }
     try {
       const storage = browserStorage();
-      const id = storage?.getItem(activeKey(product));
-      const raw = id && storage?.getItem(localDraftKey(product, id));
-      return raw ? [JSON.parse(raw)] : [];
-    } catch { return []; }
+      if (storage) {
+        const prefix = `studio-suite:draft:${product}:`;
+        for (let index = 0; index < storage.length; index += 1) {
+          const key = storage.key(index);
+          if (!key?.startsWith(prefix)) continue;
+          try {
+            const record = JSON.parse(storage.getItem(key) || 'null');
+            if (record?.content) records.push(record);
+          } catch { /* Salta solo la bozza danneggiata. */ }
+        }
+      }
+    } catch { /* IndexedDB resta comunque consultabile. */ }
+    const uniqueRecords = new Map();
+    records.forEach((record) => {
+      const current = uniqueRecords.get(record.documentId);
+      if (!current || String(record.savedAt) > String(current.savedAt) || (record.savedAt === current.savedAt && Number(record.revision) > Number(current.revision))) {
+        uniqueRecords.set(record.documentId, record);
+      }
+    });
+    return [...uniqueRecords.values()].sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt))).slice(0, Math.max(0, Number(limit) || 0));
   }
 
   return { load, loadActive, save, listRecent };

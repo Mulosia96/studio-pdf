@@ -7,6 +7,7 @@ on:
       - 'apps/studio-fogli/**'
       - 'apps/studio-immagini/**'
       - 'apps/studio-presentazioni/**'
+      - 'packages/studio-core/**'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - '.github/workflows/studio-office-desktop.yml'
@@ -41,8 +42,14 @@ jobs:
         with:
           name: studio-suite-${{ matrix.target }}
           path: |
-            apps/studio-fogli/release/*
-            apps/studio-immagini/release/*
-            apps/studio-presentazioni/release/*
+            apps/studio-fogli/release/*.exe
+            apps/studio-fogli/release/*.dmg
+            apps/studio-fogli/release/*.zip
+            apps/studio-immagini/release/*.exe
+            apps/studio-immagini/release/*.dmg
+            apps/studio-immagini/release/*.zip
+            apps/studio-presentazioni/release/*.exe
+            apps/studio-presentazioni/release/*.dmg
+            apps/studio-presentazioni/release/*.zip
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
