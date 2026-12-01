@@ -296,6 +296,7 @@ function setFormulaSuggestionHighlight() {
     option.classList.toggle('active', active);
     option.setAttribute('aria-selected', String(active));
   });
+  if (formulaSuggestionInput && options[formulaSuggestionIndex]) formulaSuggestionInput.setAttribute('aria-activedescendant', options[formulaSuggestionIndex].id);
 }
 
 function moveFormulaSuggestion(direction) {
@@ -459,7 +460,7 @@ function createPivotTable() {
     return numbers.reduce((sum, value) => sum + value, 0);
   };
   const columnLabels = columnColumn ? sortedColumns : [valueHeader];
-  const output = { A1: { raw: rowHeader, style: { bold: true, fill: '#DDEFE5' } } };
+  const output = { A1: { raw: columnColumn ? `${rowHeader} · ${columnHeader}` : rowHeader, style: { bold: true, fill: '#DDEFE5' } } };
   columnLabels.forEach((label, index) => { output[columnName(index + 2) + '1'] = { raw: columnColumn ? label : `${aggregation === 'sum' ? 'Somma' : aggregation === 'average' ? 'Media' : aggregation === 'count' ? 'Conteggio' : aggregation === 'min' ? 'Minimo' : 'Massimo'} di ${valueHeader}`, style: { bold: true, fill: '#DDEFE5' } }; });
   const totalColumn = columnName(columnLabels.length + 2);
   if (columnColumn) output[totalColumn + '1'] = { raw: 'Totale complessivo', style: { bold: true, fill: '#DDEFE5' } };
@@ -469,12 +470,10 @@ function createPivotTable() {
   rowKeys.forEach((key, index) => {
     const outputRow = index + 2;
     output[`A${outputRow}`] = { raw: key, style: {} };
-    const rowValues = [];
     columnLabels.forEach((columnKey, valueIndex) => {
       const sourceValues = groups.get(key).get(columnColumn ? columnKey : '(vuoto)') || [];
       const value = valueFor(sourceValues);
       output[columnName(valueIndex + 2) + outputRow] = { raw: value, style: { format: 'number' } };
-      if (typeof value === 'number') rowValues.push(value);
       valuesByColumn.get(columnKey).push(...sourceValues); allValues.push(...sourceValues);
     });
     if (columnColumn) {
@@ -487,10 +486,17 @@ function createPivotTable() {
     output[`A${totalRow}`] = { raw: 'Totale complessivo', style: { bold: true, fill: '#E8F4ED' } };
     columnLabels.forEach((label, index) => { output[columnName(index + 2) + totalRow] = { raw: valueFor(valuesByColumn.get(label)), style: { bold: true, fill: '#E8F4ED', format: 'number' } }; });
     output[totalColumn + totalRow] = { raw: valueFor(allValues), style: { bold: true, fill: '#E8F4ED', format: 'number' } };
+  } else {
+    const totalRow = rowKeys.length + 2;
+    output[`A${totalRow}`] = { raw: 'Totale complessivo', style: { bold: true, fill: '#E8F4ED' } };
+    output[`B${totalRow}`] = { raw: valueFor(allValues), style: { bold: true, fill: '#E8F4ED', format: 'number' } };
   }
   remember();
-  let suffix = ' Pivot', name = `${source.name}${suffix}`.slice(0, 31), serial = 2;
-  while (state.sheets.some((sheet) => sheet.name.toLocaleLowerCase('it') === name.toLocaleLowerCase('it'))) name = `${source.name.slice(0, 31 - suffix.length - String(serial).length)}${suffix} ${serial++}`;
+  let name = `${source.name} Pivot`.slice(0, 31), serial = 2;
+  while (state.sheets.some((sheet) => sheet.name.toLocaleLowerCase('it') === name.toLocaleLowerCase('it'))) {
+    const suffix = ` Pivot ${serial++}`;
+    name = `${source.name.slice(0, 31 - suffix.length)}${suffix}`;
+  }
   const totalRows = Object.keys(output).map((address) => parseAddress(address)?.row || 1);
   const totalCols = Object.keys(output).map((address) => parseAddress(address)?.column || 1);
   state.sheets.push({ name, rows: Math.max(ROWS, ...totalRows), cols: Math.max(COLS, ...totalCols), cells: output, pivotSource: { sheet: source.name, range: $('#pivotSourceRange').value, rowField: rowColumn, columnField: columnColumn, valueField: valueColumn, aggregation } });
