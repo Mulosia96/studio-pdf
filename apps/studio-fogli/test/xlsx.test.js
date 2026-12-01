@@ -130,3 +130,20 @@ test('protegge il CSV da formule importate mantenendo i numeri negativi', () => 
   assert.equal(csv, "'+1+1\r\n'-2+3\r\n'@SUM(A1)\r\n'  =1+1\r\n-12");
 });
 
+test('propaga gli avvisi di conversione quando importa contenuti XLSX non supportati', async () => {
+  const blob = await writeXlsx({
+    name: 'Avvisi',
+    active: 0,
+    sheets: [{ name: 'Dati', rows: 2, cols: 2, cells: { A1: { raw: 'Voce' }, B1: { raw: 'Valore' }, A2: { raw: 'Totale' }, B2: { raw: 10 } } }]
+  });
+  const archive = await JSZip.loadAsync(blob);
+  const worksheetPath = 'xl/worksheets/sheet1.xml';
+  const worksheet = await archive.file(worksheetPath).async('text');
+  archive.file(worksheetPath, worksheet.replace('</worksheet>', '<autoFilter ref="A1:B2"/></worksheet>'));
+  archive.file('xl/charts/chart1.xml', '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"/>');
+
+  const fixture = await archive.generateAsync({ type: 'uint8array' });
+  const imported = await readXlsx(new File([fixture], 'Avvisi.xlsx'));
+  assert.ok(imported.conversionWarnings.includes('filtri automatici'));
+  assert.ok(imported.conversionWarnings.includes('grafici Excel'));
+});
