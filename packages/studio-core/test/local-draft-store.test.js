@@ -11,6 +11,61 @@ class MemoryStorage {
   removeItem(key) { this.values.delete(String(key)); }
 }
 
+class MemoryIndexedDbFactory {
+  constructor() { this.stores = new Map(); }
+
+  open() {
+    const database = {
+      objectStoreNames: { contains: (name) => this.stores.has(name) },
+      createObjectStore: (name, { keyPath }) => {
+        const definition = { keyPath, records: new Map() };
+        this.stores.set(name, definition);
+        return { createIndex() {} };
+      },
+      transaction: (name) => {
+        const definition = this.stores.get(name);
+        const tx = { oncomplete: null, onabort: null, onerror: null, pending: 0 };
+        const schedule = (callback) => {
+          tx.pending += 1;
+          queueMicrotask(() => {
+            try { callback(); }
+            finally {
+              tx.pending -= 1;
+              if (!tx.pending) queueMicrotask(() => { if (!tx.pending) tx.oncomplete?.(); });
+            }
+          });
+        };
+        const request = (read) => {
+          const result = { result: undefined, onsuccess: null, onerror: null };
+          schedule(() => {
+            result.result = read();
+            result.onsuccess?.({ target: result });
+          });
+          return result;
+        };
+        const store = {
+          get: (key) => request(() => definition.records.get(key)),
+          put: (record) => {
+            schedule(() => definition.records.set(record[definition.keyPath], record));
+            return { result: record[definition.keyPath] };
+          },
+          index: () => ({
+            getAll: (product) => request(() => [...definition.records.values()].filter((record) => record.product === product))
+          })
+        };
+        tx.objectStore = () => store;
+        return tx;
+      }
+    };
+    const request = { result: database, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+    queueMicrotask(() => {
+      request.onupgradeneeded?.({ target: request });
+      request.onsuccess?.({ target: request });
+    });
+    return request;
+  }
+}
+
 let previousStorage;
 let previousIndexedDb;
 
@@ -74,3 +129,21 @@ test('preserva file binari nel ripiego localStorage', async () => {
   assert.deepEqual(new Uint8Array(await restoredFile.arrayBuffer()), original);
   assert.equal((await store.loadActive()).manifest.assets[0].file.size, file.size);
 });
+
+test('salva e riapre bozze IndexedDB mantenendo revisione e catalogo recenti', async () => {
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: new MemoryIndexedDbFactory() });
+  const store = createLocalDraftStore({ product: 'documenti' });
+
+  const first = await store.save({ documentId: 'draft-idb', body: 'Prima bozza' }, { title: 'Relazione' });
+  const second = await store.save({ documentId: 'draft-idb', body: 'Bozza aggiornata' }, { title: 'Relazione' });
+  const recent = await store.listRecent();
+
+  assert.equal(first.backend, 'indexedDB');
+  assert.equal(first.revision, 1);
+  assert.equal(second.revision, 2);
+  assert.deepEqual(await store.load('draft-idb'), { documentId: 'draft-idb', body: 'Bozza aggiornata' });
+  assert.equal((await store.loadActive()).body, 'Bozza aggiornata');
+  assert.equal(recent.length, 1);
+  assert.equal(recent[0].revision, 2);
+});
+
