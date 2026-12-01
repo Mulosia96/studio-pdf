@@ -1,0 +1,54 @@
+name: Studio Spazio and Social desktop packages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/studio-spazio/**'
+      - 'apps/studio-social/**'
+      - 'packages/studio-core/**'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/studio-spazio-social-desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: spazio
+            os: windows-latest
+            target: win
+          - app: spazio
+            os: macos-latest
+            target: mac
+          - app: social
+            os: windows-latest
+            target: win
+          - app: social
+            os: macos-latest
+            target: mac
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --no-frozen-lockfile
+      - run: pnpm --filter studio-${{ matrix.app }} dist:${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-${{ matrix.app }}-${{ matrix.target }}
+          path: |
+            apps/studio-${{ matrix.app }}/release/*.exe
+            apps/studio-${{ matrix.app }}/release/*.dmg
+            apps/studio-${{ matrix.app }}/release/*.zip
+          if-no-files-found: error
+          retention-days: 7

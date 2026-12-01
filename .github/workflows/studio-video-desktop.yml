@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - 'apps/studio-video/**'
+      - 'packages/studio-core/**'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - '.github/workflows/studio-video-desktop.yml'
   workflow_dispatch:
 
@@ -36,6 +39,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: studio-video-${{ matrix.target }}
-          path: apps/studio-video/release/*
+          path: |
+            apps/studio-video/release/*.exe
+            apps/studio-video/release/*.dmg
+            apps/studio-video/release/*.zip
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
