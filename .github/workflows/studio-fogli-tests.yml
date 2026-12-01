@@ -30,3 +30,4 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter studio-fogli test
+      - run: pnpm --filter studio-fogli build
