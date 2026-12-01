@@ -6,6 +6,7 @@ import ffmpegCoreURL from './vendor/ffmpeg-core.js?url';
 import ffmpegWasmURL from './vendor/ffmpeg-core.wasm?url';
 import { installTutorial } from './tutorial.js';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
+import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 
 const $ = (selector) => document.querySelector(selector);
 const ui = {
@@ -21,6 +22,7 @@ const ui = {
   projectInput: $('#projectInput'), aspectRatio: $('#aspectRatio'), exportFormat: $('#exportFormat'), videoEffect: $('#videoEffect')
 };
 const ctx = ui.canvas.getContext('2d');
+const draftStore = createLocalDraftStore({ product: 'video' });
 
 const state = {
   assets: [],
@@ -38,6 +40,10 @@ const state = {
   audioDestination: null,
   recorder: null,
   projectName: 'Progetto senza titolo',
+  documentId: id(),
+  draftEnabled: false,
+  draftTimer: 0,
+  draftSaveQueue: Promise.resolve(),
   aspectRatio: '16:9',
   effect: 'none',
   ffmpeg: null,
@@ -149,6 +155,7 @@ async function importFiles(fileList) {
       else if (type === 'image') await readImageMetadata(asset);
       else await readVideoMetadata(asset);
       state.assets.push(asset);
+      state.draftEnabled = true;
       if (type === 'audio') {
         const item = { id: id(), type: 'audio', assetId: asset.id, startTime: state.playhead, duration: asset.duration, volume: 1 };
         state.items.push(item); state.selectedId = item.id;
@@ -200,6 +207,7 @@ function syncTimelineAudio(shouldPlay = state.playing) {
       if (audio.paused) audio.play().catch(() => {});
     } else if (!audio.paused) audio.pause();
   }
+  if (!state.playing && !state.exporting) scheduleDraftSave();
 }
 
 function syncPreviewVideo(shouldPlay = false) {
@@ -237,6 +245,7 @@ function seekTo(time, stop = true) {
   renderCanvas();
   renderTimeline();
   updateTransport();
+  scheduleDraftSave();
 }
 
 function drawCover(video, width, height) {
@@ -307,6 +316,7 @@ function renderCanvas() {
       if ((x / 48 + y / 48) % 2 === 0) ctx.fillRect(x, y, 48, 48);
     }
   }
+  if (!state.playing && !state.exporting) scheduleDraftSave();
 }
 
 function renderMedia() {
@@ -664,6 +674,7 @@ function render() {
   renderInspector();
   renderCanvas();
   updateTransport();
+  scheduleDraftSave();
   const current = selectedItem();
   ui.videoEffect.value = current?.type === 'clip' ? current.effect || 'none' : state.effect;
   ui.projectLabel.textContent = state.items.length ? `${state.projectName} · ${state.items.filter((item) => item.type === 'clip').length} clip` : state.projectName;
@@ -924,11 +935,60 @@ function safeFileName(value) {
   return String(value || 'progetto-studio-video').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').trim().slice(0, 90) || 'progetto-studio-video';
 }
 
+function scheduleDraftSave() {
+  if (!state.draftEnabled) return;
+  clearTimeout(state.draftTimer);
+  state.draftTimer = window.setTimeout(() => { void saveLocalDraft(); }, 900);
+}
+
+function createLocalVideoSnapshot() {
+  const manifest = {
+    format: 'studio-video-project',
+    version: 1,
+    documentId: state.documentId,
+    name: state.projectName,
+    savedAt: new Date().toISOString(),
+    settings: { aspectRatio: state.aspectRatio, exportFormat: ui.exportFormat.value, effect: state.effect },
+    playhead: state.playhead,
+    selectedId: state.selectedId,
+    assets: state.assets.map((asset) => ({
+      id: asset.id,
+      name: asset.name,
+      mediaType: asset.type || 'video',
+      mimeType: asset.file.type || '',
+      type: asset.file.type || '',
+      duration: asset.duration,
+      width: asset.width,
+      height: asset.height,
+      file: asset.file
+    })),
+    items: structuredClone(state.items)
+  };
+  return { documentId: state.documentId, manifest };
+}
+
+async function saveLocalDraft() {
+  if (!state.draftEnabled) return;
+  const operation = state.draftSaveQueue.catch(() => {}).then(() => {
+    const snapshot = createLocalVideoSnapshot();
+    return draftStore.save(snapshot, { title: state.projectName });
+  });
+  state.draftSaveQueue = operation;
+  try {
+    const record = await operation;
+    if (state.documentId === record.documentId) setStatus('Bozza video salvata in locale');
+  } catch (error) {
+    console.error(error);
+    setStatus('Bozza video non salvata');
+    showToast('Autosalvataggio non riuscito: ' + error.message + '. Usa “Salva progetto” per esportare una copia.', 'error');
+  }
+}
+
 async function saveProject() {
   try {
     setStatus('Creo un progetto portabile con i video originali…');
     const manifest = {
-      format: 'studio-video-project', version: 1, name: state.projectName,
+      format: 'studio-video-project', version: 1, documentId: state.documentId, name: state.projectName,
       savedAt: new Date().toISOString(),
       settings: { aspectRatio: state.aspectRatio, exportFormat: ui.exportFormat.value, effect: state.effect },
       playhead: state.playhead, selectedId: state.selectedId,
@@ -956,15 +1016,17 @@ async function saveProject() {
 async function restoreProject(fileOrData, label = '') {
   let stagedAssets = [];
   try {
-    const text = fileOrData instanceof File ? await fileOrData.text() : new TextDecoder().decode(fileOrData);
-    const manifest = JSON.parse(text);
+    const savedManifest = fileOrData && typeof fileOrData === 'object' && fileOrData.format === 'studio-video-project' ? fileOrData : null;
+    const text = savedManifest ? '' : fileOrData instanceof File ? await fileOrData.text() : new TextDecoder().decode(fileOrData);
+    const manifest = savedManifest || JSON.parse(text);
     if (manifest.format !== 'studio-video-project' || manifest.version !== 1 || !Array.isArray(manifest.assets) || !Array.isArray(manifest.items)) {
       throw new Error('Il file non è un progetto Studio Video valido.');
     }
-    if (state.items.length && !window.confirm('Sostituire il progetto aperto? Le modifiche correnti andranno perse.')) return;
+    if (state.items.length && !window.confirm('Sostituire il progetto aperto? Le modifiche correnti andranno perse.')) return false;
     setStatus('Ripristino dei media dal progetto…');
     for (const saved of manifest.assets) {
-      const bytes = base64ToBytes(saved.data);
+      if (!saved.file && typeof saved.data !== 'string') throw new Error('Un file multimediale è assente dal progetto.');
+      const bytes = saved.file?.arrayBuffer ? new Uint8Array(await saved.file.arrayBuffer()) : base64ToBytes(saved.data);
       const mimeType = saved.mimeType || saved.type || '';
       const file = new File([bytes], saved.name || 'media', { type: mimeType });
       const mediaType = saved.mediaType || (mimeType.startsWith('audio/') ? 'audio' : mimeType.startsWith('image/') ? 'image' : 'video');
@@ -994,12 +1056,14 @@ async function restoreProject(fileOrData, label = '') {
     for (const asset of state.assets) { asset.audioSource?.disconnect(); asset.audioGain?.disconnect(); asset.video?.pause(); asset.audio?.pause(); asset.video?.remove(); asset.audio?.remove(); URL.revokeObjectURL(asset.url); }
     state.assets = stagedAssets; stagedAssets = []; state.items = items;
     state.projectName = String(manifest.name || label.replace(/\.svproj$/i, '') || 'Progetto importato');
+    state.documentId = manifest.documentId || id();
+    state.draftEnabled = true;
     state.selectedId = items.some((item) => item.id === manifest.selectedId) ? manifest.selectedId : items[0]?.id || null;
     state.playhead = clamp(Number(manifest.playhead) || 0, 0, totalDuration());
     ui.exportFormat.value = manifest.settings?.exportFormat === 'webm' ? 'webm' : 'mp4';
     state.effect = ['none', 'grayscale', 'sepia', 'blur'].includes(manifest.settings?.effect) ? manifest.settings.effect : 'none';
     setAspectRatio(['16:9', '9:16', '1:1'].includes(manifest.settings?.aspectRatio) ? manifest.settings.aspectRatio : '16:9');
-    seekTo(state.playhead, false); render(); setStatus('Progetto aperto; i video sorgenti sono pronti.'); showToast('Progetto aperto con clip, tagli, titoli e audio ripristinati.');
+    seekTo(state.playhead, false); render(); setStatus('Progetto aperto; i video sorgenti sono pronti.'); showToast('Progetto aperto con clip, tagli, titoli e audio ripristinati.'); return true;
   } catch (error) {
     for (const asset of stagedAssets) { asset.video?.pause(); asset.audio?.pause(); asset.video?.remove(); asset.audio?.remove(); URL.revokeObjectURL(asset.url); }
     setStatus('Impossibile aprire il progetto.'); showToast(`Progetto non valido o danneggiato: ${error.message}`, 'error');
@@ -1026,7 +1090,8 @@ function setAspectRatio(ratio) {
 function clearProject(ask = true) {
   if (ask && state.items.length && !window.confirm('Vuoi iniziare un nuovo progetto? Le modifiche correnti andranno perse.')) return false;
   for (const asset of state.assets) { asset.audioSource?.disconnect(); asset.audioGain?.disconnect(); asset.video?.pause(); asset.audio?.pause(); asset.video?.remove(); asset.audio?.remove(); URL.revokeObjectURL(asset.url); }
-  state.assets = []; state.items = []; state.selectedId = null; state.playhead = 0; state.activeClipId = null; state.projectName = 'Progetto senza titolo';
+  state.assets = []; state.items = []; state.selectedId = null; state.playhead = 0; state.activeClipId = null; state.projectName = 'Progetto senza titolo'; state.documentId = id();
+  if (ask) state.draftEnabled = true;
   setAspectRatio('16:9');
   ui.mediaList.replaceChildren(); render(); setStatus('Nuovo progetto pronto.');
   return true;
@@ -1156,7 +1221,7 @@ function animationLoop(now) {
 ui.stage.addEventListener('dragover', (event) => { if (event.dataTransfer?.files?.length) event.preventDefault(); });
 requestAnimationFrame(animationLoop);
 render();
-installLaunchScreen({
+const videoLaunch = installLaunchScreen({
   id: 'video', title: 'Apri o crea un progetto video',
   description: 'Carica un montaggio esistente, importa i tuoi media o prova una timeline modello.',
   actions: [
@@ -1170,6 +1235,15 @@ installLaunchScreen({
     { title: 'Annuncio', description: 'Un formato semplice per una novità', icon: '✦', run: () => createVideoStarter({ projectName: 'Annuncio', title: 'Una novità in arrivo', subtitle: 'Aggiungi media e dettagli.', background: '#34274a', accent: '#f0a36d' }) }
   ]
 });
+const savedVideoDraft = await draftStore.loadActive(null);
+if (savedVideoDraft?.manifest?.format === 'studio-video-project') {
+  const restored = await restoreProject(savedVideoDraft.manifest, savedVideoDraft.manifest.name || 'Bozza locale');
+  if (restored) {
+    state.documentId = savedVideoDraft.documentId || savedVideoDraft.manifest.documentId || id();
+    videoLaunch.close();
+    setStatus('Bozza video locale ripristinata');
+  }
+}
 installTutorial('Studio Video', [
   'Importa video, immagini e audio con i pulsanti in alto o trascina i file nel progetto. Le immagini diventano clip statiche di cinque secondi.',
   'Trascina le clip nella timeline; aggiungi titoli e forme sovrapposte dal monitor. Le forme e i titoli sono riposizionabili nell’anteprima.',

@@ -60,3 +60,17 @@ test('non include nel catalogo le bozze danneggiate', async () => {
   const records = await store.listRecent();
   assert.deepEqual(records.map((record) => record.documentId), ['draft-ok']);
 });
+
+test('preserva file binari nel ripiego localStorage', async () => {
+  const store = createLocalDraftStore({ product: 'video' });
+  const file = new Blob(['media di prova'], { type: 'video/mp4' });
+  const original = new Uint8Array(await file.arrayBuffer());
+  await store.save({ documentId: 'draft-video', manifest: { assets: [{ id: 'asset-1', file }] } });
+
+  const restored = await store.load('draft-video');
+  const restoredFile = restored.manifest.assets[0].file;
+  assert.ok(restoredFile instanceof Blob);
+  assert.equal(restoredFile.type, 'video/mp4');
+  assert.deepEqual(new Uint8Array(await restoredFile.arrayBuffer()), original);
+  assert.equal((await store.loadActive()).manifest.assets[0].file.size, file.size);
+});
