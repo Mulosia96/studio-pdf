@@ -1,9 +1,11 @@
 import './style.css'
 import '../../../../../packages/studio-core/src/studio-ui.css'
+import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js'
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js'
 import { installTutorial } from './tutorial.js'
 
 const $ = (selector) => document.querySelector(selector)
+const draftStore = createLocalDraftStore({ product: 'immagini' })
 const els = {
   documentName: $('#documentName'), statusText: $('#statusText'), emptyState: $('#emptyState'),
   artboard: $('#artboard'), stageScroll: $('#stageScroll'), canvas: $('#imageCanvas'),
@@ -39,8 +41,8 @@ const els = {
 const state = {
   doc: null, selectedId: null, zoom: 1, tool: 'select', crop: null, lasso: null, drawDraft: null, drag: null,
   brushColor: '#1d2932', brushSize: 8, undo: [], redo: [], inspectorSnapshotOpen: false, toastTimer: 0, heicDecoderPromise: null,
-  imageResources: new Map(), backgroundRemovalPipelinePromise: null,
-  backgroundRemovalBusyId: null, renderToken: 0
+  imageResources: new Map(), imageResourceData: new Map(), backgroundRemovalPipelinePromise: null,
+  backgroundRemovalBusyId: null, renderToken: 0, draftTimer: 0, draftSaveQueue: Promise.resolve()
 }
 
 const MAX_FILE_BYTES = 100 * 1024 * 1024
@@ -61,6 +63,122 @@ function setStatus(message) {
 function cloneDocument() {
   if (!state.doc) return null
   return { ...state.doc, layers: state.doc.layers.map((layer) => ({ ...layer })) }
+}
+
+function bytesToBase64(bytes) {
+  let binary = ''
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+  return btoa(binary)
+}
+
+function base64ToBytes(value) {
+  const binary = atob(value)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+  return bytes
+}
+
+async function bitmapToPngData(bitmap) {
+  const canvas = document.createElement('canvas')
+  canvas.width = bitmap.width
+  canvas.height = bitmap.height
+  try {
+    canvas.getContext('2d').drawImage(bitmap, 0, 0)
+    const blob = await new Promise((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error('Impossibile preparare un livello immagine per il salvataggio locale.')), 'image/png'))
+    return `data:image/png;base64,${bytesToBase64(new Uint8Array(await blob.arrayBuffer()))}`
+  } finally {
+    canvas.width = 0
+    canvas.height = 0
+  }
+}
+
+async function createDraftSnapshot() {
+  const doc = cloneDocument()
+  if (!doc) return null
+  doc.documentId ||= crypto.randomUUID()
+  const resourceKeys = new Set()
+  for (const layer of doc.layers) {
+    if (layer.type !== 'image') continue
+    resourceKeys.add(layer.resourceKey || layer.id)
+    if (layer.preCutoutResourceKey) resourceKeys.add(layer.preCutoutResourceKey)
+  }
+  const resources = {}
+  for (const key of resourceKeys) {
+    let data = state.imageResourceData.get(key)
+    if (!data) {
+      const bitmap = state.imageResources.get(key)
+      if (!bitmap) throw new Error(`Manca il contenuto del livello “${key}”.`)
+      data = await bitmapToPngData(bitmap)
+      state.imageResourceData.set(key, data)
+    }
+    resources[key] = data
+  }
+  return { documentId: doc.documentId, doc, selectedId: state.selectedId, resources }
+}
+
+function scheduleDraftSave() {
+  if (!state.doc) return
+  window.clearTimeout(state.draftTimer)
+  state.draftTimer = window.setTimeout(() => { void saveDraft() }, 900)
+}
+
+async function saveDraft() {
+  if (!state.doc) return
+  try {
+    const snapshot = await createDraftSnapshot()
+    const operation = state.draftSaveQueue.catch(() => {}).then(() => draftStore.save(snapshot, { title: snapshot.doc.name }))
+    state.draftSaveQueue = operation
+    const record = await operation
+    if (state.doc?.documentId === record.documentId) setStatus(`Bozza salvata in locale · ${new Date(record.savedAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`)
+  } catch (error) {
+    console.error(error)
+    notify(error.message || 'La bozza locale non è stata salvata. Esporta una copia dell’immagine.')
+    setStatus('Bozza locale non salvata · esporta una copia')
+  }
+}
+
+async function restoreDraft(snapshot) {
+  if (!snapshot?.doc || !Array.isArray(snapshot.doc.layers)) throw new Error('La bozza locale non è valida.')
+  const width = Number(snapshot.doc.width), height = Number(snapshot.doc.height)
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > MAX_CANVAS_EDGE || height > MAX_CANVAS_EDGE || width * height > MAX_PIXELS) {
+    throw new Error('La bozza supera i limiti di dimensione supportati.')
+  }
+  const keys = new Set()
+  for (const layer of snapshot.doc.layers) {
+    if (layer.type !== 'image') continue
+    keys.add(layer.resourceKey || layer.id)
+    if (layer.preCutoutResourceKey) keys.add(layer.preCutoutResourceKey)
+  }
+  const restored = new Map()
+  try {
+    for (const key of keys) {
+      const data = snapshot.resources?.[key]
+      const match = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(data || '')
+      if (!match) throw new Error(`Il livello immagine “${key}” non è incluso nella bozza.`)
+      const file = new File([base64ToBytes(match[2])], `${key}.img`, { type: match[1] })
+      const decoded = await decodeImage(file)
+      restored.set(key, decoded.bitmap)
+    }
+  } catch (error) {
+    restored.forEach((bitmap) => bitmap.close?.())
+    throw error
+  }
+  for (const resource of state.imageResources.values()) resource.close?.()
+  state.imageResources.clear()
+  state.imageResourceData.clear()
+  for (const [key, bitmap] of restored) state.imageResources.set(key, bitmap)
+  for (const key of keys) state.imageResourceData.set(key, snapshot.resources[key])
+  state.doc = { ...snapshot.doc, documentId: snapshot.documentId || snapshot.doc.documentId || crypto.randomUUID(), layers: snapshot.doc.layers.map((layer) => ({ ...layer })) }
+  state.selectedId = state.doc.layers.some((layer) => layer.id === snapshot.selectedId) ? snapshot.selectedId : state.doc.layers.at(-1)?.id || null
+  state.undo = []
+  state.redo = []
+  state.crop = null
+  state.lasso = null
+  state.drawDraft = null
+  setTool('select')
+  refreshUI()
+  fitToStage()
+  setStatus('Bozza locale ripristinata')
 }
 
 function updateHistoryButtons() {
@@ -360,6 +478,7 @@ async function render() {
   }
   drawSelection()
   els.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`
+  scheduleDraftSave()
 }
 
 function fitToStage() {
@@ -639,7 +758,7 @@ async function decodeImage(file) {
     bitmap.close()
     throw new Error('L’immagine supera il limite di 80 megapixel.')
   }
-  return { bitmap, mimeType, name: file.name || 'immagine' }
+  return { bitmap, mimeType, name: file.name || 'immagine', bytes }
 }
 
 function makeLayer(type, properties) {
@@ -656,10 +775,12 @@ async function loadAsProject(file) {
     }
     for (const resource of state.imageResources.values()) resource.close?.()
     state.imageResources.clear()
+    state.imageResourceData.clear()
     const id = crypto.randomUUID()
     state.imageResources.set(id, decoded.bitmap)
+    state.imageResourceData.set(id, `data:${decoded.mimeType};base64,${bytesToBase64(decoded.bytes)}`)
     state.doc = {
-      name: decoded.name.replace(/\.[^.]+$/, '') || 'Nuovo progetto',
+      documentId: crypto.randomUUID(), name: decoded.name.replace(/\.[^.]+$/, '') || 'Nuovo progetto',
       width: decoded.bitmap.width, height: decoded.bitmap.height,
       layers: [makeLayer('image', {
         id, resourceKey: id, name: decoded.name, x: 0, y: 0, width: decoded.bitmap.width, height: decoded.bitmap.height,
@@ -692,6 +813,7 @@ async function addImageLayer(file) {
     const decoded = await decodeImage(file)
     const id = crypto.randomUUID()
     state.imageResources.set(id, decoded.bitmap)
+    state.imageResourceData.set(id, `data:${decoded.mimeType};base64,${bytesToBase64(decoded.bytes)}`)
     const scale = Math.min(1, state.doc.width * 0.48 / decoded.bitmap.width, state.doc.height * 0.48 / decoded.bitmap.height)
     const width = Math.max(1, decoded.bitmap.width * scale)
     const height = Math.max(1, decoded.bitmap.height * scale)
@@ -1686,7 +1808,18 @@ function installEvents() {
 }
 
 installEvents()
-refreshUI()
+let restoredImageDraft = false
+const savedImageDraft = await draftStore.loadActive(null)
+if (savedImageDraft) {
+  try {
+    await restoreDraft(savedImageDraft)
+    restoredImageDraft = true
+  } catch (error) {
+    console.error(error)
+    notify(`Non riesco a ripristinare la bozza locale: ${error.message}`)
+    refreshUI()
+  }
+} else refreshUI()
 const makeImageStarter = ({ name, width, height, background, accent, title, subtitle }) => {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="${background}"/><circle cx="${Math.round(width * .82)}" cy="${Math.round(height * .18)}" r="${Math.round(Math.min(width, height) * .22)}" fill="${accent}" opacity=".16"/><rect x="${Math.round(width * .08)}" y="${Math.round(height * .11)}" width="8" height="${Math.round(height * .78)}" rx="4" fill="${accent}"/><text x="${Math.round(width * .14)}" y="${Math.round(height * .46)}" font-family="Arial,sans-serif" font-size="${Math.round(height * .075)}" font-weight="700" fill="#1d2b3b">${title}</text><text x="${Math.round(width * .145)}" y="${Math.round(height * .56)}" font-family="Arial,sans-serif" font-size="${Math.round(height * .033)}" fill="#506174">${subtitle}</text><text x="${Math.round(width * .145)}" y="${Math.round(height * .84)}" font-family="Arial,sans-serif" font-size="${Math.round(height * .022)}" fill="${accent}">STUDIO IMMAGINI · MODELLO MODIFICABILE</text></svg>`
   return loadAsProject(new File([svg], `${name}.svg`, { type: 'image/svg+xml' }))
@@ -1704,6 +1837,7 @@ const imageLaunch = installLaunchScreen({
     { title: 'Copertina video', description: 'Formato 16:9 per video', icon: '▶', run: () => makeImageStarter({ name: 'Copertina video', width: 1280, height: 720, background: '#eaf2f8', accent: '#327899', title: 'Il tuo prossimo video', subtitle: 'Una copertina pronta da personalizzare.' }) }
   ]
 })
+if (restoredImageDraft) imageLaunch.close()
 installTutorial('Studio Immagini', [
   'Apri un’immagine e usa Aggiungi immagine per comporre più livelli. Nel pannello a destra puoi cambiare testo, colore, contorno, opacità e dimensioni.',
   'Apri Forme e scegli un elemento; trascina un livello sull’area per spostarlo e usa il punto nell’angolo per ridimensionarlo.',
