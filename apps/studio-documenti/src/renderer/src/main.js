@@ -3,6 +3,7 @@ import '../../../../../packages/studio-core/src/studio-ui.css';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 import mammoth from 'mammoth';
 import { renderAsync as renderDocxPreview } from 'docx-preview';
+import { docxExportWarning, inspectDocxRoundTrip } from './docx-roundtrip.js';
 import { AlignmentType, Bookmark, Document, ExternalHyperlink, Footer, Header, HeadingLevel, ImageRun, InternalHyperlink, PageBreak, PageNumber, PageOrientation, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
@@ -20,6 +21,8 @@ const draftStore = createLocalDraftStore({ product: 'documenti', legacyKey: STOR
 const allowedTags = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'DEL', 'INS', 'SUB', 'SUP', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD', 'IMG', 'A', 'BR', 'BLOCKQUOTE', 'DIV', 'SECTION', 'HEADER', 'FOOTER', 'ARTICLE', 'ASIDE', 'MAIN', 'DL', 'DT', 'DD', 'SPAN', 'FONT', 'HR']);
 let activeFileName = '';
 let activeDocumentId = crypto.randomUUID();
+let isImportedDocx = false;
+let docxImportWarnings = [];
 let savedRange = null;
 let saveTimer = null;
 let toastTimer = null;
@@ -153,7 +156,7 @@ function headingLevel(node) {
 }
 
 async function persistDraft() {
-  const draft = { documentId: activeDocumentId, title: ui.title.value, html: ui.editor.innerHTML, pageSize: ui.pageSize.value, orientation: ui.orientation.value, margins: ui.pageMargins.value, lineSpacing: ui.lineSpacing.value, header: ui.headerText.value, footer: ui.footerText.value, pageNumbers: ui.pageNumbers.checked, savedAt: Date.now() };
+  const draft = { documentId: activeDocumentId, title: ui.title.value, html: ui.editor.innerHTML, pageSize: ui.pageSize.value, orientation: ui.orientation.value, margins: ui.pageMargins.value, lineSpacing: ui.lineSpacing.value, header: ui.headerText.value, footer: ui.footerText.value, pageNumbers: ui.pageNumbers.checked, docxSource: isImportedDocx, docxWarnings: docxImportWarnings, savedAt: Date.now() };
   try {
     const record = await draftStore.save(draft, { title: draft.title });
     ui.savedState.textContent = `Salvato sul dispositivo · salvataggio ${record.revision}`;
@@ -217,6 +220,8 @@ async function openBrowserFile(file) {
   clearTimeout(saveTimer);
   await persistDraft();
   activeDocumentId = crypto.randomUUID();
+  isImportedDocx = false;
+  docxImportWarnings = [];
   ui.headerText.value = '';
   ui.footerText.value = '';
   ui.pageNumbers.checked = false;
@@ -225,7 +230,7 @@ async function openBrowserFile(file) {
     try {
       const renderedBody = document.createElement('div');
       const renderedStyles = document.createElement('div');
-      await renderDocxPreview(bytes, renderedBody, renderedStyles, {
+      const parsedDocx = await renderDocxPreview(bytes, renderedBody, renderedStyles, {
         className: 'studio-docx', useBase64URL: true, renderHeaders: true, renderFooters: true,
         renderFootnotes: true, renderEndnotes: true, renderComments: true, renderChanges: false,
         renderAltChunks: false, ignoreFonts: true
@@ -240,6 +245,7 @@ async function openBrowserFile(file) {
       ui.paper.classList.add('docx-imported');
       ui.editor.classList.add('docx-imported');
       ui.editor.innerHTML = sanitizeHTML(renderedBody.innerHTML);
+      docxImportWarnings = await inspectDocxRoundTrip(parsedDocx);
       syncPrintDecorations();
       ui.editor.focus();
       editorChanged();
@@ -248,15 +254,21 @@ async function openBrowserFile(file) {
     } catch (previewError) {
       const result = await mammoth.convertToHtml({ arrayBuffer: bytes }, { externalFileAccess: false, includeEmbeddedStyleMap: false });
       setEditorHTML(result.value);
+      docxImportWarnings = result.messages.map((entry) => entry.message).filter(Boolean);
       notify(`Apertura in modalità compatibile: ${previewError.message}`, 'warning');
       if (result.messages.length) notify(`Documento aperto con ${result.messages.length} avvisi di conversione.`, 'warning');
     }
   } else if (extension === 'txt') setEditorHTML(htmlFromText(await file.text()));
   else setEditorHTML(await file.text());
   activeFileName = file.name;
+  isImportedDocx = extension === 'docx';
   ui.title.value = file.name.replace(/\.[^.]+$/, '') || 'Documento senza titolo';
   syncPrintDecorations();
   $('#projectLabel')?.replaceChildren(document.createTextNode(activeFileName));
+  if (isImportedDocx) {
+    const detected = docxImportWarnings.slice(0, 3).join(' ');
+    notify('DOCX aperto. Al momento dell’esportazione verrà ricostruito e potrebbero variare struttura o impaginazione.' + (detected ? ' ' + detected : ''), 'warning');
+  }
   persistDraft();
 }
 
@@ -477,6 +489,7 @@ async function createDocxBlob() {
 }
 
 async function saveDocument() {
+  if (isImportedDocx && !window.confirm(docxExportWarning(docxImportWarnings))) return;
   try {
     setStatus('Preparazione del file DOCX…');
     const blob = await createDocxBlob();
@@ -493,6 +506,9 @@ async function saveDocument() {
       setTimeout(() => URL.revokeObjectURL(link.href), 1500);
     }
     setStatus('Documento DOCX salvato.');
+    isImportedDocx = false;
+    docxImportWarnings = [];
+    void persistDraft();
     ui.savedState.textContent = 'DOCX esportato';
     ui.savedDot.classList.remove('dirty');
     notify('Documento esportato in formato DOCX.');
@@ -732,6 +748,8 @@ async function beginDocument(title, html) {
   await persistDraft();
   ui.title.value = title;
   activeDocumentId = crypto.randomUUID();
+  isImportedDocx = false;
+  docxImportWarnings = [];
   activeFileName = '';
   ui.headerText.value = '';
   ui.footerText.value = '';
@@ -837,6 +855,8 @@ document.addEventListener('keydown', (event) => {
 const draft = await draftStore.loadActive(null);
 if (draft?.html) {
   activeDocumentId = draft.documentId || activeDocumentId;
+  isImportedDocx = Boolean(draft.docxSource);
+  docxImportWarnings = Array.isArray(draft.docxWarnings) ? draft.docxWarnings : [];
   ui.title.value = draft.title || 'Documento senza titolo';
   ui.editor.innerHTML = sanitizeHTML(draft.html);
   ui.pageSize.value = draft.pageSize || 'A4';
