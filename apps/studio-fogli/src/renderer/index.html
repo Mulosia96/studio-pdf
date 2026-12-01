@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#111722">
+  <meta name="theme-color" content="#f3f5f7">
   <title>Studio Fogli</title>
 </head>
 <body data-suite-app="sheets">
@@ -30,7 +30,7 @@
         <span class="tool-separator"></span>
         <div class="tool-group" data-suite-group="Formato cella"><button class="tool-button bold" id="boldButton" title="Grassetto">B</button><label class="color-tool" title="Colore di riempimento">▰<input type="color" id="fillColor" value="#e4f4ec"></label><select id="numberFormat" aria-label="Formato numero"><option value="general">Generale</option><option value="number">Numero</option><option value="currency">Valuta €</option><option value="percent">Percentuale</option></select></div>
         <span class="tool-separator"></span>
-        <div class="tool-group" data-suite-group="Calcoli e righe"><button class="tool-button" id="sumButton" title="Inserisci somma">Σ Somma</button><button class="tool-button" id="averageButton" title="Inserisci media">x̄ Media</button><button class="tool-button" id="addRowButton" title="Aggiungi riga">+ Riga</button><button class="tool-button" id="addColumnButton" title="Aggiungi colonna">+ Colonna</button></div>
+        <div class="tool-group" data-suite-group="Calcoli e righe"><button class="tool-button" id="sumButton" title="Inserisci somma">Σ Somma</button><button class="tool-button" id="averageButton" title="Inserisci media">x̄ Media</button><button class="tool-button formula-catalog-button" id="formulaHelpButton" title="Apri il catalogo delle formule">ƒx Formule</button><button class="tool-button" id="addRowButton" title="Aggiungi riga">+ Riga</button><button class="tool-button" id="addColumnButton" title="Aggiungi colonna">+ Colonna</button></div>
         <span class="toolbar-spacer"></span>
         <button class="button quiet chart-button" id="chartButton"><span class="chart-icon">▥</span> Crea grafico</button>
       </div>
@@ -43,7 +43,7 @@
         <input id="cellAddress" class="address-box" value="A1" aria-label="Cella selezionata">
         <span class="fx-badge">fx</span>
         <input id="formulaInput" class="formula-input" placeholder="Inserisci un valore o una formula, ad esempio =SUM(A1:A5)" aria-label="Valore o formula della cella">
-        <div class="formula-hint"><kbd>Invio</kbd> applica</div><button class="tool-button" id="formulaHelpButton" title="Visualizza funzioni disponibili">ƒx Funzioni</button>
+        <div class="formula-hint"><kbd>Invio</kbd> applica</div>
       </div>
       <div class="grid-scroll" id="gridScroll">
         <div class="grid-host" id="gridHost" role="grid" aria-label="Foglio di calcolo"></div>

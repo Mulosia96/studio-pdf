@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#101216" />
+    <meta name="theme-color" content="#f2f4f7" />
     <title>Studio Video</title>
   </head>
   <body data-suite-app="video">
@@ -16,7 +16,7 @@
       <button class="button quiet project-action" id="saveProjectButton" title="Salva clip e modifiche in un progetto">Salva progetto</button>
         <button class="button quiet" id="importButton"><span class="button-icon">＋</span> Importa clip</button>
         <button class="button quiet" id="importImageButton">＋ Immagine</button>
-        <button class="button quiet" id="importAudioButton">＋ Audio</button>
+        <button class="button quiet" id="importAudioButton" title="Importa musica o voce nella traccia audio">＋ Importa audio</button>
         <button class="button primary" id="exportButton" disabled><span class="button-icon">↗</span> Esporta video</button>
       </div>
     </header>
@@ -49,7 +49,7 @@
             <div class="ruler-row"><div class="track-gutter ruler-gutter">TEMPO</div><div class="ruler" id="ruler"></div></div>
             <div class="timeline-lane"><div class="track-gutter"><span class="track-symbol video-symbol">▶</span><span>VIDEO</span><button class="lane-add" id="laneImportButton" title="Aggiungi clip video">＋</button></div><div class="track-area" id="videoTrack"><div class="lane-empty">Importa clip per aggiungerle alla timeline</div></div></div>
             <div class="timeline-lane title-lane"><div class="track-gutter"><span class="track-symbol title-symbol">T</span><span>TITOLI</span><button class="lane-add" id="laneTitleButton" title="Aggiungi titolo" disabled>＋</button></div><div class="track-area" id="titleTrack"><div class="lane-empty">I titoli compariranno qui</div></div></div>
-            <div class="timeline-lane audio-lane"><div class="track-gutter"><span class="track-symbol audio-symbol">♪</span><span>AUDIO</span><button class="lane-add" id="laneImportAudioButton" title="Aggiungi traccia audio">＋</button></div><div class="track-area" id="audioTrack"><div class="lane-empty">Importa audio per aggiungere musica o voce</div></div></div>
+            <div class="timeline-lane audio-lane"><div class="track-gutter"><span class="track-symbol audio-symbol">♪</span><span>AUDIO</span><button class="lane-add" id="laneImportAudioButton" title="Importa audio in questa traccia" aria-label="Importa audio">＋</button></div><div class="track-area" id="audioTrack"><div class="lane-empty">Usa “Importa audio” o trascina qui una traccia musicale o vocale</div></div></div>
             <div class="playhead-line" id="playheadLine"><div class="playhead-cap"></div></div>
           </div>
           <div class="timeline-footer"><span>Trascina le clip per riordinarle</span><span><kbd>Spazio</kbd> riproduci &nbsp; <kbd>Delete</kbd> elimina elemento</span></div>

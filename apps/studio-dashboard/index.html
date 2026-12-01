@@ -39,7 +39,7 @@
     .eyebrow{color:#31714f}.hero h1{color:#202e3e}.hero p{color:#5d6a7b}.hero-count{color:#637186}.hero-count strong{color:#263344}
     .hero-button{background:#33815e;color:#fff}.hero-button:hover{background:#286c4d}
     .filter-button{color:#566376}.filter-button:hover,.filter-button[aria-pressed="true"]{color:#256e4d;border-color:#c8dbcf;background:#edf5ef}
-    .tool-card:hover{border-color:#cfdad3;box-shadow:0 12px 28px rgba(36,54,70,.09)}
+    .tool-card,.tool-card:hover{transform:none;background:#fff;border-color:var(--line);box-shadow:none;transition:none}
     .search input{color:#263344}.search input:focus{border-color:#80aa91;box-shadow:0 0 0 3px rgba(51,129,94,.1)}
     .footer{color:#788597;border-color:var(--line)}.footer a{color:#426950}
   </style>
@@ -51,7 +51,7 @@
       <nav aria-label="Navigazione principale">
         <p class="nav-label">Area di lavoro</p>
         <div class="nav-list">
-          <a class="nav-item active" href="#strumenti" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>Tutti gli strumenti<span class="nav-count">6</span></a>
+          <a class="nav-item active" href="#strumenti" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>Tutti gli strumenti<span class="nav-count">7</span></a>
           <button class="nav-item" type="button" data-shortcut-filter="favorites"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>Preferiti</button>
         </div>
         <p class="nav-label" style="margin-top:27px">Per attività</p>
