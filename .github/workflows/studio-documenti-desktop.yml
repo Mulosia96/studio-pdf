@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'apps/studio-documenti/**'
+      - 'packages/studio-core/**'
+      - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - '.github/workflows/studio-documenti-desktop.yml'
   workflow_dispatch:
@@ -37,6 +39,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: studio-documenti-${{ matrix.target }}
-          path: apps/studio-documenti/release/*
+          path: |
+            apps/studio-documenti/release/*.exe
+            apps/studio-documenti/release/*.dmg
+            apps/studio-documenti/release/*.zip
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
