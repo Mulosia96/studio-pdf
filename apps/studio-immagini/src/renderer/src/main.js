@@ -93,8 +93,8 @@ async function bitmapToPngData(bitmap) {
 }
 
 async function createDraftSnapshot() {
-  const doc = cloneDocument()
-  if (!doc) return null
+  if (!state.doc) return null
+  const doc = structuredClone(state.doc)
   doc.documentId ||= crypto.randomUUID()
   const resourceKeys = new Set()
   for (const layer of doc.layers) {
@@ -124,10 +124,13 @@ function scheduleDraftSave() {
 
 async function saveDraft() {
   if (!state.doc) return
+  let snapshot
+  const operation = state.draftSaveQueue.catch(() => {}).then(async () => {
+    snapshot = await createDraftSnapshot()
+    return draftStore.save(snapshot, { title: snapshot.doc.name })
+  })
+  state.draftSaveQueue = operation
   try {
-    const snapshot = await createDraftSnapshot()
-    const operation = state.draftSaveQueue.catch(() => {}).then(() => draftStore.save(snapshot, { title: snapshot.doc.name }))
-    state.draftSaveQueue = operation
     const record = await operation
     if (state.doc?.documentId === record.documentId) setStatus(`Bozza salvata in locale · ${new Date(record.savedAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`)
   } catch (error) {
