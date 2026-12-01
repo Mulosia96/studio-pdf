@@ -18,6 +18,10 @@ if (location.hostname.endsWith('chatgpt.site')) {
 const state = await draftStore.loadActive(loadState());
 state.documentId ||= crypto.randomUUID();
 let selectedAddress = 'A1';
+let selectionAnchor = 'A1';
+let pointerSelection = null;
+let preserveSelectionOnFocus = false;
+let selectionCommitPending = false;
 let past = [];
 let future = [];
 let toastTimer;
@@ -148,7 +152,7 @@ function remember() {
   future = [];
 }
 
-function commitCell(address, value, shouldRemember = true) {
+function commitCell(address, value, shouldRemember = true, preserveSelection = false) {
   const sheet = activeSheet();
   const normalized = normalizeAddress(address);
   if (!normalized) return;
@@ -157,10 +161,80 @@ function commitCell(address, value, shouldRemember = true) {
   const raw = normalizedInput(value);
   if (raw === '' && !Object.keys(old.style || {}).length) delete sheet.cells[normalized];
   else sheet.cells[normalized] = { raw, style: { ...(old.style || {}) } };
-  selectedAddress = normalized;
+  if (!preserveSelection) {
+    selectedAddress = normalized;
+    selectionAnchor = normalized;
+  } else {
+    selectionCommitPending = true;
+  }
   persist();
-  renderGrid();
+  if (!preserveSelection) renderGrid();
   updateFormulaBar();
+}
+
+function selectionBounds() {
+  const active = parseAddress(selectedAddress), anchor = parseAddress(selectionAnchor);
+  if (!active || !anchor) return null;
+  return {
+    top: Math.min(active.row, anchor.row), bottom: Math.max(active.row, anchor.row),
+    left: Math.min(active.column, anchor.column), right: Math.max(active.column, anchor.column)
+  };
+}
+
+function selectionLabel() {
+  const bounds = selectionBounds();
+  if (!bounds) return 'Cella ' + selectedAddress;
+  if (selectionAnchor === selectedAddress) return 'Cella ' + selectedAddress;
+  const first = columnName(bounds.left) + bounds.top;
+  const last = columnName(bounds.right) + bounds.bottom;
+  return 'Intervallo ' + first + ':' + last;
+}
+
+function updateSelectionPresentation() {
+  const bounds = selectionBounds();
+  els.gridHost.querySelectorAll('.grid td[data-row][data-column]').forEach((td) => {
+    const row = Number(td.dataset.row), column = Number(td.dataset.column);
+    const inRange = bounds && row >= bounds.top && row <= bounds.bottom && column >= bounds.left && column <= bounds.right;
+    td.classList.toggle('range-selected', Boolean(inRange));
+    td.classList.toggle('selected', td.querySelector('.cell-input')?.dataset.address === selectedAddress);
+    if (inRange) td.setAttribute('aria-selected', 'true'); else td.removeAttribute('aria-selected');
+  });
+}
+
+function selectAddress(address, { extend = false, focus = false } = {}) {
+  const normalized = normalizeAddress(address);
+  if (!normalized) return;
+  if (!extend) selectionAnchor = normalized;
+  selectedAddress = normalized;
+  updateSelectionPresentation();
+  updateFormulaBar();
+  if (focus) focusAddress(normalized, extend);
+}
+
+function focusAddress(address, preserveAnchor = false) {
+  const input = els.gridHost.querySelector(`[data-address="${address}"]`);
+  if (!input) return;
+  input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  preserveSelectionOnFocus = preserveAnchor;
+  input.focus({ preventScroll: true });
+  preserveSelectionOnFocus = false;
+  if (selectionCommitPending) {
+    selectionCommitPending = false;
+    renderGrid();
+    focusAddress(address, true);
+  }
+}
+
+function extendSelection(direction, toEdge = false) {
+  const point = parseAddress(selectedAddress), sheet = activeSheet();
+  if (!point) return;
+  const next = { ...point };
+  if (direction === 'ArrowLeft') next.column = toEdge ? 1 : Math.max(1, point.column - 1);
+  if (direction === 'ArrowRight') next.column = toEdge ? sheet.cols : Math.min(sheet.cols, point.column + 1);
+  if (direction === 'ArrowUp') next.row = toEdge ? 1 : Math.max(1, point.row - 1);
+  if (direction === 'ArrowDown') next.row = toEdge ? sheet.rows : Math.min(sheet.rows, point.row + 1);
+  const address = columnName(next.column) + next.row;
+  selectAddress(address, { extend: true, focus: true });
 }
 
 function updateFormulaBar() {
@@ -170,7 +244,7 @@ function updateFormulaBar() {
   els.bold.classList.toggle('active', Boolean(cell.style?.bold));
   els.format.value = cell.style?.format || 'general';
   els.fill.value = /^#[0-9A-F]{6}$/i.test(cell.style?.fill || '') ? cell.style.fill : '#e4f4ec';
-  els.summary.textContent = 'Cella ' + selectedAddress;
+  els.summary.textContent = selectionLabel();
 }
 
 function renderSheets() {
@@ -182,7 +256,7 @@ function renderSheets() {
     button.innerHTML = '<span class="sheet-dot"></span><span></span><small></small>';
     button.children[1].textContent = sheet.name;
     button.children[2].textContent = Object.keys(sheet.cells || {}).length + ' celle';
-    button.addEventListener('click', () => { state.active = index; selectedAddress = 'A1'; persist(); render(); });
+    button.addEventListener('click', () => { state.active = index; selectedAddress = 'A1'; selectionAnchor = 'A1'; persist(); render(); });
     button.addEventListener('dblclick', () => {
       const proposed = prompt('Nome del foglio', sheet.name);
       if (!proposed?.trim()) return;
@@ -236,6 +310,8 @@ function renderGrid() {
       const address = columnName(column) + row;
       const cell = sheet.cells[address] || { raw: '', style: {} };
       const td = document.createElement('td');
+      td.dataset.row = String(row);
+      td.dataset.column = String(column);
       if (address === selectedAddress) td.classList.add('selected');
       if (cell.style?.bold) td.classList.add('bold-cell');
       if (cell.style?.fill) td.style.backgroundColor = cell.style.fill;
@@ -258,9 +334,9 @@ function renderGrid() {
       if (cell.comment) input.title = [input.title, cell.comment].filter(Boolean).join('\nNota: ');
       input.addEventListener('focus', () => {
         selectedAddress = address;
+        if (!preserveSelectionOnFocus) selectionAnchor = address;
         updateFormulaBar();
-        table.querySelectorAll('.selected').forEach((node) => node.classList.remove('selected'));
-        td.classList.add('selected');
+        updateSelectionPresentation();
         input.classList.toggle('formula-error', input.value.startsWith('#'));
         if (formatPainter) {
           remember();
@@ -272,12 +348,29 @@ function renderGrid() {
           els.gridHost.querySelector(`[data-address="${address}"]`)?.focus();
         }
       });
+      input.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        if ((event.ctrlKey || event.metaKey) && cell.style?.hyperlink) return;
+        event.preventDefault();
+        const extend = event.shiftKey;
+        if (!extend) selectionAnchor = address;
+        selectedAddress = address;
+        pointerSelection = { pointerId: event.pointerId, address };
+        updateSelectionPresentation();
+        updateFormulaBar();
+      });
       input.addEventListener('click', (event) => {
         if ((event.ctrlKey || event.metaKey) && cell.style?.hyperlink) window.open(cell.style.hyperlink, '_blank', 'noopener,noreferrer');
       });
       input.addEventListener('dblclick', () => { input.value = String(cell.raw ?? ''); input.select(); });
-      input.addEventListener('change', () => commitCell(address, input.value));
+      input.addEventListener('change', () => commitCell(address, input.value, true, Boolean(pointerSelection) || preserveSelectionOnFocus));
       input.addEventListener('keydown', (event) => {
+        const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+        if (event.shiftKey && arrows.includes(event.key)) {
+          event.preventDefault();
+          extendSelection(event.key, event.ctrlKey || event.metaKey);
+          return;
+        }
         if (event.key === 'Enter' || event.key === 'Tab') {
           event.preventDefault();
           commitCell(address, input.value);
@@ -298,6 +391,7 @@ function renderGrid() {
   }
   table.append(tbody);
   els.gridHost.replaceChildren(table);
+  updateSelectionPresentation();
   for (const object of sheet.objects || []) {
     const node = object.type === 'image' ? document.createElement('img') : document.createElement('div');
     node.className = 'sheet-object';
@@ -318,6 +412,27 @@ function renderGrid() {
   els.dimensions.textContent = sheet.rows + ' righe × ' + sheet.cols + ' colonne';
   updateFormulaBar();
 }
+
+document.addEventListener('pointermove', (event) => {
+  if (!pointerSelection || pointerSelection.pointerId !== event.pointerId || !(event.buttons & 1)) return;
+  const input = document.elementFromPoint(event.clientX, event.clientY)?.closest?.('.cell-input[data-address]');
+  if (!input || input.dataset.address === pointerSelection.address) return;
+  pointerSelection.address = input.dataset.address;
+  selectedAddress = input.dataset.address;
+  updateSelectionPresentation();
+  updateFormulaBar();
+});
+
+function finishPointerSelection(event) {
+  if (!pointerSelection || pointerSelection.pointerId !== event.pointerId) return;
+  const address = pointerSelection.address;
+  selectAddress(address, { extend: true });
+  focusAddress(address, true);
+  pointerSelection = null;
+}
+
+document.addEventListener('pointerup', finishPointerSelection);
+document.addEventListener('pointercancel', finishPointerSelection);
 
 function render() {
   els.workbookName.value = state.name || 'Pianificazione';
@@ -375,7 +490,7 @@ function findCell() {
   const addresses = Object.keys(sheet.cells).sort((a, b) => { const x = parseAddress(a), y = parseAddress(b); return x.row - y.row || x.column - y.column; });
   const match = addresses.find((address) => String(displayValue(sheet.cells[address], sheet)).toLocaleLowerCase('it').includes(query));
   if (!match) return flash('Nessuna corrispondenza nel foglio.');
-  selectedAddress = match; $('#filterQuery').value = ''; renderGrid(); els.gridHost.querySelector(`[data-address="${match}"]`)?.focus();
+  selectedAddress = match; selectionAnchor = match; $('#filterQuery').value = ''; renderGrid(); els.gridHost.querySelector(`[data-address="${match}"]`)?.focus();
   flash(`Trovato in ${match}.`);
 }
 
@@ -425,6 +540,7 @@ function addSheet() {
   state.sheets.push({ name, rows: ROWS, cols: COLS, cells: {} });
   state.active = state.sheets.length - 1;
   selectedAddress = 'A1';
+  selectionAnchor = 'A1';
   persist();
   render();
 }
@@ -488,6 +604,7 @@ async function openWorkbook(file) {
     state.sheets = result.sheets;
     state.active = result.active || 0;
     selectedAddress = 'A1';
+    selectionAnchor = 'A1';
     persist();
     render();
     flash('Cartella di lavoro aperta.');
@@ -579,6 +696,7 @@ $('#newButton').addEventListener('click', () => {
   remember();
   Object.assign(state, starterState());
   selectedAddress = 'A1';
+  selectionAnchor = 'A1';
   persist();
   render();
 });
@@ -660,6 +778,7 @@ els.address.addEventListener('keydown', (event) => {
   const address = normalizeAddress(els.address.value);
   if (!address) return flash('Indirizzo cella non valido.');
   selectedAddress = address;
+  selectionAnchor = address;
   const point = parseAddress(address), sheet = activeSheet();
   sheet.rows = Math.max(sheet.rows, Math.min(1000, point.row));
   sheet.cols = Math.max(sheet.cols, Math.min(120, point.column));
@@ -675,6 +794,7 @@ window.addEventListener('pagehide', flushDraftSave);
 render();
 installTutorial('Studio Fogli', [
   'Inserisci i dati nella griglia; usa il campo fx per formule e riferimenti come =SUM(B2:B8).',
+  'Seleziona le celle con un clic o trascinando. Usa Maiusc + freccia per estendere la selezione e Ctrl/Cmd + Maiusc + freccia per arrivare al bordo del foglio.',
   'Seleziona una cella per formattare carattere, colore, allineamento e formato numero. Copia formato applica lo stile a una cella successiva.',
   'Filtra la colonna scelta, cerca nel foglio, aggiungi note, collegamenti, immagini o forme e rimuovi righe duplicate.',
   'Il riepilogo pivot crea una nuova tabella di somme per categoria prendendo le categorie dalla colonna A e i numeri dalla B.',
