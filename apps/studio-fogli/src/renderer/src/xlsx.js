@@ -152,15 +152,15 @@ export function inspectXlsxConversion({ worksheetXmls = [], workbookXml = '', fi
       if (new RegExp(`<(?:(?:[\\w.-]+):)?${element}(?:\\s|/?>)`, 'i').test(xml)) warnings.add(label);
     }
   }
-  if (/<(?:(?:[\\w.-]+):)?definedNames(?:\\s|\\/?>)/i.test(workbookXml)) warnings.add('intervalli denominati');
-  if (/<(?:(?:[\\w.-]+):)?externalReferences(?:\\s|\\/?>)/i.test(workbookXml)) warnings.add('collegamenti a cartelle esterne');
+  if (/<(?:(?:[\w.-]+):)?definedNames(?:\s|\/?>)/i.test(workbookXml)) warnings.add('intervalli denominati');
+  if (/<(?:(?:[\w.-]+):)?externalReferences(?:\s|\/?>)/i.test(workbookXml)) warnings.add('collegamenti a cartelle esterne');
   const paths = files.map((path) => path.toLocaleLowerCase('en-US'));
-  if (paths.some((path) => /^xl\\/(?:pivottables|pivotcache)\\//.test(path))) warnings.add('tabelle pivot');
-  if (paths.some((path) => /^xl\\/charts\\/chart\\d+\\.xml$/.test(path))) warnings.add('grafici Excel');
-  if (paths.some((path) => /^xl\\/tables\\/table\\d+\\.xml$/.test(path))) warnings.add('definizioni di tabelle Excel');
-  if (paths.some((path) => /^xl\\/externallinks\\//.test(path))) warnings.add('collegamenti a cartelle esterne');
-  if (paths.some((path) => /^xl\\/comments\\d*\\.xml$/.test(path) || /^xl\\/threadedcomments\\//.test(path))) warnings.add('commenti nelle celle');
-  if (paths.some((path) => /(?:^|\\/)vbaproject\\.bin$/.test(path))) warnings.add('macro VBA');
+  if (paths.some((path) => /^xl\/(?:pivottables|pivotcache)\//.test(path))) warnings.add('tabelle pivot');
+  if (paths.some((path) => /^xl\/charts\/chart\d+\.xml$/.test(path))) warnings.add('grafici Excel');
+  if (paths.some((path) => /^xl\/tables\/table\d+\.xml$/.test(path))) warnings.add('definizioni di tabelle Excel');
+  if (paths.some((path) => /^xl\/externallinks\//.test(path))) warnings.add('collegamenti a cartelle esterne');
+  if (paths.some((path) => /^xl\/comments\d*\.xml$/.test(path) || /^xl\/threadedcomments\//.test(path))) warnings.add('commenti nelle celle');
+  if (paths.some((path) => /(?:^|\/)vbaproject\.bin$/.test(path))) warnings.add('macro VBA');
   if (skippedCellCount > 0) warnings.add(`${skippedCellCount} celle oltre il limite importabile di 1.000 righe e 120 colonne`);
   return [...warnings];
 }
