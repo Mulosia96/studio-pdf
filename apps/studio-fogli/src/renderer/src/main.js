@@ -671,7 +671,7 @@ function renderGrid() {
           const next = event.key === 'Enter'
             ? columnName(point.column) + Math.max(1, Math.min(sheet.rows, point.row + (event.shiftKey ? -1 : 1)))
             : columnName(Math.max(1, Math.min(sheet.cols, point.column + (event.shiftKey ? -1 : 1)))) + point.row;
-          table.querySelector('[data-address="' + next + '"]')?.focus();
+          els.gridHost.querySelector('[data-address="' + next + '"]')?.focus();
         } else if (event.key === 'Escape') {
           input.value = displayValue(getCell(address), sheet);
           input.dataset.editing = 'false';
