@@ -1,0 +1,59 @@
+# Compatibilità con i formati Microsoft Office
+
+## Scopo e contratto
+
+Studio apre e genera DOCX, XLSX e PPTX attraverso modelli interni semplificati. L'apertura di un file non implica che ogni caratteristica Office venga conservata durante la modifica e il salvataggio. Questa matrice descrive il comportamento verificato nel codice attuale e indica dove serve un avviso di conversione.
+
+I prodotti devono conservare una copia sorgente finché l'utente non conferma l'esportazione. Prima di un'esportazione con perdita di contenuti, l'interfaccia deve nominare le categorie che non verranno mantenute e consentire di tornare all'originale.
+
+Legenda: **Presente** = gestito nel modello e nell'export; **Parziale** = importato o esportato solo in una rappresentazione ridotta; **Assente** = il flusso corrente non lo conserva.
+
+## Matrice attuale
+
+| Area | Studio Documenti · DOCX | Studio Fogli · XLSX | Studio Presentazioni · PPTX |
+|---|---|---|---|
+| Aprire il pacchetto OOXML | Presente | Presente | Presente |
+| Testo e struttura di base | Parziale: anteprima DOCX e conversione HTML; paragrafi e titoli ricostruiti | Presente: testo e valori nelle celle | Parziale: testo semplice delle forme |
+| Formattazione | Parziale: stili inline e paragrafi comuni | Parziale: grassetto, corsivo, font, dimensione, colori, riempimento, allineamento e formati numerici limitati | Parziale: colore, dimensione, allineamento e alcune forme; l'import ignora vari attributi tipografici |
+| Oggetti | Parziale: immagini e tabelle semplici | Assente: immagini, grafici, tabelle Excel e oggetti incorporati | Parziale: immagini e forme elementari |
+| Calcoli o collegamenti | Parziale: collegamenti esterni e interni semplici | Parziale: formule e funzioni supportate da Studio, tradotte tra nomi italiani e OOXML inglese | Parziale: link gestiti dall'editor, ma non inclusi nell'export PPTX corrente |
+| Impaginazione e metadati | Parziale: dimensione foglio, orientamento, margini, intestazione, piè di pagina e numero pagina | Assente: larghezze colonna, altezze riga, stampa e gran parte delle impostazioni foglio | Parziale: testo, immagini, sfondo; export fissato al formato 16:9 |
+| Elementi avanzati | Assente: note a piè di pagina, revisioni, commenti, campi complessi, sezioni e caselle di testo posizionate | Assente: pivot, filtri, convalida dati, formattazione condizionale e macro | Assente: note relatore, master/layout, animazioni, gruppi e varianti di tema |
+| Conservazione dei componenti Office sconosciuti | Assente: il DOCX viene convertito nel contenuto dell'editor e ricreato | Assente: il file viene letto e ricostruito dal modello Studio | Assente: il PPTX viene letto e ricostruito dal modello Studio |
+
+### Limiti misurati negli adattatori attuali
+
+- **DOCX:** l'anteprima primaria usa `docx-preview`; se non riesce, viene usata una conversione di compatibilità con Mammoth. L'export ricostruisce il pacchetto dal DOM dell'editor e mantiene solo strutture riconosciute dal convertitore. Impaginazioni complesse possono quindi cambiare.
+- **XLSX:** l'import legge i fogli e limita le celle a 1.000 righe e 120 colonne. L'export crea un pacchetto XLSX minimale; non copia automaticamente parti OOXML non gestite dal modello.
+- **PPTX:** l'import riconosce testo, alcune geometrie e immagini. L'export genera un pacchetto semplice con pagina 16:9 e transizioni fade, slide o zoom; non conserva fedelmente temi, master o animazioni di origine.
+
+## Contratti di conversione da completare
+
+Ogni adattatore deve dichiarare prima del salvataggio:
+
+1. quali parti sono state importate e quali saltate;
+2. quali funzioni sono modificabili nell'editor;
+3. cosa sarà mantenuto, semplificato o rimosso nell'export;
+4. se il salvataggio è un round trip sicuro oppure una conversione.
+
+Il modello interno deve conservare un registro delle funzioni importate non gestite (nome della parte OOXML, conteggio e descrizione comprensibile). La prima fase non richiede un editor completo per ogni parte: richiede di evitare perdite silenziose e di mantenere intatto il file sorgente.
+
+## Verifica di interoperabilità
+
+Per ogni formato, preparare fixture sintetiche e file campione autorizzati con casi semplici e avanzati. Il set non deve contenere documenti riservati o dati personali reali.
+
+| Prova | DOCX | XLSX | PPTX |
+|---|---|---|---|
+| Import | Testo, stili, elenchi, tabelle, immagini, link, intestazioni e margini | Più fogli, formule italiane/inglesi, date, valute, stili, righe e colonne fuori limite | Testo, forme, immagini, sfondi, layout non 16:9, note e animazioni |
+| Modifica | Cambiare testo e stile in più punti | Cambiare valore, formula e formato, aggiungere un foglio | Cambiare testo, posizione, immagine e forma |
+| Export e riapertura | Riaprire in Studio e Word/LibreOffice e confrontare testo e impaginazione | Riaprire in Studio e Excel/LibreOffice e confrontare valori, formule e formati | Riaprire in Studio e PowerPoint/LibreOffice e confrontare contenuto e layout |
+| Verifica della perdita | Controllare note, revisioni e proprietà non gestite | Controllare grafici, pivot, filtri, definizioni e parti OOXML sconosciute | Controllare master, note, animazioni, transizioni e link |
+
+Per ogni fixture salvare il file originale, l'export, il report di conversione e il risultato del confronto. Un caso è **round-trip sicuro** solo se i contenuti del contratto per quel caso sopravvivono a importazione, modifica, esportazione e nuova apertura; il semplice fatto che il file si apra non basta.
+
+## Ordine di lavoro
+
+1. Aggiungere report di conversione e conferma prima dell'export per i tre prodotti.
+2. Aggiungere fixture e prove round-trip di base, iniziando da DOCX.
+3. Allargare i modelli interni solo quando esistono fixture che dimostrano il valore e i limiti del supporto.
+4. Aggiornare questa matrice a ogni nuova area supportata e mantenere distinti i risultati Windows, macOS e browser.
