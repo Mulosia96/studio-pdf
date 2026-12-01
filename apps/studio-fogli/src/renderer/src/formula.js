@@ -50,13 +50,13 @@ export function canonicalFunctionName(name) {
 function tokenize(source) {
   const tokens = [];
   let index = 0;
-  const pattern = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|("(?:[^"]|"")*")|(\$?[A-Z]{1,3}\$?\d+)|([\p{L}_][\p{L}\p{N}_.]*)|(<=|>=|<>|[+\-*/^&=<>():,;]))/iuy;
+  const pattern = /\s*(?:(\d+(?:[.,]\d*)?|[.,]\d+)|("(?:[^"]|"")*")|(\$?[A-Z]{1,3}\$?\d+)|([\p{L}_][\p{L}\p{N}_.]*)|(<=|>=|<>|[+\-*/^&=<>():,;]))/iuy;
   while (index < source.length) {
     pattern.lastIndex = index;
     const match = pattern.exec(source);
     if (!match) throw new Error('#VALUE!');
     index = pattern.lastIndex;
-    if (match[1]) tokens.push({ type: 'number', value: Number(match[1]) });
+    if (match[1]) tokens.push({ type: 'number', value: Number(match[1].replace(',', '.')) });
     else if (match[2]) tokens.push({ type: 'string', value: match[2].slice(1, -1).replaceAll('""', '"') });
     else if (match[3]) tokens.push({ type: 'cell', value: match[3].replaceAll('$', '').toUpperCase() });
     else if (match[4]) tokens.push({ type: 'name', value: match[4].toUpperCase() });

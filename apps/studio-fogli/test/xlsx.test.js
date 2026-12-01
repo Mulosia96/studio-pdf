@@ -1,19 +1,33 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import JSZip from 'jszip';
+import { evaluateFormula } from '../src/renderer/src/formula.js';
 import { fromOfficeFormula, toOfficeFormula, writeCsv, writeXlsx } from '../src/renderer/src/xlsx.js';
 
 test('importa le formule XLSX con i nomi italiani', () => {
   assert.equal(
     fromOfficeFormula('SUM(A1,B1)+IF(B1>0,TRUE,FALSE)'),
-    'SOMMA(A1,B1)+SE(B1>0,VERO,FALSO)'
+    'SOMMA(A1;B1)+SE(B1>0;VERO;FALSO)'
   );
+});
+
+test('importa e valuta formule italiane con virgola decimale e punto e virgola', () => {
+  const formula = fromOfficeFormula('SUM(1.5,2.5)+IF(TRUE,FALSE,0.25)');
+  assert.equal(formula, 'SOMMA(1,5;2,5)+SE(VERO;FALSO;0,25)');
+  assert.equal(evaluateFormula('=' + formula, { cells: {} }), 4);
 });
 
 test('esporta i nomi italiani con la sintassi standard XLSX', () => {
   assert.equal(
     toOfficeFormula('SOMMA(A1;B1)+SE(B1>0;VERO;FALSO)'),
     'SUM(A1,B1)+IF(B1>0,TRUE,FALSE)'
+  );
+});
+
+test('esporta separatori e decimali nella sintassi standard XLSX', () => {
+  assert.equal(
+    toOfficeFormula('SOMMA(1,5;2,5)+SE(VERO;FALSO;0,25)'),
+    'SUM(1.5,2.5)+IF(TRUE,FALSE,0.25)'
   );
 });
 

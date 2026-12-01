@@ -34,6 +34,14 @@ function rewriteFormulaNames(expression, direction) {
       continue;
     }
 
+    const numberPattern = direction === 'local' ? /^(?:\d+(?:\.\d*)?|\.\d+)/ : /^(?:\d+(?:,\d*)?|,\d+)/;
+    const number = numberPattern.exec(source.slice(index))?.[0];
+    if (number) {
+      output += direction === 'local' ? number.replaceAll('.', ',') : number.replaceAll(',', '.');
+      index += number.length;
+      continue;
+    }
+
     const token = /^[\p{L}_][\p{L}\p{N}_.]*/u.exec(source.slice(index))?.[0];
     if (token) {
       const normalized = token.toLocaleUpperCase('it-IT');
@@ -50,7 +58,7 @@ function rewriteFormulaNames(expression, direction) {
       continue;
     }
 
-    output += direction === 'office' && character === ';' ? ',' : character;
+    output += direction === 'local' && character === ',' ? ';' : direction === 'office' && character === ';' ? ',' : character;
     index++;
   }
   return output;
