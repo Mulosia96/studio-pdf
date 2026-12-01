@@ -4,7 +4,7 @@ Il repository contiene Studio PDF e gli altri prodotti desktop della suite Studi
 
 ## Suite Studio
 
-- Studio Suite: dashboard privata con accesso a tutti e sette i prodotti; demo su [Studio Suite](https://studio-suite-dashboard.smokyaloes9.chatgpt.site/) e sorgente in apps/studio-dashboard.
+- Studio Suite: dashboard privata con accesso agli otto prodotti; demo su [Studio Suite](https://studio-suite-dashboard.smokyaloes9.chatgpt.site/) e sorgente in apps/studio-dashboard.
 - Studio Spazio: appunti, calendario, attività, registrazioni e trascrizioni; sorgenti desktop in apps/studio-spazio.
 - Studio PDF: editor PDF desktop locale, progetto principale nella radice del repository.
 - Studio Immagini: editor raster in [`apps/studio-immagini`](apps/studio-immagini/) e demo browser privata su [studio-immagini-demo](https://studio-immagini-demo.smokyaloes9.chatgpt.site/).
@@ -12,7 +12,8 @@ Il repository contiene Studio PDF e gli altri prodotti desktop della suite Studi
 - Studio Documenti 0.2: apertura DOCX con rendering di pagina, ricerca/sostituzione, interlinea, indice, intestazioni/piè di pagina, numeri di pagina, tabelle, immagini, stampa PDF e salvataggio DOCX; sorgenti desktop in [`apps/studio-documenti`](apps/studio-documenti/).
 - Studio Fogli: editor locale con formule, stili, filtri, ricerca, formattazione condizionale, grafici e import/export CSV/XLSX; sorgenti desktop in [`apps/studio-fogli`](apps/studio-fogli/) e demo nella dashboard.
 - Studio Presentazioni: editor locale per slide con oggetti, temi, transizioni, presentazione e import/export PPTX di base; sorgenti desktop in [`apps/studio-presentazioni`](apps/studio-presentazioni/) e demo nella dashboard.
-- Proposte di nomi per i sette prodotti: [`docs/idee-naming-suite.md`](docs/idee-naming-suite.md).
+- Studio Social: pianificazione locale per contenuti, calendari editoriali, campagne, profili, media e risultati; sorgenti desktop in [`apps/studio-social`](apps/studio-social/) e demo browser privata su [Studio Suite](https://studio-suite-dashboard.smokyaloes9.chatgpt.site/social/).
+- Proposte di nomi per i prodotti della suite: [`docs/idee-naming-suite.md`](docs/idee-naming-suite.md).
 - Architettura local-first e fasi della sincronizzazione: [`docs/architettura-suite-local-first.md`](docs/architettura-suite-local-first.md).
 
 Le app della suite sono sviluppate come prodotti separati. Le funzioni non ancora disponibili e i limiti di compatibilità sono indicati nel README di ciascun progetto.
