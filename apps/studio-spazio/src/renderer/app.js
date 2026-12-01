@@ -1,3 +1,5 @@
+import { installLaunchScreen } from "../../../../packages/studio-core/src/launch-screen.js";
+
 const DB_NAME = "spazio-agenda-v1";
 const STORES = ["notes", "tasks", "events", "recordings"];
 const dbPromise = new Promise((resolve, reject) => {
@@ -208,4 +210,34 @@ $("#profile-button").onclick=()=>openProfile();
 $("#search-button").onclick=()=>{const d=$("#search-dialog");d.innerHTML=`<form method="dialog"><input class="search-input" id="global-search" placeholder="Cerca note e trascrizioni…"><div id="search-results" class="dialog-body" style="padding-top:0"></div></form>`;d.showModal();const input=$("#global-search");input.oninput=async()=>{const q=input.value.toLocaleLowerCase("it");const [notes,records]=await Promise.all([all("notes"),all("recordings")]);const matches=[...notes.map(n=>({type:"notes",id:n.id,title:n.title,text:richText(n.body)})),...records.map(r=>({type:"recordings",id:r.id,title:r.title,text:r.transcript||""}))].filter(x=>(x.title+" "+x.text).toLocaleLowerCase("it").includes(q)&&q);$("#search-results").innerHTML=matches.length?matches.slice(0,20).map(x=>`<div class="list-entry" data-result="${x.type}:${x.id}"><div class="entry-main"><div class="entry-title">${esc(x.title)}</div><div class="entry-meta">${x.type==="notes"?"Appunto":"Registrazione / trascrizione"}</div></div></div>`).join(""):q?empty("⌕","Nessun risultato."):"";document.querySelectorAll("[data-result]").forEach(x=>x.onclick=()=>{d.close();changeView(x.dataset.result.split(":")[0]);setTimeout(()=>openEntry(...x.dataset.result.split(":")),100);});};input.focus();};
 if("serviceWorker" in navigator && (location.protocol==="https:"||location.hostname==="localhost"||location.hostname==="127.0.0.1"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
 render();
-if(!profileName())openProfile(true);
+const startSpaceWithName = async ({name}) => {
+  if(name){localStorage.setItem("spazio-profile-name",name);updateProfileButton();render();}
+  return true;
+};
+const seedSpace = async ({name}, kind) => {
+  await startSpaceWithName({name});
+  const now=new Date().toISOString(),due=localDate(new Date(Date.now()+86400000)),today=localDate(new Date());
+  if(kind==="demo"||kind==="weekly"){
+    const tasks=kind==="demo"?[{title:"Scegli una priorità",due:today,color:"green"},{title:"Raccogli le idee del team",due,color:"blue"},{title:"Rivedi il piano della settimana",due:localDate(new Date(Date.now()+3*86400000)),color:"purple"}]:[{title:"Definisci tre priorità",due:today,color:"green"},{title:"Dedica un blocco al lavoro concentrato",due,color:"blue"},{title:"Fai il punto sui risultati",due:localDate(new Date(Date.now()+5*86400000)),color:"purple"}];
+    for(const task of tasks)await save("tasks",{id:uid(),...task,description:"",done:false,created:now,updated:now});
+    await save("events",{id:uid(),title:kind==="demo"?"Punto della settimana":"Revisione settimanale",startDate:due,endDate:due,date:due,time:"10:00",place:"",description:"",color:"orange",created:now,updated:now});
+  }
+  if(kind==="demo")await save("notes",{id:uid(),title:"Idee e decisioni",body:"<h2>Obiettivo</h2><p>Qual è la cosa più importante da concludere?</p><h2>Decisioni</h2><ul><li>Una decisione da annotare</li><li>Una persona da coinvolgere</li></ul>",created:now,updated:now});
+  if(kind==="meeting")await save("notes",{id:uid(),title:"Modello · Note di riunione",body:"<h2>Obiettivo</h2><p>[Perché ci incontriamo]</p><h2>Punti discussi</h2><ul><li>[Punto e contesto]</li></ul><h2>Decisioni</h2><p>[Decisione e motivazione]</p><h2>Azioni</h2><p>[Attività] · [Responsabile] · [Scadenza]</p>",created:now,updated:now});
+  await render();
+  return true;
+};
+installLaunchScreen({
+  id:"spazio",title:"Benvenuto nel tuo Spazio",description:"Dai un nome al tuo spazio, riprendi il lavoro o parti da un esempio pronto.",
+  nameField:{label:"Come vuoi chiamare il tuo spazio?",placeholder:"Es. Spazio personale o Team Aurora",value:profileName(),maxLength:80},
+  actions:[
+    {title:"Prova la versione demo",description:"Aggiunge note, attività e un appuntamento di esempio",icon:"✦",primary:true,run:values=>seedSpace(values,"demo")},
+    {title:"Crea il tuo spazio",description:"Continua senza contenuti di esempio",icon:"+",run:startSpaceWithName},
+    {title:"Importa un backup",description:"Carica dati esportati da Spazio",icon:"↑",run:values=>{void startSpaceWithName(values);$("#import-file").click();}}
+  ],
+  templates:[
+    {title:"Piano settimanale",description:"Tre attività e un momento di revisione",icon:"▦",run:values=>seedSpace(values,"weekly")},
+    {title:"Note di riunione",description:"Decisioni e azioni in una nota pronta",icon:"▤",run:values=>seedSpace(values,"meeting")}
+  ],
+  onResume:startSpaceWithName
+});

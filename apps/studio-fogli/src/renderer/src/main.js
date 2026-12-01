@@ -4,6 +4,7 @@ import { canonicalFunctionName, columnName, displayValue, evaluateFormula, FUNCT
 import { parseCsv, readXlsx, writeCsv, writeXlsx } from './xlsx.js';
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
+import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 
 const $ = (selector) => document.querySelector(selector);
 const ROWS = 40;
@@ -68,6 +69,29 @@ function starterState() {
       }
     }]
   };
+}
+
+function blankWorkbookState(name = 'Cartella senza titolo') {
+  return { documentId: crypto.randomUUID(), name, active: 0, sheets: [{ name: 'Foglio1', rows: ROWS, cols: COLS, cells: {} }] };
+}
+
+function tableWorkbook(name, headers, rows, sheetName = 'Dati') {
+  const cells = {};
+  headers.forEach((value, column) => { cells[`${columnName(column + 1)}1`] = { raw: value, style: { bold: true, fill: '#E4F4EC' } }; });
+  rows.forEach((row, rowIndex) => row.forEach((value, column) => {
+    const header = String(headers[column] || '').toLocaleLowerCase('it');
+    const style = typeof value === 'number' && /budget|spesa|importo|prezzo|costo/.test(header) ? { format: 'currency' } : {};
+    cells[`${columnName(column + 1)}${rowIndex + 2}`] = { raw: value, style };
+  }));
+  return { documentId: crypto.randomUUID(), name, active: 0, sheets: [{ name: sheetName, rows: ROWS, cols: COLS, cells }] };
+}
+
+function applyWorkbook(workbook) {
+  Object.assign(state, structuredClone(workbook));
+  selectedAddress = 'A1';
+  selectionAnchor = 'A1';
+  persist();
+  render();
 }
 
 function loadState() {
@@ -973,11 +997,7 @@ function showFormulaCatalog() {
 $('#newButton').addEventListener('click', () => {
   if (!confirm('Creare una nuova cartella di lavoro? La bozza corrente resta salvata in locale.')) return;
   remember();
-  Object.assign(state, starterState());
-  selectedAddress = 'A1';
-  selectionAnchor = 'A1';
-  persist();
-  render();
+  applyWorkbook(blankWorkbookState());
 });
 $('#pageLayoutButton').addEventListener('click', () => { applyPageLayout(); $('#pageLayoutDialog').showModal(); });
 $('#printSheetButton').addEventListener('click', printActiveSheet);
@@ -1088,6 +1108,26 @@ document.addEventListener('keydown', (event) => {
 });
 window.addEventListener('pagehide', flushDraftSave);
 render();
+installLaunchScreen({
+  id: 'sheets', title: 'Che cosa vuoi organizzare?',
+  description: 'Apri un file, prova un foglio di esempio o crea una cartella di lavoro da zero.',
+  actions: [
+    { title: 'Apri un foglio', description: 'Carica un file XLSX o CSV', icon: '↑', primary: true, run: () => els.fileInput.click() },
+    { title: 'Prova la demo', description: 'Esplora formule e budget di esempio', icon: '✦', run: () => applyWorkbook(starterState()) },
+    { title: 'Nuova cartella vuota', description: 'Parti da celle vuote', icon: '+', run: () => applyWorkbook(blankWorkbookState()) }
+  ],
+  templates: [
+    { title: 'Budget mensile', description: 'Entrate, spese e saldo', icon: '€', run: () => {
+      const workbook = tableWorkbook('Budget mensile', ['Voce', 'Budget', 'Spesa', 'Residuo'], [['Casa', 900, 0, ''], ['Trasporti', 120, 0, ''], ['Alimentari', 300, 0, ''], ['Salute', 80, 0, '']]);
+      for (let row = 2; row <= 5; row += 1) workbook.sheets[0].cells[`D${row}`] = { raw: `=B${row}-C${row}`, style: { format: 'currency' } };
+      workbook.sheets[0].cells.A6 = { raw: 'Totale', style: { bold: true, fill: '#E4F4EC' } };
+      for (const column of ['B', 'C', 'D']) workbook.sheets[0].cells[`${column}6`] = { raw: `=SOMMA(${column}2:${column}5)`, style: { bold: true, fill: '#E4F4EC', format: 'currency' } };
+      return applyWorkbook(workbook);
+    } },
+    { title: 'Attività di progetto', description: 'Responsabili e scadenze', icon: '✓', run: () => applyWorkbook(tableWorkbook('Attività di progetto', ['Attività', 'Responsabile', 'Stato', 'Scadenza'], [['Definire obiettivo', '', 'Da fare', ''], ['Raccogliere requisiti', '', 'Da fare', ''], ['Condividere il piano', '', 'Da fare', '']])) },
+    { title: 'Inventario', description: 'Quantità e scorte minime', icon: '▦', run: () => applyWorkbook(tableWorkbook('Inventario', ['Articolo', 'Categoria', 'Quantità', 'Scorta minima'], [['Prodotto A', 'Materiali', 24, 5], ['Prodotto B', 'Confezioni', 12, 4], ['Prodotto C', 'Accessori', 8, 3]])) }
+  ]
+});
 installTutorial('Studio Fogli', [
   'Inserisci i dati nella griglia; usa il campo fx per formule e riferimenti come =SOMMA(B2:B8).',
   'Seleziona le celle con un clic o trascinando. Usa le frecce per spostarti; Maiusc + freccia estende la selezione e Ctrl/Cmd + Maiusc + freccia la estende fino al bordo del foglio.',

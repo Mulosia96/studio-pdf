@@ -1,5 +1,6 @@
 import './style.css';
 import '../../../../../packages/studio-core/src/studio-ui.css';
+import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 import mammoth from 'mammoth';
 import { renderAsync as renderDocxPreview } from 'docx-preview';
 import { AlignmentType, Bookmark, Document, ExternalHyperlink, Footer, Header, HeadingLevel, ImageRun, InternalHyperlink, PageBreak, PageNumber, PageOrientation, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
@@ -726,19 +727,23 @@ function updateSelection() { rememberSelection(); }
 
 $('#openButton').addEventListener('click', openDocument);
 $('#saveButton').addEventListener('click', saveDocument);
-$('#newButton').addEventListener('click', async () => {
-  if (!confirm('Vuoi creare un nuovo documento? La bozza attuale resterà nel salvataggio locale.')) return;
+async function beginDocument(title, html) {
   clearTimeout(saveTimer);
   await persistDraft();
-  ui.title.value = 'Documento senza titolo';
+  ui.title.value = title;
   activeDocumentId = crypto.randomUUID();
   activeFileName = '';
   ui.headerText.value = '';
   ui.footerText.value = '';
   ui.pageNumbers.checked = false;
   syncPrintDecorations();
-  setEditorHTML('<h1>Nuovo documento</h1><p>Inizia a scrivere qui…</p>');
+  setEditorHTML(html);
   ui.editor.focus();
+  return true;
+}
+$('#newButton').addEventListener('click', async () => {
+  if (!confirm('Vuoi creare un nuovo documento? La bozza attuale resterà salvata in locale.')) return;
+  await beginDocument('Documento senza titolo', '<h1>Nuovo documento</h1><p>Inizia a scrivere qui…</p>');
 });
 ui.documentInput.addEventListener('change', async (event) => {
   const [file] = event.target.files || [];
@@ -850,6 +855,20 @@ countWords();
 window.addEventListener('pagehide', () => { clearTimeout(saveTimer); void persistDraft(); });
 refreshOutline();
 setStatus('I tuoi contenuti restano sul dispositivo.');
+installLaunchScreen({
+  id: 'documents', title: 'Cosa vuoi scrivere?',
+  description: 'Apri un DOCX, inizia con una pagina vuota o scegli una struttura già pronta.',
+  actions: [
+    { title: 'Apri un documento', description: 'Carica un file DOCX dal dispositivo', icon: '↑', primary: true, run: openDocument },
+    { title: 'Guarda la versione demo', description: 'Apri un esempio commentato', icon: '✦', run: () => beginDocument('Documento demo', '<h1>Una buona idea, organizzata</h1><p>Questo esempio mostra una struttura semplice che puoi riutilizzare e modificare.</p><h2>Obiettivo</h2><p>Descrivi il risultato che vuoi ottenere e a chi è rivolto.</p><h2>Prossimi passi</h2><ol><li>Raccogli le informazioni principali.</li><li>Definisci le attività e le responsabilità.</li><li>Condividi una versione da rivedere.</li></ol><p><em>Modifica il testo, poi salva una copia in DOCX o PDF.</em></p>') },
+    { title: 'Documento vuoto', description: 'Apri una pagina e comincia a scrivere', icon: '+', run: () => beginDocument('Documento senza titolo', '<h1>Nuovo documento</h1><p>Inizia a scrivere qui…</p>') }
+  ],
+  templates: [
+    { title: 'Lettera', description: 'Corrispondenza professionale', icon: '✉', run: () => beginDocument('Lettera', '<p>[Città], [data]</p><p><strong>[Nome destinatario]</strong><br>[Azienda]<br>[Indirizzo]</p><p>Oggetto: <strong>[Inserisci l’oggetto]</strong></p><p>Gentile [Nome],</p><p>scrivo per [descrivi in una frase il motivo della lettera].</p><p>[Aggiungi i dettagli e le informazioni utili.]</p><p>Cordiali saluti,<br><strong>[Il tuo nome]</strong></p>') },
+    { title: 'Verbale riunione', description: 'Decisioni, responsabili e scadenze', icon: '☷', run: () => beginDocument('Verbale riunione', '<h1>Verbale riunione</h1><p><strong>Data:</strong> [data] &nbsp; <strong>Partecipanti:</strong> [nomi]</p><h2>Obiettivo</h2><p>[Perché ci siamo riuniti]</p><h2>Punti discussi</h2><ul><li>[Punto e contesto]</li><li>[Punto e contesto]</li></ul><h2>Decisioni</h2><ul><li>[Decisione e motivazione]</li></ul><h2>Azioni</h2><p>[Attività] · [Responsabile] · [Scadenza]</p>') },
+    { title: 'Relazione breve', description: 'Sintesi, analisi e raccomandazioni', icon: '▤', run: () => beginDocument('Relazione breve', '<h1>[Titolo della relazione]</h1><p><strong>Autore:</strong> [nome] &nbsp; <strong>Data:</strong> [data]</p><h2>Sintesi</h2><p>Riassumi in poche righe il tema, i risultati principali e la raccomandazione.</p><h2>Contesto</h2><p>Descrivi il problema, le persone coinvolte e le informazioni disponibili.</p><h2>Risultati</h2><ul><li>[Risultato 1]</li><li>[Risultato 2]</li></ul><h2>Raccomandazioni</h2><p>[Prossima azione consigliata e motivo]</p>') }
+  ]
+});
 installTutorial('Studio Documenti', [
   'Scrivi nell’area centrale e seleziona una porzione per applicare font, colore, evidenziatore o allineamento.',
   'Apri Inserisci per aggiungere immagini, tabelle, collegamenti, interruzioni di pagina e indice.',
