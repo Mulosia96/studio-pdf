@@ -35,9 +35,9 @@ Per ogni formato servono file campione sintetici o autorizzati con tabelle, stil
 ## Roadmap e stato
 
 1. **Salvataggio locale:** integrato in Documenti, Fogli, Immagini, Presentazioni, Social e Video; Spazio usa il proprio archivio locale. PDF resta fuori da questo intervento su richiesta.
-2. **Contratti per DOCX/XLSX/PPTX:** matrice, rilevamento delle funzioni non conservate e conferme di esportazione presenti. La verifica con fixture reali e confronti di rendering è il prossimo passo.
-3. **Installer desktop:** workflow Windows e macOS ora configurati per PDF, Documenti, Fogli, Immagini, Presentazioni, Social, Spazio e Video. La validazione degli artifact è in corso dopo la modifica per caricare solo gli installer, evitando le directory unpacked.
-4. **Qualità condivisa:** completare prove automatizzate import-modifica-export, recupero, messaggi di errore e accessibilità dei comandi comuni.
+2. **Contratti per DOCX/XLSX/PPTX:** matrice, rilevamento delle funzioni non conservate e conferme di esportazione presenti. Smoke test sintetici coprono DOCX tramite le librerie usate dall'app, XLSX con valori/formule/stili e PPTX con testo/forme/PNG; restano da aggiungere campioni Office autorizzati, flussi UI completi e confronti di rendering.
+3. **Installer desktop:** workflow Windows e macOS configurati per PDF, Documenti, Fogli, Immagini, Presentazioni, Social, Spazio e Video. I comandi di build Windows/macOS sono riusciti; il caricamento degli artifact è però fallito per la quota di storage GitHub Actions già esaurita. I workflow limitano ora gli upload ai soli installer e la conservazione a 7 giorni. Gli installer non sono ancora scaricabili dagli artifact; la verifica dei file su dispositivi Windows/macOS resta aperta.
+4. **Qualità condivisa:** i test del draft store coprono fallback localStorage, IndexedDB simulato, revisioni e catalogo delle bozze; gli smoke test Office coprono round-trip sintetici parziali. Restano da verificare IndexedDB in browser reali, recupero, messaggi di errore, accessibilità e flussi import-modifica-export completi.
 5. **Servizi online:** definire account, archiviazione e sincronizzazione solo dopo aver verificato il flusso locale e la gestione dei conflitti.
 6. **Aziende e collaborazione:** permessi, condivisione e modifica simultanea dopo una sincronizzazione affidabile per un solo utente.
 
