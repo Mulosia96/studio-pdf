@@ -1,4 +1,5 @@
 import { exportPptx, importPptx } from './pptx.js';
+import { pptxExportWarning } from './pptx-roundtrip.js';
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 import './style.css';
@@ -360,7 +361,7 @@ async function saveBlob(blob, filename, ext) {
   const arrayBuffer = await blob.arrayBuffer();
   if (window.studioPresentazioni?.saveFile) {
     const result = await window.studioPresentazioni.saveFile(arrayBuffer, filename);
-    if (result.canceled) return;
+    if (result.canceled) return false;
   } else {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -368,12 +369,18 @@ async function saveBlob(blob, filename, ext) {
     setTimeout(() => URL.revokeObjectURL(url), 1200);
   }
   notify('File ' + ext.toUpperCase() + ' esportato.');
+  return true;
 }
 async function exportFile() {
   try {
+    if (state.sourceFormat === 'pptx' && !window.confirm(pptxExportWarning(state.importWarnings || []))) return;
     const blob = await exportPptx(state);
     const filename = (state.name.trim() || 'presentazione').replace(/[<>:"/\\|?*]+/g, '-').replace(/\.pptx$/i, '') + '.pptx';
-    await saveBlob(blob, filename, 'pptx');
+    const saved = await saveBlob(blob, filename, 'pptx');
+    if (!saved) return;
+    delete state.sourceFormat;
+    delete state.importWarnings;
+    persist();
   } catch (error) {
     console.error(error);
     notify('Esportazione non riuscita: ' + error.message);
@@ -471,7 +478,9 @@ el.pptxInput.addEventListener('change', async () => {
     await flushDraftSave();
     state = await importPptx(file);
     state.documentId = crypto.randomUUID();
-    activeSlideId = state.slides[0].id; selectedObjectId = null; persist(); render(); notify('Presentazione importata. Alcuni layout avanzati possono essere semplificati.');
+    activeSlideId = state.slides[0].id; selectedObjectId = null; persist(); render();
+    const warnings = state.importWarnings || [];
+    notify('Presentazione importata. ' + (warnings.length ? warnings.slice(0, 3).join(' ') : 'Il file verrà ricostruito all’esportazione; verifica tema e impaginazione.'));
   } catch (error) { notify('Importazione non riuscita: ' + error.message); }
   el.pptxInput.value = '';
 });
