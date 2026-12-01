@@ -161,7 +161,8 @@ test('migra la bozza legacy nel salvataggio IndexedDB senza perderne il contenut
   assert.equal(globalThis.localStorage.getItem('documento-legacy'), null);
   assert.equal(recent.length, 1);
   assert.equal(recent[0].documentId, restored.documentId);
-  assert.equal(recent[0].backend, 'indexedDB');
+  assert.equal(recent[0].content.html, legacy.html);
+  assert.equal(recent[0].revision, 1);
 });
 
 test('serializza salvataggi ravvicinati preservando revisioni e ultima bozza', async () => {
