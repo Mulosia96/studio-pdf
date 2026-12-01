@@ -8,6 +8,13 @@ import { createLocalDraftStore } from '../../../../../packages/studio-core/src/l
 const $ = (selector) => document.querySelector(selector);
 const ROWS = 40;
 const COLS = 18;
+const FORMULA_FUNCTIONS = [
+  'SUM', 'AVERAGE', 'COUNT', 'COUNTA', 'COUNTBLANK', 'MIN', 'MAX', 'MEDIAN', 'LARGE', 'SMALL', 'COUNTIF', 'COUNTIFS', 'SUMIF', 'SUMIFS', 'AVERAGEIF', 'MAXIFS', 'MINIFS', 'SUMPRODUCT',
+  'IF', 'IFERROR', 'AND', 'OR', 'NOT', 'TRUE', 'FALSE', 'VLOOKUP', 'HLOOKUP', 'INDEX', 'MATCH',
+  'LEN', 'LEFT', 'RIGHT', 'MID', 'LOWER', 'UPPER', 'PROPER', 'TRIM', 'CONCAT', 'CONCATENATE', 'TEXTJOIN', 'SUBSTITUTE', 'REPLACE', 'FIND', 'SEARCH', 'EXACT', 'VALUE',
+  'ABS', 'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'TRUNC', 'MOD', 'INT', 'SIGN', 'CEILING', 'FLOOR', 'SQRT', 'POWER', 'EXP', 'LOG', 'LN', 'LOG10', 'PI', 'SIN', 'COS', 'TAN', 'ASIN', 'ACOS', 'ATAN', 'ATAN2', 'RADIANS', 'DEGREES', 'GCD', 'LCM',
+  'TODAY', 'NOW', 'DATE', 'YEAR', 'MONTH', 'DAY', 'WEEKDAY', 'EOMONTH', 'TIME', 'TIMEVALUE'
+];
 const storageKey = 'studio-fogli:workbook:v1';
 const draftStore = createLocalDraftStore({ product: 'fogli', legacyKey: storageKey });
 if (location.hostname.endsWith('chatgpt.site')) {
@@ -34,9 +41,12 @@ const els = {
   address: $('#cellAddress'), formula: $('#formulaInput'), fileInput: $('#fileInput'),
   status: $('#statusMessage'), summary: $('#selectionSummary'), dimensions: $('#sheetDimensions'),
   bold: $('#boldButton'), fill: $('#fillColor'), format: $('#numberFormat'),
-  toast: $('#toast'), chartDialog: $('#chartDialog'), chartPreview: $('#chartPreview')
+  toast: $('#toast'), chartDialog: $('#chartDialog'), chartPreview: $('#chartPreview'),
+  suggestions: $('#formulaSuggestions'), pivotDialog: $('#pivotDialog')
 };
 let formatPainter = null;
+let formulaSuggestionInput = null;
+let formulaSuggestionIndex = 0;
 
 function starterState() {
   return {
@@ -137,8 +147,9 @@ function flash(message) {
 }
 
 function normalizedInput(raw) {
-  const value = String(raw ?? '');
+  let value = String(raw ?? '');
   if (!value) return '';
+  if (value.startsWith('+') && !/^\+\d+(?:[.,]\d+)?$/.test(value.trim())) value = '=' + value.slice(1);
   if (value.startsWith('=') || value.startsWith("'")) return value.startsWith("'") ? value.slice(1) : value;
   if (/^(true|false)$/i.test(value)) return value.toLowerCase() === 'true';
   const candidate = value.trim().replace(',', '.');
@@ -248,6 +259,247 @@ function updateFormulaBar() {
   els.summary.classList.toggle('has-range', selectionAnchor !== selectedAddress);
 }
 
+const formulaDescriptions = {
+  SUM: 'Somma valori', AVERAGE: 'Calcola la media', IF: 'Verifica una condizione', IFERROR: 'Gestisce gli errori',
+  COUNT: 'Conta i numeri', COUNTA: 'Conta le celle non vuote', COUNTIF: 'Conta con criterio', SUMIF: 'Somma con criterio',
+  VLOOKUP: 'Ricerca verticale', HLOOKUP: 'Ricerca orizzontale', INDEX: 'Restituisce un valore da un intervallo',
+  MATCH: 'Trova la posizione di un valore', MAX: 'Valore massimo', MIN: 'Valore minimo', ROUND: 'Arrotonda un numero',
+  TODAY: 'Data di oggi', NOW: 'Data e ora correnti', CONCAT: 'Unisce testi'
+};
+
+function hideFormulaSuggestions() {
+  if (formulaSuggestionInput) {
+    formulaSuggestionInput.removeAttribute('aria-activedescendant');
+    formulaSuggestionInput.setAttribute('aria-expanded', 'false');
+  }
+  formulaSuggestionInput = null;
+  formulaSuggestionIndex = 0;
+  els.suggestions.hidden = true;
+  els.suggestions.replaceChildren();
+}
+
+function acceptFormulaSuggestion(input, name) {
+  const match = /^([=+])\s*/.exec(input.value);
+  if (!match) return hideFormulaSuggestions();
+  input.value = `${match[1]}${name}(`;
+  if (input.classList.contains('cell-input')) input.dataset.editing = 'true';
+  hideFormulaSuggestions();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function setFormulaSuggestionHighlight() {
+  const options = [...els.suggestions.querySelectorAll('[data-formula-suggestion]')];
+  options.forEach((option, index) => {
+    const active = index === formulaSuggestionIndex;
+    option.classList.toggle('active', active);
+    option.setAttribute('aria-selected', String(active));
+  });
+}
+
+function moveFormulaSuggestion(direction) {
+  const options = els.suggestions.querySelectorAll('[data-formula-suggestion]');
+  if (!options.length) return;
+  formulaSuggestionIndex = (formulaSuggestionIndex + direction + options.length) % options.length;
+  setFormulaSuggestionHighlight();
+}
+
+function showFormulaSuggestions(input) {
+  const match = /^([=+])\s*([A-Za-z_][A-Za-z0-9_]*)?$/.exec(input.value);
+  if (!match) {
+    if (formulaSuggestionInput === input) hideFormulaSuggestions();
+    return;
+  }
+  const prefix = (match[2] || '').toUpperCase();
+  const options = FORMULA_FUNCTIONS.filter((name) => name.startsWith(prefix)).slice(0, 8);
+  if (!options.length) {
+    hideFormulaSuggestions();
+    return;
+  }
+
+  formulaSuggestionInput = input;
+  formulaSuggestionIndex = 0;
+  els.suggestions.replaceChildren();
+  const heading = document.createElement('div');
+  heading.className = 'formula-suggestions-heading';
+  heading.textContent = 'Funzioni · Tab per inserire';
+  els.suggestions.append(heading);
+  options.forEach((name, index) => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'formula-suggestion' + (index === 0 ? ' active' : '');
+    option.id = `formula-suggestion-${index}`;
+    option.dataset.formulaSuggestion = name;
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', String(index === 0));
+    const functionName = document.createElement('strong');
+    functionName.textContent = name;
+    const description = document.createElement('small');
+    description.textContent = formulaDescriptions[name] || 'Inserisci funzione';
+    option.append(functionName, description);
+    option.addEventListener('mousedown', (event) => event.preventDefault());
+    option.addEventListener('click', () => acceptFormulaSuggestion(input, name));
+    els.suggestions.append(option);
+  });
+  const rect = input.getBoundingClientRect();
+  const width = Math.min(310, window.innerWidth - 16);
+  els.suggestions.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
+  els.suggestions.style.top = `${Math.max(8, Math.min(rect.bottom + 5, window.innerHeight - 250))}px`;
+  els.suggestions.style.width = `${width}px`;
+  els.suggestions.hidden = false;
+  input.setAttribute('aria-expanded', 'true');
+  input.setAttribute('aria-activedescendant', 'formula-suggestion-0');
+  els.suggestions.setAttribute('role', 'listbox');
+}
+
+function moveActiveCell(direction, toEdge = false) {
+  const point = parseAddress(selectedAddress), sheet = activeSheet();
+  if (!point) return;
+  const next = { ...point };
+  if (direction === 'ArrowLeft') next.column = toEdge ? 1 : Math.max(1, point.column - 1);
+  if (direction === 'ArrowRight') next.column = toEdge ? sheet.cols : Math.min(sheet.cols, point.column + 1);
+  if (direction === 'ArrowUp') next.row = toEdge ? 1 : Math.max(1, point.row - 1);
+  if (direction === 'ArrowDown') next.row = toEdge ? sheet.rows : Math.min(sheet.rows, point.row + 1);
+  selectAddress(columnName(next.column) + next.row, { focus: true });
+}
+
+function parsePivotRange(value) {
+  const parts = String(value || '').split(':').map(normalizeAddress);
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const start = parseAddress(parts[0]), end = parseAddress(parts[1]);
+  const top = Math.min(start.row, end.row), bottom = Math.max(start.row, end.row);
+  const left = Math.min(start.column, end.column), right = Math.max(start.column, end.column);
+  if (bottom - top > 999 || right - left > 119) return null;
+  return { top, bottom, left, right };
+}
+
+function pivotUsedRange(sheet) {
+  const points = Object.entries(sheet.cells || {}).filter(([, cell]) => String(cell.raw ?? '') !== '').map(([address]) => parseAddress(address)).filter(Boolean);
+  if (!points.length) return { top: 1, bottom: 1, left: 1, right: 1 };
+  return {
+    top: Math.min(...points.map((point) => point.row)), bottom: Math.max(...points.map((point) => point.row)),
+    left: Math.min(...points.map((point) => point.column)), right: Math.max(...points.map((point) => point.column))
+  };
+}
+
+function pivotValue(sheet, address) {
+  const cell = getCell(address, sheet);
+  return typeof cell.raw === 'string' && cell.raw.startsWith('=') ? evaluateFormula(cell.raw, sheet) : cell.raw;
+}
+
+function refreshPivotFields() {
+  const range = parsePivotRange($('#pivotSourceRange').value);
+  const rowField = $('#pivotRowField'), columnField = $('#pivotColumnField'), valueField = $('#pivotValueField');
+  const previous = { row: rowField.value, column: columnField.value, value: valueField.value };
+  rowField.replaceChildren(); columnField.replaceChildren(); valueField.replaceChildren();
+  const none = document.createElement('option'); none.value = ''; none.textContent = 'Nessuno'; columnField.append(none);
+  if (!range) { $('#pivotMessage').textContent = 'Intervallo non valido. Usa una forma come A1:D20.'; return; }
+  for (let column = range.left; column <= range.right; column++) {
+    const header = String(pivotValue(activeSheet(), columnName(column) + range.top) ?? '').trim() || `Colonna ${columnName(column)}`;
+    for (const select of [rowField, columnField, valueField]) {
+      const option = document.createElement('option'); option.value = String(column); option.textContent = `${header} (${columnName(column)})`; select.append(option);
+    }
+  }
+  const fields = [...rowField.options];
+  rowField.value = fields.some((option) => option.value === previous.row) ? previous.row : fields[0]?.value || '';
+  columnField.value = [...columnField.options].some((option) => option.value === previous.column) ? previous.column : '';
+  const numericColumn = [...rowField.options].find((option) => [...Array(Math.max(0, range.bottom - range.top))].some((_, index) => {
+    const value = Number(pivotValue(activeSheet(), columnName(Number(option.value)) + (range.top + index + 1)));
+    return Number.isFinite(value) && String(pivotValue(activeSheet(), columnName(Number(option.value)) + (range.top + index + 1))).trim() !== '';
+  }));
+  valueField.value = [...valueField.options].some((option) => option.value === previous.value)
+    ? previous.value : (numericColumn?.value || fields.at(-1)?.value || '');
+  $('#pivotMessage').textContent = range.bottom > range.top ? `${range.bottom - range.top} righe di dati · intestazioni alla riga ${range.top}` : 'L’intervallo deve includere intestazioni e almeno una riga di dati.';
+}
+
+function openPivotDialog() {
+  const selected = selectionBounds();
+  const range = selected && selectionAnchor !== selectedAddress ? selected : pivotUsedRange(activeSheet());
+  $('#pivotSourceRange').value = `${columnName(range.left)}${range.top}:${columnName(range.right)}${range.bottom}`;
+  refreshPivotFields();
+  els.pivotDialog.showModal();
+}
+
+function createPivotTable() {
+  const source = activeSheet();
+  const range = parsePivotRange($('#pivotSourceRange').value);
+  if (!range || range.bottom <= range.top) return flash('Seleziona un intervallo valido con intestazioni e almeno una riga di dati.');
+  const rowColumn = Number($('#pivotRowField').value), columnColumn = Number($('#pivotColumnField').value) || 0;
+  const valueColumn = Number($('#pivotValueField').value), aggregation = $('#pivotAggregation').value;
+  if (!rowColumn || !valueColumn || rowColumn === valueColumn || (columnColumn && (columnColumn === rowColumn || columnColumn === valueColumn))) {
+    return flash('Scegli campi distinti per righe, colonne e valori.');
+  }
+  const header = (column) => String(pivotValue(source, columnName(column) + range.top) ?? '').trim() || `Colonna ${columnName(column)}`;
+  const rowHeader = header(rowColumn), valueHeader = header(valueColumn), columnHeader = columnColumn ? header(columnColumn) : '';
+  const groups = new Map(), columnKeys = new Set();
+  for (let row = range.top + 1; row <= range.bottom; row++) {
+    const rowValue = pivotValue(source, columnName(rowColumn) + row);
+    const colValue = columnColumn ? pivotValue(source, columnName(columnColumn) + row) : '';
+    const value = pivotValue(source, columnName(valueColumn) + row);
+    const rowKey = String(rowValue ?? '').trim() || '(vuoto)';
+    const colKey = String(colValue ?? '').trim() || '(vuoto)';
+    if ([rowValue, colValue, value].every((item) => item == null || String(item).trim() === '')) continue;
+    if (!groups.has(rowKey)) groups.set(rowKey, new Map());
+    const byColumn = groups.get(rowKey);
+    if (!byColumn.has(colKey)) byColumn.set(colKey, []);
+    if (value != null && String(value).trim() !== '') byColumn.get(colKey).push(value);
+    if (columnColumn) columnKeys.add(colKey);
+  }
+  if (!groups.size) return flash('Non ci sono righe di dati utilizzabili nell’intervallo.');
+  const sortedColumns = [...columnKeys].sort((a, b) => a.localeCompare(b, 'it', { numeric: true }));
+  const valueFor = (values) => {
+    const items = (values || []).filter((value) => value != null && String(value).trim() !== '');
+    if (aggregation === 'count') return items.length;
+    const numbers = items.map((value) => typeof value === 'number' ? value : Number(String(value).replace(',', '.'))).filter(Number.isFinite);
+    if (!numbers.length) return '';
+    if (aggregation === 'average') return numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
+    if (aggregation === 'min') return Math.min(...numbers);
+    if (aggregation === 'max') return Math.max(...numbers);
+    return numbers.reduce((sum, value) => sum + value, 0);
+  };
+  const columnLabels = columnColumn ? sortedColumns : [valueHeader];
+  const output = { A1: { raw: rowHeader, style: { bold: true, fill: '#DDEFE5' } } };
+  columnLabels.forEach((label, index) => { output[columnName(index + 2) + '1'] = { raw: columnColumn ? label : `${aggregation === 'sum' ? 'Somma' : aggregation === 'average' ? 'Media' : aggregation === 'count' ? 'Conteggio' : aggregation === 'min' ? 'Minimo' : 'Massimo'} di ${valueHeader}`, style: { bold: true, fill: '#DDEFE5' } }; });
+  const totalColumn = columnName(columnLabels.length + 2);
+  if (columnColumn) output[totalColumn + '1'] = { raw: 'Totale complessivo', style: { bold: true, fill: '#DDEFE5' } };
+  const rowKeys = [...groups.keys()].sort((a, b) => a.localeCompare(b, 'it', { numeric: true }));
+  const valuesByColumn = new Map(columnLabels.map((label) => [label, []]));
+  const allValues = [];
+  rowKeys.forEach((key, index) => {
+    const outputRow = index + 2;
+    output[`A${outputRow}`] = { raw: key, style: {} };
+    const rowValues = [];
+    columnLabels.forEach((columnKey, valueIndex) => {
+      const sourceValues = groups.get(key).get(columnColumn ? columnKey : '(vuoto)') || [];
+      const value = valueFor(sourceValues);
+      output[columnName(valueIndex + 2) + outputRow] = { raw: value, style: { format: 'number' } };
+      if (typeof value === 'number') rowValues.push(value);
+      valuesByColumn.get(columnKey).push(...sourceValues); allValues.push(...sourceValues);
+    });
+    if (columnColumn) {
+      const rawValues = [...groups.get(key).values()].flat();
+      output[totalColumn + outputRow] = { raw: valueFor(rawValues), style: { bold: true, format: 'number' } };
+    }
+  });
+  if (columnColumn) {
+    const totalRow = rowKeys.length + 2;
+    output[`A${totalRow}`] = { raw: 'Totale complessivo', style: { bold: true, fill: '#E8F4ED' } };
+    columnLabels.forEach((label, index) => { output[columnName(index + 2) + totalRow] = { raw: valueFor(valuesByColumn.get(label)), style: { bold: true, fill: '#E8F4ED', format: 'number' } }; });
+    output[totalColumn + totalRow] = { raw: valueFor(allValues), style: { bold: true, fill: '#E8F4ED', format: 'number' } };
+  }
+  remember();
+  let suffix = ' Pivot', name = `${source.name}${suffix}`.slice(0, 31), serial = 2;
+  while (state.sheets.some((sheet) => sheet.name.toLocaleLowerCase('it') === name.toLocaleLowerCase('it'))) name = `${source.name.slice(0, 31 - suffix.length - String(serial).length)}${suffix} ${serial++}`;
+  const totalRows = Object.keys(output).map((address) => parseAddress(address)?.row || 1);
+  const totalCols = Object.keys(output).map((address) => parseAddress(address)?.column || 1);
+  state.sheets.push({ name, rows: Math.max(ROWS, ...totalRows), cols: Math.max(COLS, ...totalCols), cells: output, pivotSource: { sheet: source.name, range: $('#pivotSourceRange').value, rowField: rowColumn, columnField: columnColumn, valueField: valueColumn, aggregation } });
+  state.active = state.sheets.length - 1;
+  selectedAddress = 'A1'; selectionAnchor = 'A1';
+  els.pivotDialog.close();
+  persist(); render(); flash('Tabella pivot creata in un nuovo foglio.');
+}
+
 function renderSheets() {
   els.sheetList.replaceChildren();
   state.sheets.forEach((sheet, index) => {
@@ -323,6 +575,7 @@ function renderGrid() {
       const input = document.createElement('input');
       input.className = 'cell-input';
       input.dataset.address = address;
+      input.dataset.editing = 'false';
       input.setAttribute('aria-label', address + ' ' + displayValue(cell, sheet));
       input.value = displayValue(cell, sheet);
       input.spellcheck = true;
@@ -335,6 +588,7 @@ function renderGrid() {
       if (cell.comment) input.title = [input.title, cell.comment].filter(Boolean).join('\nNota: ');
       input.addEventListener('focus', () => {
         selectedAddress = address;
+        if (input.dataset.editing !== 'true') input.dataset.editing = 'false';
         if (!preserveSelectionOnFocus) selectionAnchor = address;
         updateFormulaBar();
         updateSelectionPresentation();
@@ -364,13 +618,44 @@ function renderGrid() {
       input.addEventListener('click', (event) => {
         if ((event.ctrlKey || event.metaKey) && cell.style?.hyperlink) window.open(cell.style.hyperlink, '_blank', 'noopener,noreferrer');
       });
-      input.addEventListener('dblclick', () => { input.value = String(cell.raw ?? ''); input.select(); });
+      input.addEventListener('input', () => {
+        input.dataset.editing = 'true';
+        showFormulaSuggestions(input);
+      });
+      input.addEventListener('dblclick', () => { input.dataset.editing = 'true'; input.value = String(cell.raw ?? ''); input.select(); });
       input.addEventListener('change', () => commitCell(address, input.value, true, Boolean(pointerSelection) || preserveSelectionOnFocus));
       input.addEventListener('keydown', (event) => {
         const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
-        if (event.shiftKey && arrows.includes(event.key)) {
+        const suggestionsOpen = formulaSuggestionInput === input && !els.suggestions.hidden;
+        if (suggestionsOpen && event.key === 'ArrowDown') { event.preventDefault(); moveFormulaSuggestion(1); return; }
+        if (suggestionsOpen && event.key === 'ArrowUp') { event.preventDefault(); moveFormulaSuggestion(-1); return; }
+        if (suggestionsOpen && event.key === 'Tab') {
+          event.preventDefault();
+          const option = els.suggestions.querySelectorAll('[data-formula-suggestion]')[formulaSuggestionIndex];
+          if (option) acceptFormulaSuggestion(input, option.dataset.formulaSuggestion);
+          return;
+        }
+        if (suggestionsOpen && event.key === 'Escape') { event.preventDefault(); hideFormulaSuggestions(); return; }
+        const editing = input.dataset.editing === 'true';
+        if (!editing && event.key === 'F2') {
+          event.preventDefault(); input.dataset.editing = 'true'; input.focus(); input.setSelectionRange(input.value.length, input.value.length); return;
+        }
+        if (!editing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) {
+          event.preventDefault(); input.value = event.key; input.dataset.editing = 'true';
+          input.dispatchEvent(new Event('input', { bubbles: true })); input.setSelectionRange(input.value.length, input.value.length); return;
+        }
+        if (!editing && (event.key === 'Backspace' || event.key === 'Delete')) {
+          event.preventDefault(); input.value = ''; input.dataset.editing = 'true';
+          input.dispatchEvent(new Event('input', { bubbles: true })); return;
+        }
+        if (!editing && event.shiftKey && arrows.includes(event.key)) {
           event.preventDefault();
           extendSelection(event.key, event.ctrlKey || event.metaKey);
+          return;
+        }
+        if (!editing && arrows.includes(event.key)) {
+          event.preventDefault();
+          moveActiveCell(event.key, event.ctrlKey || event.metaKey);
           return;
         }
         if (event.key === 'Enter' || event.key === 'Tab') {
@@ -378,11 +663,13 @@ function renderGrid() {
           commitCell(address, input.value);
           const point = parseAddress(address);
           const next = event.key === 'Enter'
-            ? columnName(point.column) + Math.min(sheet.rows, point.row + 1)
-            : columnName(Math.min(sheet.cols, point.column + 1)) + point.row;
+            ? columnName(point.column) + Math.max(1, Math.min(sheet.rows, point.row + (event.shiftKey ? -1 : 1)))
+            : columnName(Math.max(1, Math.min(sheet.cols, point.column + (event.shiftKey ? -1 : 1)))) + point.row;
           table.querySelector('[data-address="' + next + '"]')?.focus();
         } else if (event.key === 'Escape') {
           input.value = displayValue(getCell(address), sheet);
+          input.dataset.editing = 'false';
+          hideFormulaSuggestions();
           input.blur();
         }
       });
@@ -508,24 +795,6 @@ function applyConditionalFormat() {
   sheet.conditionalRules = sheet.conditionalRules.filter((rule) => rule.column !== point.column);
   sheet.conditionalRules.push({ column: point.column, operator: 'lt', threshold, fill });
   persist(); renderGrid();
-}
-
-function makePivotSummary() {
-  const source = activeSheet();
-  const groups = new Map();
-  for (let row = 2; row <= source.rows; row++) {
-    const key = String(source.cells['A' + row]?.raw ?? '').trim();
-    const value = Number(String(source.cells['B' + row]?.raw ?? '').startsWith('=') ? evaluateFormula(source.cells['B' + row].raw, source) : source.cells['B' + row]?.raw);
-    if (!key || !Number.isFinite(value)) continue;
-    groups.set(key, (groups.get(key) || 0) + value);
-  }
-  if (!groups.size) return flash('Per il riepilogo servono categorie in A e numeri in B.');
-  addSheet();
-  const target = activeSheet();
-  target.name = (source.name + ' · Riepilogo').slice(0, 31);
-  target.cells = { A1: { raw: 'Categoria', style: { bold: true, fill: '#E4F4EC' } }, B1: { raw: 'Somma', style: { bold: true, fill: '#E4F4EC' } } };
-  [...groups.entries()].forEach(([name, value], index) => { target.cells['A' + (index + 2)] = { raw: name, style: {} }; target.cells['B' + (index + 2)] = { raw: value, style: { format: 'number' } }; });
-  target.rows = Math.max(ROWS, groups.size + 1); persist(); render(); flash('Creato un riepilogo pivot per categoria.');
 }
 
 function addVisualObject(type, data = {}) {
@@ -752,7 +1021,10 @@ $('#imageInput').addEventListener('change', () => {
   reader.onerror = () => flash('Non riesco a leggere questo file immagine.');
   reader.readAsDataURL(file); $('#imageInput').value = '';
 });
-$('#pivotButton').addEventListener('click', makePivotSummary);
+$('#pivotButton').addEventListener('click', openPivotDialog);
+$('#pivotSourceRange').addEventListener('change', refreshPivotFields);
+$('#pivotSourceRange').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); refreshPivotFields(); } });
+$('#pivotCreateButton').addEventListener('click', createPivotTable);
 $('#sumButton').addEventListener('click', () => addFunction('SUM'));
 $('#averageButton').addEventListener('click', () => addFunction('AVERAGE'));
 $('#addRowButton').addEventListener('click', () => { remember(); activeSheet().rows = Math.min(1000, activeSheet().rows + 1); persist(); renderGrid(); });
@@ -770,10 +1042,24 @@ $('#formulaCatalog').addEventListener('click', (event) => {
 });
 $('#workbookName').addEventListener('change', () => { state.name = els.workbookName.value.trim() || 'Cartella di lavoro'; persist(); });
 els.formula.addEventListener('keydown', (event) => {
+  if (formulaSuggestionInput === els.formula && !els.suggestions.hidden && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+    event.preventDefault(); moveFormulaSuggestion(event.key === 'ArrowDown' ? 1 : -1); return;
+  }
+  if (formulaSuggestionInput === els.formula && !els.suggestions.hidden && event.key === 'Tab') {
+    event.preventDefault();
+    const option = els.suggestions.querySelectorAll('[data-formula-suggestion]')[formulaSuggestionIndex];
+    if (option) acceptFormulaSuggestion(els.formula, option.dataset.formulaSuggestion);
+    return;
+  }
+  if (formulaSuggestionInput === els.formula && !els.suggestions.hidden && event.key === 'Escape') { hideFormulaSuggestions(); return; }
   if (event.key !== 'Enter') return;
   event.preventDefault();
   commitCell(selectedAddress, els.formula.value);
   els.gridHost.querySelector('[data-address="' + selectedAddress + '"]')?.focus();
+});
+els.formula.addEventListener('input', () => showFormulaSuggestions(els.formula));
+document.addEventListener('pointerdown', (event) => {
+  if (!event.target.closest('#formulaSuggestions') && event.target !== formulaSuggestionInput) hideFormulaSuggestions();
 });
 els.address.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter') return;
@@ -796,9 +1082,10 @@ window.addEventListener('pagehide', flushDraftSave);
 render();
 installTutorial('Studio Fogli', [
   'Inserisci i dati nella griglia; usa il campo fx per formule e riferimenti come =SUM(B2:B8).',
-  'Seleziona le celle con un clic o trascinando. Usa Maiusc + freccia per estendere la selezione e Ctrl/Cmd + Maiusc + freccia per arrivare al bordo del foglio.',
+  'Seleziona le celle con un clic o trascinando. Usa le frecce per spostarti; Maiusc + freccia estende la selezione e Ctrl/Cmd + Maiusc + freccia la estende fino al bordo del foglio.',
+  'Inizia una formula con = o + e digita il nome: scegli un suggerimento con il mouse, Tab o le frecce su/giù.',
   'Seleziona una cella per formattare carattere, colore, allineamento e formato numero. Copia formato applica lo stile a una cella successiva.',
   'Filtra la colonna scelta, cerca nel foglio, aggiungi note, collegamenti, immagini o forme e rimuovi righe duplicate.',
-  'Il riepilogo pivot crea una nuova tabella di somme per categoria prendendo le categorie dalla colonna A e i numeri dalla B.',
+  'Tabella pivot crea un riepilogo configurabile: scegli intervallo, campo riga, campo colonna, campo valore e aggregazione.',
   'Esporta in XLSX o CSV. Le formule supportate sono incrementali e la compatibilità XLSX dipende dalle funzioni del file.'
 ]);
