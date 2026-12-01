@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import JSZip from 'jszip';
 import { DOMParser as XmlDomParser } from '@xmldom/xmldom';
 import { inspectPptxRoundTrip, pptxExportWarning } from '../src/renderer/src/pptx-roundtrip.js';
 import { exportPptx, importPptx } from '../src/renderer/src/pptx.js';
@@ -73,3 +74,18 @@ test('importa ed esporta una fixture PPTX con testo, forma e immagine PNG', asyn
   assert.equal(objects[2].data, 'data:image/png;base64,' + png);
 });
 
+test('propaga gli avvisi di conversione dal pacchetto PPTX importato', async () => {
+  const blob = await exportPptx({ name: 'Avvisi', slides: [{ id: 'slide-1', background: '#ffffff', objects: [{ id: 'text-1', type: 'text', text: 'Titolo', x: 10, y: 10, w: 40, h: 20 }] }] });
+  const archive = await JSZip.loadAsync(new Uint8Array(await blob.arrayBuffer()));
+  const slidePath = 'ppt/slides/slide1.xml';
+  const slideXml = await archive.file(slidePath).async('text');
+  archive.file(slidePath, slideXml.replace('</p:sld>', '<p:timing/><p:transition/></p:sld>'));
+  const relsPath = 'ppt/slides/_rels/slide1.xml.rels';
+  const relsXml = await archive.file(relsPath).async('text');
+  archive.file(relsPath, relsXml.replace('</Relationships>', '<Relationship Id="rId99" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com" TargetMode="External"/></Relationships>'));
+
+  const fixture = await archive.generateAsync({ type: 'uint8array' });
+  const imported = await importPptx(new File([fixture], 'Avvisi.pptx'));
+  assert.ok(imported.importWarnings.some((warning) => /Animazioni e transizioni/.test(warning)));
+  assert.ok(imported.importWarnings.some((warning) => /collegamenti ipertestuali/.test(warning)));
+});
