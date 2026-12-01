@@ -10,6 +10,50 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+function bytesToBase64(bytes) {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  return btoa(binary);
+}
+
+function base64ToBytes(value) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
+async function encodeFallback(value) {
+  if (typeof Blob !== 'undefined' && value instanceof Blob) {
+    const bytes = new Uint8Array(await value.arrayBuffer());
+    return {
+      __studioDraftBlob: true,
+      type: value.type || '',
+      name: typeof File !== 'undefined' && value instanceof File ? value.name : null,
+      lastModified: typeof File !== 'undefined' && value instanceof File ? value.lastModified : null,
+      data: bytesToBase64(bytes)
+    };
+  }
+  if (Array.isArray(value)) return Promise.all(value.map(encodeFallback));
+  if (!value || typeof value !== 'object') return value;
+  const encoded = {};
+  for (const [key, child] of Object.entries(value)) encoded[key] = await encodeFallback(child);
+  return encoded;
+}
+
+async function decodeFallback(value) {
+  if (!value || typeof value !== 'object') return value;
+  if (value.__studioDraftBlob === true && typeof value.data === 'string') {
+    const bytes = base64ToBytes(value.data);
+    if (value.name && typeof File !== 'undefined') return new File([bytes], value.name, { type: value.type || '', lastModified: Number(value.lastModified) || Date.now() });
+    return new Blob([bytes], { type: value.type || '' });
+  }
+  if (Array.isArray(value)) return Promise.all(value.map(decodeFallback));
+  const decoded = {};
+  for (const [key, child] of Object.entries(value)) decoded[key] = await decodeFallback(child);
+  return decoded;
+}
+
 function createId() {
   return globalThis.crypto?.randomUUID?.() || `studio-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
@@ -112,7 +156,7 @@ export function createLocalDraftStore({ product, legacyKey }) {
       title: String(title || snapshot.title || snapshot.name || 'Senza titolo').slice(0, 180),
       savedAt: new Date().toISOString(),
       sync: { status: 'local-only', remoteId: previous?.sync?.remoteId || null, lastSyncedAt: previous?.sync?.lastSyncedAt || null },
-      content: snapshot
+      content: await encodeFallback(snapshot)
     };
     storage.setItem(key, JSON.stringify(record));
     try { storage.setItem(activeKey(product), id); } catch { /* La bozza resta leggibile dal suo identificativo. */ }
@@ -151,7 +195,7 @@ export function createLocalDraftStore({ product, legacyKey }) {
     try {
       const raw = browserStorage()?.getItem(localDraftKey(product, id));
       const record = raw ? JSON.parse(raw) : null;
-      return record?.content ? clone(record.content) : null;
+      return record?.content ? clone(await decodeFallback(record.content)) : null;
     } catch { return null; }
   }
 
@@ -200,7 +244,7 @@ export function createLocalDraftStore({ product, legacyKey }) {
           if (!key?.startsWith(prefix)) continue;
           try {
             const record = JSON.parse(storage.getItem(key) || 'null');
-            if (record?.content) records.push(record);
+            if (record?.content) records.push({ ...record, content: await decodeFallback(record.content) });
           } catch { /* Salta solo la bozza danneggiata. */ }
         }
       }
