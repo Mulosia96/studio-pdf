@@ -30,7 +30,7 @@ test('raggruppa i dati per riga e colonna e aggiorna i totali', () => {
   const refreshed = buildPivotCells({ ...config, range: { ...config.range, bottom: 5 } });
   assert.equal(refreshed.cells.B2.raw, 12);
   assert.equal(refreshed.cells.D2.raw, 17);
-  assert.equal(refreshed.cells.D5.raw, 25);
+  assert.equal(refreshed.cells.D4.raw, 25);
 });
 
 test('calcola conteggi e segnala un intervallo senza righe utilizzabili', () => {
