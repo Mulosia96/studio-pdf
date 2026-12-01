@@ -204,3 +204,307 @@ body[data-suite-app="sheets"] .tool-group[data-suite-group]::before { left: 7px;
     animation-duration: .01ms !important;
   }
 }
+
+/* A more legible, Office-style ribbon shared by every Studio editor. */
+body[data-suite-app] :is(.toolbar, .document-toolbar) {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+  height: auto;
+  min-height: 0;
+  padding: 8px 12px;
+  overflow: visible;
+  background: #fff;
+}
+
+body[data-suite-app] :is(.toolbar-group, .tool-group)[data-suite-group] {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-content: end;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 58px;
+  margin: 0;
+  padding: 20px 8px 6px;
+  border: 1px solid #e1e7ec;
+  border-radius: 9px;
+  background: #f8fafb;
+}
+
+body[data-suite-app] :is(.toolbar-group, .tool-group)[data-suite-group]::before {
+  top: 5px;
+  left: 9px;
+  color: #536477;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: .075em;
+  line-height: 11px;
+}
+
+body[data-suite-app] :is(.toolbar, .document-toolbar) :is(button, select, input, .color-tool) {
+  flex: 0 0 auto;
+  min-height: 35px;
+  border: 1px solid #d3dce4;
+  border-radius: 7px;
+  color: #2f4358;
+  background-color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+body[data-suite-app] :is(.toolbar, .document-toolbar) :is(button, .color-tool) {
+  padding-inline: 9px;
+}
+
+body[data-suite-app] :is(.toolbar, .document-toolbar) :is(button, .color-tool):hover:not(:disabled) {
+  color: var(--suite-accent);
+  border-color: color-mix(in srgb, var(--suite-accent) 42%, #d3dce4);
+  background-color: var(--suite-accent-soft);
+}
+
+body[data-suite-app] :is(.toolbar, .document-toolbar) select {
+  padding: 0 27px 0 9px;
+}
+
+body[data-suite-app] :is(.toolbar, .document-toolbar) input:not([type="color"]) {
+  padding: 0 9px;
+}
+
+body[data-suite-app] :is(.tool-separator, .toolbar-divider) {
+  align-self: stretch;
+  height: auto;
+  margin: 3px 0;
+  border-left-color: #e0e6eb;
+}
+
+body[data-suite-app="pdf"] .document-toolbar {
+  justify-content: stretch;
+  min-height: 69px;
+  padding: 7px 12px;
+}
+body[data-suite-app="pdf"] .toolbar-group[data-suite-group] {
+  flex: 1 1 145px;
+  justify-content: flex-start;
+}
+body[data-suite-app="pdf"] .toolbar-center,
+body[data-suite-app="pdf"] .toolbar-right { justify-content: flex-start; }
+
+body[data-suite-app="sheets"] .toolbar {
+  min-height: 68px;
+  padding: 7px 10px;
+}
+body[data-suite-app="sheets"] .toolbar:not(.secondary-toolbar) .tool-group[data-suite-group] {
+  flex: 0 1 auto;
+}
+body[data-suite-app="sheets"] .toolbar.secondary-toolbar {
+  min-height: 0;
+  gap: 7px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  border-top: 1px solid #e8edf1;
+}
+body[data-suite-app="sheets"] .toolbar.secondary-toolbar .tool-group[data-suite-group] {
+  flex: 1 1 310px;
+  align-content: end;
+}
+body[data-suite-app="sheets"] .toolbar.secondary-toolbar .mini-input {
+  width: clamp(110px, 12vw, 165px);
+  max-width: 100%;
+}
+body[data-suite-app="sheets"] #formulaHelpButton {
+  min-height: 39px;
+  padding: 0 14px;
+  border: 1px solid #20724f;
+  border-radius: 8px;
+  color: #fff;
+  background: #27835b;
+  box-shadow: 0 2px 6px rgba(39, 131, 91, .16);
+  font-size: 13px;
+  font-weight: 750;
+}
+body[data-suite-app="sheets"] #formulaHelpButton:hover:not(:disabled) {
+  border-color: #1d6948;
+  color: #fff;
+  background: #1f714e;
+}
+body[data-suite-app="sheets"] .formula-toolbar {
+  min-height: 53px;
+  height: auto;
+  flex: 0 0 auto;
+  gap: 10px;
+  margin: 0 8px 6px;
+  padding: 7px 10px;
+  border: 1px solid #dfe6eb;
+  border-radius: 9px;
+  background: #fff;
+}
+body[data-suite-app="sheets"] .formula-toolbar .address-box,
+body[data-suite-app="sheets"] .formula-toolbar .formula-input {
+  min-height: 37px;
+  font-size: 13px;
+}
+body[data-suite-app="sheets"] .fx-badge {
+  color: #20724f;
+  font-size: 17px;
+  font-weight: 750;
+}
+
+body[data-suite-app="slides"] .toolbar {
+  min-height: 68px;
+  padding: 7px 10px;
+}
+body[data-suite-app="slides"] .toolbar .tool-group[data-suite-group] {
+  flex: 1 1 240px;
+}
+
+body[data-suite-app] .topbar { min-width: 0; }
+body[data-suite-app] .top-actions { min-width: 0; flex-wrap: wrap; }
+body[data-suite-app] #productTutorialButton {
+  position: static;
+  flex: 0 0 auto;
+  align-self: center;
+  min-height: 36px;
+  margin: 0;
+  color: #34485c;
+  border: 1px solid #d7e0e7;
+  background: #f7f9fb;
+}
+
+/* Light canvas-editor surfaces and a fully visible audio lane. */
+body[data-suite-app="video"] {
+  --bg: #f2f4f7;
+  --panel: #fff;
+  --panel-soft: #f8fafb;
+  --panel-raised: #eef2f6;
+  --line: #dfe5eb;
+  --muted: #647286;
+  --subtle: #8894a3;
+  --white: #27374a;
+  color: #29394c;
+  background: #f2f4f7;
+}
+body[data-suite-app="video"] :is(.topbar, .panel, .transport-bar, .statusbar) {
+  color: #29394c;
+  border-color: #dfe5eb;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(34, 50, 66, .05);
+}
+body[data-suite-app="video"] :is(.workspace, .editor-column) { background: #f1f3f6; }
+body[data-suite-app="video"] :is(.media-panel, .timeline-panel, .inspector-panel) { background: #fff; }
+body[data-suite-app="video"] :is(.brand strong, h2, .timeline-title h2, .inspector-empty strong) { color: #28384b; }
+body[data-suite-app="video"] :is(.brand small, .project-name, .saved-label, .eyebrow, .preview-meta, .mini-select, .snap-indicator, .time-readout, .inspector-empty, .timeline-title h2 small) { color: #657487; }
+body[data-suite-app="video"] .brand-mark { color: #fff; background: #7358c7; box-shadow: 0 4px 12px rgba(88, 65, 160, .16); }
+body[data-suite-app="video"] :is(.icon-button, .transport) {
+  color: #43566b;
+  border-color: #d9e1e8;
+  background: #fff;
+}
+body[data-suite-app="video"] :is(.icon-button, .transport):hover:not(:disabled) {
+  color: #6048aa;
+  border-color: #cfc5ea;
+  background: #f5f2fb;
+}
+body[data-suite-app="video"] .button.quiet { color: #384b60; border-color: #d8e0e7; background: #fff; }
+body[data-suite-app="video"] .button.quiet:hover:not(:disabled) { color: #6048aa; border-color: #cfc5ea; background: #f5f2fb; }
+body[data-suite-app="video"] .button.primary { color: #fff; border-color: #6048aa; background: #7358c7; }
+body[data-suite-app="video"] .button.primary:hover:not(:disabled) { color: #fff; background: #6249b5; }
+body[data-suite-app="video"] .media-card { color: #314358; border-color: #e4e9ee; background: #fff; }
+body[data-suite-app="video"] .media-card:hover { border-color: #cfd9e2; background: #f7f9fb; }
+body[data-suite-app="video"] .media-thumb { color: #5d4a9b; background: #f0edf8; }
+body[data-suite-app="video"] :is(.media-info strong, .drop-zone strong) { color: #304357; }
+body[data-suite-app="video"] :is(.media-info span, .media-toolbar, .text-button, .empty-preview span) { color: #718094; }
+body[data-suite-app="video"] .media-add { color: #5f4aa6; border: 1px solid #ded7f0; background: #f4f1fa; }
+body[data-suite-app="video"] .drop-zone { color: #637286; border-color: #ccd7e0; background: #fafbfd; }
+body[data-suite-app="video"] .drop-zone:hover,
+body[data-suite-app="video"] .drop-zone.drag-target { border-color: #8d78ce; background: #f6f3fb; }
+body[data-suite-app="video"] .preview-stage {
+  color: #34465a;
+  border-color: #d7e0e7;
+  background: #e8edf2;
+  box-shadow: 0 5px 16px rgba(37, 53, 69, .08);
+}
+body[data-suite-app="video"] #previewCanvas { background: #fff; }
+body[data-suite-app="video"] .empty-preview { background: linear-gradient(145deg, #fff, #edf2f6); }
+body[data-suite-app="video"] :is(.empty-preview strong, .title-hint) { color: #43566b; }
+body[data-suite-app="video"] .play-glyph { color: #6048aa; border-color: #dfd8f0; background: #f2effa; }
+body[data-suite-app="video"] .quality-pill { color: #5b459d; border-color: #dfd8f0; background: #f4f1fb; }
+body[data-suite-app="video"] .transport-bar { min-height: 50px; border-radius: 9px; }
+body[data-suite-app="video"] .play-button { color: #fff; background: #7358c7; }
+body[data-suite-app="video"] .time-readout strong { color: #29394c; }
+body[data-suite-app="video"] :is(.timeline-panel, .timeline-scroll) { background: #fff; }
+body[data-suite-app="video"] .timeline-panel {
+  height: 260px;
+  min-height: 260px;
+  max-height: 260px;
+  flex: 0 0 260px;
+}
+body[data-suite-app="video"] .timeline-scroll {
+  height: 178px;
+  max-height: 178px;
+  overflow: auto hidden;
+  scrollbar-color: #bdc8d3 transparent;
+}
+body[data-suite-app="video"] :is(.timeline-lane, .ruler) { border-color: #e2e8ed; }
+body[data-suite-app="video"] .timeline-lane { background: #fff; }
+body[data-suite-app="video"] .timeline-lane + .timeline-lane { border-top: 1px solid #e5eaef; }
+body[data-suite-app="video"] .track-gutter { color: #55677a; border-color: #e1e7ec; background: #f7f9fb; }
+body[data-suite-app="video"] .ruler { background-image: repeating-linear-gradient(90deg, transparent 0, transparent calc(2px * var(--zoom, 1) - 1px), rgba(50, 68, 87, .1) calc(2px * var(--zoom, 1)), transparent calc(2px * var(--zoom, 1) + 1px)); }
+body[data-suite-app="video"] .ruler-tick { color: #64758a; border-color: #bfcbd5; }
+body[data-suite-app="video"] .track-area { background-image: repeating-linear-gradient(90deg, rgba(48, 65, 83, .035) 0, rgba(48, 65, 83, .035) 1px, transparent 1px, transparent 75px); }
+body[data-suite-app="video"] .lane-empty { color: #758398; }
+body[data-suite-app="video"] :is(.video-symbol, .audio-symbol) { color: #6048aa; }
+body[data-suite-app="video"] .title-symbol { color: #348064; }
+body[data-suite-app="video"] .lane-add { color: #53677c; border-color: #d7e0e7; background: #fff; }
+body[data-suite-app="video"] .lane-add:hover:not(:disabled) { color: #6048aa; background: #f4f1fa; }
+body[data-suite-app="video"] .timeline-clip {
+  color: #244b3a;
+  border-color: #a9cfb8;
+  background: linear-gradient(100deg, #e5f3ea, #dcefe4);
+}
+body[data-suite-app="video"] .timeline-clip:hover { filter: none; border-color: #80b894; }
+body[data-suite-app="video"] .timeline-clip.selected { border-color: #398660; box-shadow: 0 0 0 2px rgba(57, 134, 96, .18); }
+body[data-suite-app="video"] :is(.timeline-clip strong, .timeline-clip small, .timeline-clip .clip-play-icon) { color: #315d49; }
+body[data-suite-app="video"] .clip-handle { background: #83b99a; }
+body[data-suite-app="video"] .title-clip { color: #76572b; border-color: #ddc38e; background: #fbf3df; }
+body[data-suite-app="video"] .title-clip.selected { border-color: #bc934b; box-shadow: 0 0 0 1px rgba(188, 147, 75, .2); }
+body[data-suite-app="video"] .audio-lane { background: #fbf9ff; }
+body[data-suite-app="video"] .audio-lane .track-area { background-color: #fbf9ff; }
+body[data-suite-app="video"] .audio-clip {
+  top: 5px;
+  height: 34px;
+  color: #493b72;
+  border-color: #b9a8df;
+  background: #eee9fa;
+}
+body[data-suite-app="video"] .audio-clip.selected { outline: 2px solid #8068be; outline-offset: 1px; }
+body[data-suite-app="video"] .timeline-footer { color: #68798c; font-size: 10px; }
+body[data-suite-app="video"] kbd { color: #516276; border-color: #d7e0e7; background: #f7f9fb; }
+body[data-suite-app="video"] :is(.inspector-icon, .property-card-title strong, .inspector-empty strong) { color: #34485d; }
+body[data-suite-app="video"] :is(.property-card-title small, .inspector-empty span, .property-section p) { color: #6f7e90; }
+body[data-suite-app="video"] :is(.property-section, .property-card-title, .feature-note) { border-color: #e3e8ed; }
+body[data-suite-app="video"] .feature-note { color: #52657a; background: #f8fafb; }
+body[data-suite-app="video"] :is(.property-input, .mini-select select, .inspector-content input, .inspector-content select) { color: #33475b; border-color: #d5dee6; background: #fff; }
+body[data-suite-app="video"] .timeline-tools .small-icon { color: #53677b; }
+body[data-suite-app="video"] .playhead-line { background: #7358c7; }
+body[data-suite-app="video"] .playhead-cap { background: #7358c7; }
+body[data-suite-app="video"] .statusbar { color: #617185; }
+body[data-suite-app="video"] .statusbar span:first-child { color: #35495e; }
+body[data-suite-app="video"] .export-card { color: #2d4055; border-color: #dce4ea; background: #fff; box-shadow: 0 16px 48px rgba(26, 42, 59, .18); }
+body[data-suite-app="video"] .export-overlay { background: rgba(37, 49, 65, .25); }
+
+@media (max-width: 1050px) {
+  body[data-suite-app] :is(.toolbar, .document-toolbar) { gap: 6px; padding: 7px; }
+  body[data-suite-app] :is(.toolbar-group, .tool-group)[data-suite-group] { flex-basis: 210px; }
+  body[data-suite-app="video"] .timeline-panel { height: 260px; min-height: 260px; flex-basis: 260px; }
+}
+@media (max-width: 720px) {
+  body[data-suite-app] :is(.toolbar-group, .tool-group)[data-suite-group] { flex: 1 1 100%; }
+  body[data-suite-app="video"] .timeline-panel { height: 260px; min-height: 260px; flex-basis: 260px; }
+  body[data-suite-app="video"] .timeline-scroll { height: 178px; }
+}
