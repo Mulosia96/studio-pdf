@@ -245,6 +245,7 @@ function updateFormulaBar() {
   els.format.value = cell.style?.format || 'general';
   els.fill.value = /^#[0-9A-F]{6}$/i.test(cell.style?.fill || '') ? cell.style.fill : '#e4f4ec';
   els.summary.textContent = selectionLabel();
+  els.summary.classList.toggle('has-range', selectionAnchor !== selectedAddress);
 }
 
 function renderSheets() {
@@ -348,7 +349,7 @@ function renderGrid() {
           els.gridHost.querySelector(`[data-address="${address}"]`)?.focus();
         }
       });
-      input.addEventListener('pointerdown', (event) => {
+      td.addEventListener('pointerdown', (event) => {
         if (event.button !== 0) return;
         if ((event.ctrlKey || event.metaKey) && cell.style?.hyperlink) return;
         event.preventDefault();
@@ -356,6 +357,7 @@ function renderGrid() {
         if (!extend) selectionAnchor = address;
         selectedAddress = address;
         pointerSelection = { pointerId: event.pointerId, address };
+        try { td.setPointerCapture(event.pointerId); } catch { /* Il browser può aver già annullato questo puntatore. */ }
         updateSelectionPresentation();
         updateFormulaBar();
       });
