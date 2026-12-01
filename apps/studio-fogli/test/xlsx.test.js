@@ -136,7 +136,7 @@ test('propaga gli avvisi di conversione quando importa contenuti XLSX non suppor
     active: 0,
     sheets: [{ name: 'Dati', rows: 2, cols: 2, cells: { A1: { raw: 'Voce' }, B1: { raw: 'Valore' }, A2: { raw: 'Totale' }, B2: { raw: 10 } } }]
   });
-  const archive = await JSZip.loadAsync(new Uint8Array(await blob.arrayBuffer()));
+  const archive = await JSZip.loadAsync(blob);
   const worksheetPath = 'xl/worksheets/sheet1.xml';
   const worksheet = await archive.file(worksheetPath).async('text');
   archive.file(worksheetPath, worksheet.replace('</worksheet>', '<autoFilter ref="A1:B2"/></worksheet>'));
