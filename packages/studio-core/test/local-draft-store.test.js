@@ -147,3 +147,33 @@ test('salva e riapre bozze IndexedDB mantenendo revisione e catalogo recenti', a
   assert.equal(recent[0].revision, 2);
 });
 
+test('migra la bozza legacy nel salvataggio IndexedDB senza perderne il contenuto', async () => {
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: new MemoryIndexedDbFactory() });
+  const legacy = { name: 'Documento precedente', html: '<p>Da conservare</p>' };
+  globalThis.localStorage.setItem('documento-legacy', JSON.stringify(legacy));
+  const store = createLocalDraftStore({ product: 'documenti', legacyKey: 'documento-legacy' });
+
+  const restored = await store.loadActive();
+  const recent = await store.listRecent();
+
+  assert.equal(restored.html, legacy.html);
+  assert.ok(restored.documentId);
+  assert.equal(globalThis.localStorage.getItem('documento-legacy'), null);
+  assert.equal(recent.length, 1);
+  assert.equal(recent[0].documentId, restored.documentId);
+  assert.equal(recent[0].backend, 'indexedDB');
+});
+
+test('serializza salvataggi ravvicinati preservando revisioni e ultima bozza', async () => {
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: new MemoryIndexedDbFactory() });
+  const store = createLocalDraftStore({ product: 'fogli' });
+
+  const saves = await Promise.all([
+    store.save({ documentId: 'draft-queue', body: 'Versione 1' }),
+    store.save({ documentId: 'draft-queue', body: 'Versione 2' }),
+    store.save({ documentId: 'draft-queue', body: 'Versione 3' })
+  ]);
+
+  assert.deepEqual(saves.map((record) => record.revision), [1, 2, 3]);
+  assert.equal((await store.load('draft-queue')).body, 'Versione 3');
+});
