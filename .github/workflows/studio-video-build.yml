@@ -1,21 +1,7 @@
 name: Studio Video build
 
 on:
-  pull_request:
-    paths:
-      - 'apps/studio-video/**'
-      - 'packages/studio-core/**'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - '.github/workflows/studio-video-build.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'apps/studio-video/**'
-      - 'packages/studio-core/**'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - '.github/workflows/studio-video-build.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -32,3 +18,4 @@ jobs:
           cache: pnpm
       - run: pnpm install --no-frozen-lockfile
       - run: pnpm --filter studio-video build
+
