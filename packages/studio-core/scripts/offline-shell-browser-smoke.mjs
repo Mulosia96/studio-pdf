@@ -72,6 +72,8 @@ await new Promise((resolveClose, reject) => portProbe.close(error => error ? rej
 
 const child = spawn(electron, ['--no-sandbox', '--disable-gpu', `--remote-debugging-port=${debugPort}`, `--user-data-dir=${userData}`, runnerRoot], { cwd: runnerRoot, stdio: ['ignore', 'ignore', 'pipe'] });
 let stderr = '';
+let spawnError;
+child.on('error', error => { spawnError = error; });
 child.stderr.setEncoding('utf8');
 child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-6000); });
 let socket;
@@ -80,6 +82,7 @@ try {
   let target;
   const startupDeadline = Date.now() + 60000;
   while (Date.now() < startupDeadline) {
+    if (spawnError) throw new Error(`Avvio Electron non riuscito: ${spawnError.message}`);
     if (child.exitCode !== null) throw new Error(`Electron è terminato con codice ${child.exitCode}.`);
     try {
       const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
@@ -182,7 +185,7 @@ try {
   throw error;
 } finally {
   socket?.close();
-  if (child.exitCode === null && child.signalCode === null) {
+  if (!spawnError && child.exitCode === null && child.signalCode === null) {
     const exited = new Promise(resolveExit => child.once('exit', resolveExit));
     child.kill('SIGTERM');
     await Promise.race([exited, delay(5000)]);
