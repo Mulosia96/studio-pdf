@@ -35,7 +35,7 @@ export const FUNCTION_NAMES_IT = Object.freeze({
   COUNTIF: 'CONTA.SE', COUNTIFS: 'CONTA.PIÙ.SE',
   SUMIF: 'SOMMA.SE', SUMIFS: 'SOMMA.PIÙ.SE', AVERAGEIF: 'MEDIA.SE', MAXIFS: 'MAX.PIÙ.SE', MINIFS: 'MIN.PIÙ.SE', SUMPRODUCT: 'MATR.SOMMA.PRODOTTO',
   IF: 'SE', IFERROR: 'SE.ERRORE', IFNA: 'SE.ND', AND: 'E', OR: 'O', NOT: 'NON', TRUE: 'VERO', FALSE: 'FALSO',
-  ISERROR: 'VAL.ERRORE', ISERR: 'VAL.ERR', ISNA: 'VAL.NON.DISP', ISNUMBER: 'VAL.NUMERO', ISTEXT: 'VAL.TESTO', ISLOGICAL: 'VAL.LOGICO', ISNONTEXT: 'VAL.NON.TESTO', ISEVEN: 'ISEVEN', ISODD: 'ISODD', NA: 'NON.DISP',
+  ISERROR: 'VAL.ERRORE', ISERR: 'VAL.ERR', ISNA: 'VAL.NON.DISP', ISNUMBER: 'VAL.NUMERO', ISTEXT: 'VAL.TESTO', ISLOGICAL: 'VAL.LOGICO', ISNONTEXT: 'VAL.NON.TESTO', ISEVEN: 'VAL.PARI', ISODD: 'VAL.DISPARI', NA: 'NON.DISP',
   VLOOKUP: 'CERCA.VERT', HLOOKUP: 'CERCA.ORIZZ', XLOOKUP: 'CERCA.X', XMATCH: 'CONFRONTA.X', INDEX: 'INDICE', MATCH: 'CONFRONTA',
   LEN: 'LUNGHEZZA', LEFT: 'SINISTRA', RIGHT: 'DESTRA', MID: 'STRINGA.ESTRAI', LOWER: 'MINUSC', UPPER: 'MAIUSC', PROPER: 'MAIUSC.INIZ',
   TRIM: 'ANNULLA.SPAZI', CONCAT: 'CONCAT', CONCATENATE: 'CONCATENA', TEXTJOIN: 'TESTO.UNISCI', SUBSTITUTE: 'SOSTITUISCI', REPLACE: 'RIMPIAZZA', FIND: 'TROVA', SEARCH: 'RICERCA', EXACT: 'IDENTICO', VALUE: 'VALORE',
@@ -285,7 +285,7 @@ function callFunction(name, args) {
   name = canonicalFunctionName(name);
   const values = flatten(args);
   const error = values.find((value) => typeof value === 'string' && value.startsWith('#'));
-  const errorAwareFunctions = new Set(['IFERROR', 'IFNA', 'ISERROR', 'ISERR', 'ISNA', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL', 'ISNONTEXT', 'ISEVEN', 'ISODD']);
+  const errorAwareFunctions = new Set(['IFERROR', 'IFNA', 'ISERROR', 'ISERR', 'ISNA', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL', 'ISNONTEXT']);
   if (error && !errorAwareFunctions.has(name)) return error;
   const numbers = values.filter((value) => value !== '' && value != null).map(numberValue).filter(Number.isFinite);
   const range = args[0];
@@ -511,8 +511,12 @@ function callFunction(name, args) {
     case 'ISTEXT': return typeof args[0] === 'string' && !args[0].startsWith('#');
     case 'ISLOGICAL': return typeof args[0] === 'boolean';
     case 'ISNONTEXT': return !(typeof args[0] === 'string' && !args[0].startsWith('#'));
-    case 'ISEVEN': return Number.isFinite(numberValue(args[0])) && Math.trunc(numberValue(args[0])) % 2 === 0;
-    case 'ISODD': return Number.isFinite(numberValue(args[0])) && Math.abs(Math.trunc(numberValue(args[0])) % 2) === 1;
+    case 'ISEVEN': case 'ISODD': {
+      const value = numberValue(args[0]);
+      if (!Number.isFinite(value)) return '#VALUE!';
+      const integer = Math.trunc(value);
+      return name === 'ISEVEN' ? integer % 2 === 0 : Math.abs(integer % 2) === 1;
+    }
     case 'NA': return '#N/A';
     case 'COUNTIF': return flatten([args[0]]).filter((value) => criterionMatches(value, args[1])).length;
     case 'SUMIF': return flatten([args[0]]).reduce((sum, value, index) => criterionMatches(value, args[1]) ? sum + numberValue(flatten([args[2] ?? args[0]])[index]) : sum, 0);

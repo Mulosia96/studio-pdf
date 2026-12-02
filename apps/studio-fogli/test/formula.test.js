@@ -71,6 +71,17 @@ test('INDICE valida gli indici senza clamping e accetta righe o colonne bidimens
   assert.equal(evaluateFormula('=INDICE(A1:B4;1;3)', sheet), '#REF!');
 });
 
+test('usa i nomi italiani VAL.PARI e VAL.DISPARI e applica il troncamento previsto', () => {
+  assert.equal(evaluateFormula('=VAL.PARI(0)', sheet), true);
+  assert.equal(evaluateFormula('=VAL.PARI(-1)', sheet), false);
+  assert.equal(evaluateFormula('=VAL.PARI(2,5)', sheet), true);
+  assert.equal(evaluateFormula('=VAL.DISPARI(-1)', sheet), true);
+  assert.equal(evaluateFormula('=VAL.DISPARI(2,5)', sheet), false);
+  assert.equal(evaluateFormula('=VAL.DISPARI(5)', sheet), true);
+  assert.equal(evaluateFormula('=VAL.PARI("test")', sheet), '#VALUE!');
+  assert.equal(evaluateFormula('=VAL.DISPARI(NON.DISP())', sheet), '#N/A');
+});
+
 test('SE non valuta il ramo non scelto e le funzioni condizionali supportano caratteri jolly', () => {
   assert.equal(evaluateFormula('=SE(VERO;7;1/0)', sheet), 7);
   assert.equal(evaluateFormula('=IF(FALSO;1/0;"ok")', sheet), 'ok');
@@ -161,6 +172,10 @@ test('le nuove funzioni conservano i nomi italiani nei calcoli e nei file XLSX',
   const indexMatch = fromOfficeFormula('INDEX(A1:B4,2,2)+MATCH(25,C1:C3,1)');
   assert.equal(indexMatch, 'INDICE(A1:B4;2;2)+CONFRONTA(25;C1:C3;1)');
   assert.equal(toOfficeFormula(indexMatch), 'INDEX(A1:B4,2,2)+MATCH(25,C1:C3,1)');
+
+  const parity = fromOfficeFormula('ISEVEN(A1)+ISODD(B1)');
+  assert.equal(parity, 'VAL.PARI(A1)+VAL.DISPARI(B1)');
+  assert.equal(toOfficeFormula(parity), 'ISEVEN(A1)+ISODD(B1)');
 
   const statistics = fromOfficeFormula('SUMSQ(B1:B4)+STDEV.P(B1:B4)+PERCENTILE.INC(B1:B4,0.5)+MODE.SNGL(A1:A4)');
   assert.equal(statistics, 'SOMMA.Q(B1:B4)+DEV.ST.P(B1:B4)+INC.PERCENTILE(B1:B4;0,5)+MODA.SNGL(A1:A4)');
