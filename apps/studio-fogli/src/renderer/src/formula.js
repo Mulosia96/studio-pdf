@@ -28,7 +28,10 @@ export function normalizeAddress(address) {
 
 export const FUNCTION_NAMES_IT = Object.freeze({
   SUM: 'SOMMA', PRODUCT: 'PRODOTTO', AVERAGE: 'MEDIA', COUNT: 'CONTA.NUMERI', COUNTA: 'CONTA.VALORI', COUNTBLANK: 'CONTA.VUOTE',
-  MIN: 'MIN', MAX: 'MAX', MEDIAN: 'MEDIANA', LARGE: 'GRANDE', SMALL: 'PICCOLO', COUNTIF: 'CONTA.SE', COUNTIFS: 'CONTA.PIÙ.SE',
+  MIN: 'MIN', MAX: 'MAX', MEDIAN: 'MEDIANA', LARGE: 'GRANDE', SMALL: 'PICCOLO', SUMSQ: 'SOMMA.Q', AVERAGEA: 'MEDIA.VALORI',
+  'STDEV.S': 'DEV.ST.C', 'STDEV.P': 'DEV.ST.P', 'VAR.S': 'VAR.C', 'VAR.P': 'VAR.P', 'RANK.EQ': 'RANGO.UG',
+  'PERCENTILE.INC': 'INC.PERCENTILE', 'QUARTILE.INC': 'INC.QUARTILE', 'MODE.SNGL': 'MODA.SNGL',
+  COUNTIF: 'CONTA.SE', COUNTIFS: 'CONTA.PIÙ.SE',
   SUMIF: 'SOMMA.SE', SUMIFS: 'SOMMA.PIÙ.SE', AVERAGEIF: 'MEDIA.SE', MAXIFS: 'MAX.PIÙ.SE', MINIFS: 'MIN.PIÙ.SE', SUMPRODUCT: 'MATR.SOMMA.PRODOTTO',
   IF: 'SE', IFERROR: 'SE.ERRORE', IFNA: 'SE.ND', AND: 'E', OR: 'O', NOT: 'NON', TRUE: 'VERO', FALSE: 'FALSO',
   ISERROR: 'VAL.ERRORE', ISERR: 'VAL.ERR', ISNA: 'VAL.NON.DISP', ISNUMBER: 'VAL.NUMERO', ISTEXT: 'VAL.TESTO', ISLOGICAL: 'VAL.LOGICO', ISNONTEXT: 'VAL.NON.TESTO', ISEVEN: 'ISEVEN', ISODD: 'ISODD', NA: 'NON.DISP',
@@ -313,6 +316,14 @@ function callFunction(name, args) {
     }
     return bestIndex;
   };
+  const statisticValues = (value) => flatten([value]).map(numberValue).filter(Number.isFinite);
+  const percentileInclusive = (source, percentile) => {
+    const sorted = [...source].sort((a, b) => a - b);
+    if (!sorted.length || !Number.isFinite(percentile) || percentile < 0 || percentile > 1) return '#NUM!';
+    const position = (sorted.length - 1) * percentile;
+    const lower = Math.floor(position), upper = Math.ceil(position);
+    return sorted[lower] + (sorted[upper] - sorted[lower]) * (position - lower);
+  };
   const dateSerial = (date) => (date.getTime() - Date.UTC(1899, 11, 30)) / 86400000;
   const numeric = (index, fallback = 0) => numberValue(args[index] ?? fallback);
   switch (name) {
@@ -321,11 +332,49 @@ function callFunction(name, args) {
     case 'COUNT': return values.filter((value) => value !== '' && Number.isFinite(numberValue(value))).length;
     case 'COUNTA': return values.filter((value) => value !== '' && value != null).length;
     case 'COUNTBLANK': return flatten([args[0]]).filter((value) => value === '' || value == null).length;
+    case 'AVERAGEA': {
+      const entries = flatten(args);
+      if (!entries.length) return '#DIV/0!';
+      const total = entries.reduce((sum, value) => sum + (typeof value === 'boolean' ? Number(value) : numberValue(value) || 0), 0);
+      return total / entries.length;
+    }
     case 'MIN': return numbers.length ? Math.min(...numbers) : 0;
     case 'MAX': return numbers.length ? Math.max(...numbers) : 0;
     case 'MEDIAN': { const sorted = numbers.sort((a, b) => a - b); const middle = Math.floor(sorted.length / 2); return sorted.length ? (sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2) : '#NUM!'; }
     case 'LARGE': { const sorted = [...numbers].sort((a, b) => b - a); return sorted[numeric(1, 1) - 1] ?? '#NUM!'; }
     case 'SMALL': { const sorted = [...numbers].sort((a, b) => a - b); return sorted[numeric(1, 1) - 1] ?? '#NUM!'; }
+    case 'SUMSQ': return numbers.reduce((sum, value) => sum + value * value, 0);
+    case 'STDEV.S': case 'STDEV.P': case 'VAR.S': case 'VAR.P': {
+      const source = statisticValues(args[0]);
+      const sample = name.endsWith('.S');
+      if (source.length < (sample ? 2 : 1)) return '#DIV/0!';
+      const average = source.reduce((sum, value) => sum + value, 0) / source.length;
+      const variance = source.reduce((sum, value) => sum + (value - average) ** 2, 0) / (source.length - (sample ? 1 : 0));
+      return name.startsWith('STDEV') ? Math.sqrt(variance) : variance;
+    }
+    case 'RANK.EQ': {
+      const target = numberValue(args[0]), source = statisticValues(args[1]);
+      if (!Number.isFinite(target) || !source.length) return '#N/A';
+      const ascending = numberValue(args[2] ?? 0) !== 0;
+      return 1 + source.filter((value) => ascending ? value < target : value > target).length;
+    }
+    case 'PERCENTILE.INC': return percentileInclusive(statisticValues(args[0]), numeric(1, NaN));
+    case 'QUARTILE.INC': {
+      const quartile = numeric(1, NaN);
+      return Number.isInteger(quartile) && quartile >= 0 && quartile <= 4
+        ? percentileInclusive(statisticValues(args[0]), quartile / 4)
+        : '#NUM!';
+    }
+    case 'MODE.SNGL': {
+      const counts = new Map();
+      let mode = null, maxCount = 1;
+      for (const value of statisticValues(args[0])) {
+        const count = (counts.get(value) || 0) + 1;
+        counts.set(value, count);
+        if (count > maxCount) { mode = value; maxCount = count; }
+      }
+      return mode ?? '#N/A';
+    }
     case 'AVERAGEIF': { const criteria = flatten([args[0]]), matched = criteria.map((value, index) => criterionMatches(value, args[1]) ? numberValue(flatten([args[2] ?? args[0]])[index]) : NaN).filter(Number.isFinite); return matched.length ? matched.reduce((sum, value) => sum + value, 0) / matched.length : '#DIV/0!'; }
     case 'SUMIFS': case 'COUNTIFS': {
       const base = flatten([name === 'SUMIFS' ? args[0] : null]);
