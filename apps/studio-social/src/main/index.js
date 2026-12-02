@@ -1,7 +1,10 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, MenuItem, session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, MenuItem, safeStorage, session } from 'electron'
 import path from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { attachItalianSpellcheckerMenu, configureItalianSpellchecker } from '../../../../packages/studio-core/src/electron-spellchecker.js'
+import { registerSecureSyncCredentialHandlers } from '../../../../packages/studio-core/src/electron-sync-credentials.js'
+
+registerSecureSyncCredentialHandlers({ app, safeStorage, ipcMain, BrowserWindow, product: 'social' })
 
 function createWindow() {
   const window = new BrowserWindow({

@@ -1,6 +1,9 @@
-import { app, BrowserWindow, Menu, MenuItem, session } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, MenuItem, safeStorage, session } from 'electron'
 import path from 'node:path'
 import { attachItalianSpellcheckerMenu, configureItalianSpellchecker } from '../../../../packages/studio-core/src/electron-spellchecker.js'
+import { registerSecureSyncCredentialHandlers } from '../../../../packages/studio-core/src/electron-sync-credentials.js'
+
+registerSecureSyncCredentialHandlers({ app, safeStorage, ipcMain, BrowserWindow, product: 'spazio' })
 
 function createWindow() {
   const window = new BrowserWindow({

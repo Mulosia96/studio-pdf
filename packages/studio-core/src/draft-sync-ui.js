@@ -42,7 +42,11 @@ export function installDraftSyncUI({
       <label class="draft-sync-field">Token di accesso
         <input data-sync-token type="password" autocomplete="off" spellcheck="false" placeholder="Token fornito dall’amministratore" />
       </label>
-      <div class="draft-sync-security">Il token resta solo in memoria per questa sessione e non viene salvato nel documento o nel browser.</div>
+      <label class="draft-sync-remember" data-sync-remember-wrap hidden>
+        <input data-sync-remember type="checkbox" />
+        <span>Ricorda il token su questo dispositivo</span>
+      </label>
+      <div class="draft-sync-security" data-sync-security>Il token resta in memoria per questa sessione e non viene salvato nel documento o nel browser.</div>
       <div class="draft-sync-actions">
         <button type="button" class="button primary" data-sync-connect>Connetti</button>
         <button type="button" class="button quiet" data-sync-disconnect disabled>Disconnetti</button>
@@ -63,7 +67,7 @@ export function installDraftSyncUI({
           <button type="button" class="button primary" data-sync-keep-remote>Usa la copia online</button>
         </div>
       </div>
-      <p class="draft-sync-prototype">Modalità server self-hosted di prova. Non usare dati riservati: autenticazione gestita, cifratura e hosting pubblico non sono ancora disponibili.</p>
+      <p class="draft-sync-prototype">Modalità server self-hosted di prova. Non usare dati riservati: account gestiti, cifratura dei documenti e hosting pubblico non sono ancora disponibili.</p>
     </section>`;
   toolbar.insertBefore(button, toolbar.querySelector(beforeSelector));
   document.body.append(dialog);
@@ -71,6 +75,9 @@ export function installDraftSyncUI({
   const $ = (selector) => dialog.querySelector(selector);
   const urlInput = $('[data-sync-url]');
   const tokenInput = $('[data-sync-token]');
+  const rememberWrap = $('[data-sync-remember-wrap]');
+  const rememberInput = $('[data-sync-remember]');
+  const securityNote = $('[data-sync-security]');
   const stateLabel = $('[data-sync-state]');
   const syncCurrentButton = $('[data-sync-current]');
   const syncAllButton = $('[data-sync-all]');
@@ -83,11 +90,80 @@ export function installDraftSyncUI({
   let conflictDocumentId = null;
   let saveTimer = null;
   let disposed = false;
+  let savedCredential = null;
+  let releaseActiveToken = () => {};
+  const credentialBridge = ({
+    pdf: window.pdfApp,
+    documenti: window.studioDocumenti,
+    fogli: window.studioFogli,
+    immagini: window.studioImages,
+    presentazioni: window.studioPresentazioni,
+    social: window.studioSocial,
+    spazio: window.studioSpazio,
+    video: window.studioVideo
+  })[product];
+  const canRememberCredential = Boolean(
+    credentialBridge?.getSyncCredentialStatus
+    && credentialBridge?.getSavedSyncCredential
+    && credentialBridge?.saveSyncCredential
+    && credentialBridge?.clearSyncCredential
+  );
+  rememberWrap.hidden = !canRememberCredential;
+
+  function normalizeServiceUrl(value) {
+    try { return new URL(value).href.replace(/\/+$/, ''); } catch { return ''; }
+  }
 
   function showState(message, tone = 'normal') {
     stateLabel.textContent = message;
     stateLabel.dataset.tone = tone;
     onStatus(message, tone);
+  }
+
+  async function loadSavedCredential() {
+    if (!canRememberCredential) return;
+    const urlBeforeLookup = urlInput.value;
+    const tokenBeforeLookup = tokenInput.value;
+    try {
+      const availability = await credentialBridge.getSyncCredentialStatus();
+      rememberInput.disabled = !availability?.available;
+      securityNote.textContent = availability?.available
+        ? 'Se attivato, il token viene cifrato e protetto dal portachiavi del sistema operativo. Nel browser web resta solo in memoria.'
+        : `${availability?.reason || 'Portachiavi del sistema non disponibile.'} Il token resterà solo in memoria.`;
+      if (!availability?.available) {
+        rememberInput.checked = false;
+        savedCredential = null;
+        return;
+      }
+      if (engine || urlInput.value !== urlBeforeLookup || tokenInput.value !== tokenBeforeLookup) return;
+      const result = await credentialBridge.getSavedSyncCredential();
+      if (result?.credential) {
+        savedCredential = result.credential;
+        urlInput.value = result.credential.baseUrl;
+        tokenInput.value = result.credential.token;
+        rememberInput.checked = true;
+        tokenInput.placeholder = 'Token protetto salvato su questo dispositivo';
+      } else {
+        savedCredential = null;
+        rememberInput.checked = false;
+      }
+    } catch (error) {
+      rememberInput.checked = false;
+      rememberInput.disabled = true;
+      securityNote.textContent = `${error.message || 'Credenziale protetta non leggibile.'} Il token resterà solo in memoria.`;
+    }
+  }
+
+  async function clearSavedCredential() {
+    if (!canRememberCredential) return;
+    try {
+      await credentialBridge.clearSyncCredential();
+      savedCredential = null;
+      tokenInput.placeholder = 'Token fornito dall’amministratore';
+      securityNote.textContent = 'Token memorizzato rimosso da questo dispositivo. La connessione resta attiva fino alla chiusura dell’app.';
+    } catch (error) {
+      showState(error.message || 'Impossibile rimuovere il token salvato.', 'error');
+    }
   }
 
   function showResult(result) {
@@ -113,25 +189,45 @@ export function installDraftSyncUI({
 
   async function connect() {
     const baseUrl = urlInput.value.trim();
-    const accessToken = tokenInput.value.trim();
-    tokenInput.value = '';
-    if (!accessToken) {
+    const enteredToken = tokenInput.value.trim();
+    if (!enteredToken) {
       showState('Inserisci il token di accesso.', 'error');
       return;
     }
     showState('Verifica del servizio…');
     try {
-      const remote = createHttpDraftSyncAdapter({ baseUrl, getAccessToken: async () => accessToken });
+      let candidateToken = enteredToken;
+      const remote = createHttpDraftSyncAdapter({ baseUrl, getAccessToken: async () => candidateToken });
       const candidate = createDraftSyncEngine({ product, store, remote });
       await candidate.listRemote();
+      let credentialWarning = '';
+      if (canRememberCredential && rememberInput.checked) {
+        try {
+          await credentialBridge.saveSyncCredential(baseUrl, enteredToken);
+          savedCredential = { baseUrl: normalizeServiceUrl(baseUrl), token: enteredToken };
+          securityNote.textContent = 'Token cifrato e ricordato nel portachiavi del sistema operativo per questo servizio.';
+        } catch (error) {
+          credentialWarning = ` Connessione attiva; il token non è stato memorizzato: ${error.message}`;
+        }
+      } else if (canRememberCredential) {
+        try {
+          await credentialBridge.clearSyncCredential();
+          savedCredential = null;
+        } catch (error) {
+          credentialWarning = ` Connessione attiva; il token salvato non è stato rimosso: ${error.message}`;
+        }
+      }
       engine?.stopRetryScheduler();
+      releaseActiveToken();
       engine = candidate;
+      releaseActiveToken = () => { candidateToken = ''; };
+      tokenInput.value = '';
       syncCurrentButton.disabled = false;
       syncAllButton.disabled = false;
       refreshButton.disabled = false;
       disconnectButton.disabled = false;
-      tokenInput.placeholder = 'Connesso fino alla chiusura dell’app';
-      showState('Connesso. Solo i contenuti abilitati vengono caricati.', 'success');
+      tokenInput.placeholder = rememberInput.checked && savedCredential ? 'Token protetto salvato' : 'Connesso fino alla chiusura dell’app';
+      showState(credentialWarning || 'Connesso. Solo i contenuti abilitati vengono caricati.', credentialWarning ? 'warning' : 'success');
       await engine.resumePendingRetries();
       await refreshRemoteDrafts();
     } catch (error) {
@@ -142,6 +238,10 @@ export function installDraftSyncUI({
   function disconnect() {
     engine?.stopRetryScheduler();
     engine = null;
+    releaseActiveToken();
+    releaseActiveToken = () => {};
+    tokenInput.value = '';
+    savedCredential = null;
     remoteItems = new Map();
     remoteList.replaceChildren();
     syncCurrentButton.disabled = true;
@@ -306,6 +406,17 @@ export function installDraftSyncUI({
   }
 
   button.addEventListener('click', () => dialog.showModal());
+  button.addEventListener('click', () => { void loadSavedCredential(); });
+  urlInput.addEventListener('input', () => {
+    if (!savedCredential || normalizeServiceUrl(urlInput.value) === normalizeServiceUrl(savedCredential.baseUrl)) return;
+    savedCredential = null;
+    tokenInput.value = '';
+    tokenInput.placeholder = 'Indirizzo cambiato: inserisci il token del servizio';
+    showState('L’indirizzo è cambiato: per sicurezza reinserisci il token prima di connetterti.', 'warning');
+  });
+  rememberInput.addEventListener('change', () => {
+    if (!rememberInput.checked && savedCredential) void clearSavedCredential();
+  });
   $('[data-sync-connect]').addEventListener('click', connect);
   $('[data-sync-disconnect]').addEventListener('click', disconnect);
   $('[data-sync-current]').addEventListener('click', syncCurrent);
@@ -326,6 +437,7 @@ export function installDraftSyncUI({
       clearTimeout(saveTimer);
       window.removeEventListener('online', handleOnline);
       engine?.stopRetryScheduler();
+      releaseActiveToken();
       dialog.remove();
       button.remove();
     }

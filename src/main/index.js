@@ -1,11 +1,13 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, safeStorage } from 'electron'
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { registerSecureSyncCredentialHandlers } from '../../packages/studio-core/src/electron-sync-credentials.js'
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url))
 let mainWindow
 const openedOriginalPaths = new Set()
+registerSecureSyncCredentialHandlers({ app, safeStorage, ipcMain, BrowserWindow, product: 'pdf' })
 
 function pathKey(filePath) {
   const resolved = path.resolve(filePath)
