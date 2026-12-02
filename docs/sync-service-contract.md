@@ -9,6 +9,7 @@ Questa è una prima fondazione tecnica per bozze multi-dispositivo. Il core espo
 - L'opt-in è per singola bozza. Una bozza locale non viene caricata senza attivazione esplicita.
 - Dopo l'opt-in, un salvataggio locale porta una versione già sincronizzata allo stato `pending`.
 - `syncDocument(id)` e `syncAll()` sono chiamate esplicite; non è ancora presente una coda persistente con retry automatico.
+- Errori di rete, HTTP 408/425/429 e HTTP 5xx restano `pending`; il client legge `Retry-After` quando presente. Gli altri HTTP 4xx diventano `error` e non vengono ritentati da `syncAll`; una modifica locale o un nuovo `enableSync(id)` li rimette in coda. Non c’è ancora un timer di retry in background.
 - Le scritture remote usano `If-None-Match: *` per la creazione e `If-Match` per gli aggiornamenti. Il server risponde `409 version_conflict` in caso di versione concorrente.
 - Se cambiano sia la copia locale sia quella remota, il motore marca la bozza `conflict` e non sovrascrive i contenuti. `resolveConflict(id, 'keep-local')` e `resolveConflict(id, 'keep-remote')` consentono al chiamante di scegliere.
 - Una bozza remota non viene importata automaticamente: `downloadRemote(id)` la scarica solo se non esiste una bozza locale; per sovrascrivere occorre passare `overwrite: true`.

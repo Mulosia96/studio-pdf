@@ -11,11 +11,12 @@ export class DraftSyncConflictError extends Error {
 }
 
 export class DraftSyncHttpError extends Error {
-  constructor(status, message, body = null) {
+  constructor(status, message, body = null, retryAfterMs = null) {
     super(message || `Il servizio di sincronizzazione ha risposto con HTTP ${status}.`);
     this.name = 'DraftSyncHttpError';
     this.status = status;
     this.body = body;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -122,6 +123,14 @@ function responseVersion(response, body) {
   return normalizeVersion(body?.version || response.headers.get('etag'));
 }
 
+function parseRetryAfter(value, now = Date.now()) {
+  if (!value) return null;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 24 * 60 * 60 * 1000);
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.min(Math.max(0, date - now), 24 * 60 * 60 * 1000) : null;
+}
+
 export function createHttpDraftSyncAdapter({ baseUrl, getAccessToken, fetchImpl = globalThis.fetch }) {
   if (typeof baseUrl !== 'string' || typeof getAccessToken !== 'function' || typeof fetchImpl !== 'function') {
     throw new Error('URL, fornitore del token e fetch sono necessari per la sincronizzazione remota.');
@@ -151,7 +160,7 @@ export function createHttpDraftSyncAdapter({ baseUrl, getAccessToken, fetchImpl 
     if (response.status === 409 || response.status === 412) {
       throw new DraftSyncConflictError('La versione remota è cambiata durante la sincronizzazione.', result?.current || null);
     }
-    if (!response.ok) throw new DraftSyncHttpError(response.status, result?.error || undefined, result);
+    if (!response.ok) throw new DraftSyncHttpError(response.status, result?.error || undefined, result, parseRetryAfter(response.headers.get('retry-after')));
     if (!result || typeof result !== 'object') throw new DraftSyncHttpError(response.status, 'Risposta del servizio di sincronizzazione non valida.');
     return { ...result, version: responseVersion(response, result) };
   }
@@ -258,6 +267,7 @@ export function createDraftSyncEngine({ product, store, remote, now = () => new 
     const status = local.sync?.status || 'local-only';
     if (status === 'local-only') return { status: 'local-only', documentId };
     if (status === 'conflict') return { status: 'conflict', documentId, ...local.sync.conflict };
+    if (status === 'error') return { status: 'error', documentId, error: local.sync.lastError || 'La sincronizzazione richiede un intervento.' };
     if (!SYNCABLE_STATES.has(status)) return { status: 'local-only', documentId };
 
     try {
@@ -269,7 +279,7 @@ export function createDraftSyncEngine({ product, store, remote, now = () => new 
 
       if (!remoteRecord) {
         if (baseVersion !== null) return markConflict(local, 'remote-deleted');
-        return pushLocal(local, null);
+        return await pushLocal(local, null);
       }
       const remoteVersion = normalizeVersion(remoteRecord.version);
       if (!remoteVersion) throw new Error('Il servizio remoto non ha restituito la versione della bozza.');
@@ -277,20 +287,29 @@ export function createDraftSyncEngine({ product, store, remote, now = () => new 
 
       const remoteChanged = remoteVersion !== baseVersion;
       if (remoteChanged && localChanged) return markConflict(local, 'both-sides-changed', remoteRecord);
-      if (remoteChanged) return pullRemote(local, remoteRecord);
+      if (remoteChanged) return await pullRemote(local, remoteRecord);
       if (!localChanged) {
         if (status !== 'synced') await markSynced(documentId, localRevision, remoteRecord);
         return { status: 'synced', direction: 'none', documentId, version: remoteVersion };
       }
-      return pushLocal(local, remoteVersion);
+      return await pushLocal(local, remoteVersion);
     } catch (error) {
       if (error instanceof DraftSyncConflictError || error?.code === 'DRAFT_SYNC_CONFLICT') {
         const latest = error.currentRecord || await remote.get({ product, documentId }).catch(() => null);
         return markConflict(local, 'remote-changed-during-sync', latest);
       }
       const message = String(error?.message || 'Errore di rete.').slice(0, 240);
-      await store.updateSyncState(documentId, { status: 'pending', lastError: message });
-      return { status: 'pending', documentId, error: message };
+      const code = Number(error?.status);
+      const retryable = !Number.isInteger(code) || [408, 425, 429].includes(code) || code >= 500;
+      const status = retryable ? 'pending' : 'error';
+      await store.updateSyncState(documentId, { status, lastError: message });
+      return {
+        status,
+        documentId,
+        error: message,
+        retryable,
+        ...(Number.isFinite(error?.retryAfterMs) ? { retryAfterMs: error.retryAfterMs } : {})
+      };
     }
   }
 

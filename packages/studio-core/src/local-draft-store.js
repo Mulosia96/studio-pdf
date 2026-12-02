@@ -113,7 +113,7 @@ function nextSyncState(previous) {
   const sync = previous?.sync || { status: 'local-only', remoteId: null, remoteVersion: null, lastSyncedAt: null, syncedLocalRevision: null };
   return {
     ...sync,
-    status: sync.status === 'synced' ? 'pending' : sync.status,
+    status: ['synced', 'error'].includes(sync.status) ? 'pending' : sync.status,
     lastError: null
   };
 }
@@ -306,7 +306,7 @@ export function createLocalDraftStore({ product, legacyKey }) {
     const allowed = new Set(['status', 'remoteId', 'remoteVersion', 'lastSyncedAt', 'syncedLocalRevision', 'lastError', 'conflict']);
     const entries = Object.entries(patch);
     if (entries.some(([key]) => !allowed.has(key))) throw new Error('Il campo di sincronizzazione non è supportato.');
-    if (patch.status && !['local-only', 'pending', 'synced', 'conflict'].includes(patch.status)) throw new Error('Stato di sincronizzazione non valido.');
+    if (patch.status && !['local-only', 'pending', 'synced', 'conflict', 'error'].includes(patch.status)) throw new Error('Stato di sincronizzazione non valido.');
 
     const current = await getDraftRecord(id);
     if (!current) return null;

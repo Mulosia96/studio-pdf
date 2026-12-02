@@ -7,6 +7,7 @@ import {
   createDraftSyncEngine,
   createHttpDraftSyncAdapter,
   DraftSyncConflictError,
+  DraftSyncHttpError,
   decodeDraftPayload,
   encodeDraftPayload
 } from '../src/draft-sync.js';
@@ -207,7 +208,8 @@ test('l’API HTTP usa bearer token e versioni ETag condizionali', async () => {
   const calls = [];
   const responses = [
     new Response(JSON.stringify({ documentId: 'draft-http', remoteId: 'draft-http', version: '3' }), { status: 200, headers: { etag: '"3"' } }),
-    new Response(JSON.stringify({ error: 'version_conflict', current: { version: '4' } }), { status: 409 })
+    new Response(JSON.stringify({ error: 'version_conflict', current: { version: '4' } }), { status: 409 }),
+    new Response(JSON.stringify({ error: 'rate_limit_exceeded' }), { status: 429, headers: { 'retry-after': '4' } })
   ];
   const adapter = createHttpDraftSyncAdapter({
     baseUrl: 'https://sync.example.test/',
@@ -220,7 +222,40 @@ test('l’API HTTP usa bearer token e versioni ETag condizionali', async () => {
   assert.equal(calls[0].options.headers['If-None-Match'], '*');
   await assert.rejects(() => adapter.put({ product: 'fogli', documentId: 'draft-http', title: 'Budget', content: {}, expectedVersion: '3' }), (error) => error instanceof DraftSyncConflictError);
   assert.equal(calls[1].options.headers['If-Match'], '"3"');
+  await assert.rejects(() => adapter.put({ product: 'fogli', documentId: 'draft-http', title: 'Budget', content: {}, expectedVersion: '4' }), (error) => {
+    assert.ok(error instanceof DraftSyncHttpError);
+    assert.equal(error.status, 429);
+    assert.equal(error.retryAfterMs, 4000);
+    return true;
+  });
   assert.throws(() => createHttpDraftSyncAdapter({ baseUrl: 'http://sync.example.test', getAccessToken: async () => 'x' }), /HTTPS/);
+});
+
+test('mantiene in coda gli errori temporanei e ferma quelli permanenti finché i dati cambiano', async () => {
+  const store = createLocalDraftStore({ product: 'documenti' });
+  const remote = makeRemote();
+  const successfulPut = remote.put.bind(remote);
+  const engine = createDraftSyncEngine({ product: 'documenti', store, remote });
+  await store.save({ documentId: 'draft-retry', body: 'Contenuto iniziale' });
+  await engine.enableSync('draft-retry');
+
+  remote.put = async () => { throw new DraftSyncHttpError(429, 'rate_limit_exceeded', null, 2500); };
+  const retryable = await engine.syncDocument('draft-retry');
+  assert.equal(retryable.status, 'pending');
+  assert.equal(retryable.retryable, true);
+  assert.equal(retryable.retryAfterMs, 2500);
+  assert.equal((await store.getDraftRecord('draft-retry')).sync.status, 'pending');
+
+  remote.put = async () => { throw new DraftSyncHttpError(413, 'payload_too_large'); };
+  const permanent = await engine.syncDocument('draft-retry');
+  assert.equal(permanent.status, 'error');
+  assert.equal(permanent.retryable, false);
+  assert.equal((await engine.syncDocument('draft-retry')).status, 'error');
+
+  remote.put = successfulPut;
+  await store.save({ documentId: 'draft-retry', body: 'Contenuto ridotto' });
+  assert.equal((await store.getDraftRecord('draft-retry')).sync.status, 'pending');
+  assert.equal((await engine.syncDocument('draft-retry')).status, 'synced');
 });
 
 test('sincronizza via HTTP reale con il server self-hosted e scarica su un altro archivio locale', async (t) => {
