@@ -513,7 +513,28 @@ function callFunction(name, args) {
     case 'ATAN2': return Math.atan2(numeric(0), numeric(1));
     case 'RADIANS': return numeric(0) * Math.PI / 180;
     case 'DEGREES': return numeric(0) * 180 / Math.PI;
-    case 'SUMPRODUCT': { const arrays = args.map((arg) => flatten([arg])); if (!arrays.length) return 0; const length = Math.min(...arrays.map((array) => array.length)); return Array.from({ length }, (_, index) => arrays.reduce((product, array) => product * numberValue(array[index]), 1)).reduce((sum, value) => sum + value, 0); }
+    case 'SUMPRODUCT': {
+      if (!args.length || args.length > 255) return '#VALUE!';
+      const shapeOf = (value) => {
+        if (isRange(value)) return [value.rows, value.cols];
+        if (!Array.isArray(value)) return [1, 1];
+        const nested = Array.isArray(value[0]);
+        const rows = nested ? value.length : 1;
+        const cols = nested ? (value[0]?.length || 0) : value.length;
+        if (nested && value.some((row) => !Array.isArray(row) || row.length !== cols)) return null;
+        return [rows, cols];
+      };
+      const shapes = args.map(shapeOf);
+      if (shapes.some((shape) => !shape || !Number.isInteger(shape[0]) || !Number.isInteger(shape[1]) || shape[0] < 1 || shape[1] < 1)) return '#VALUE!';
+      if (shapes.some(([rows, cols]) => rows !== shapes[0][0] || cols !== shapes[0][1])) return '#VALUE!';
+      const arrays = args.map((arg) => flatten([arg]));
+      const length = shapes[0][0] * shapes[0][1];
+      if (arrays.some((array) => array.length !== length)) return '#VALUE!';
+      return Array.from({ length }, (_value, index) => arrays.reduce((product, array) => {
+        const numericValue = numberValue(array[index]);
+        return product * (Number.isFinite(numericValue) ? numericValue : 0);
+      }, 1)).reduce((sum, value) => sum + value, 0);
+    }
     case 'PI': return Math.PI;
     case 'AND': return args.every(Boolean);
     case 'OR': return args.some(Boolean);

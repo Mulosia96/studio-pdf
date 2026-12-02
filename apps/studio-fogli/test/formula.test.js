@@ -80,6 +80,19 @@ test('MEDIA.PIÙ.SE calcola la media con più criteri e rifiuta intervalli di di
   assert.equal(evaluateFormula('=MAX.PIÙ.SE(B1:B4;A1:A3;"B*")', sheet), '#VALUE!');
 });
 
+test('MATR.SOMMA.PRODOTTO controlla la forma degli intervalli e ignora le voci non numeriche', () => {
+  const data = { cells: {
+    A1: { raw: '2' }, A2: { raw: 'testo' }, A3: { raw: '' }, A4: { raw: '5' },
+    B1: { raw: '10' }, B2: { raw: '3' }, B3: { raw: '7' }, B4: { raw: '4' },
+    C1: { raw: '1' }, C2: { raw: '2' }, C3: { raw: '3' }, C4: { raw: '4' }
+  } };
+  assert.equal(evaluateFormula('=MATR.SOMMA.PRODOTTO(A1:A4;B1:B4)', data), 40);
+  assert.equal(evaluateFormula('=MATR.SOMMA.PRODOTTO(A1:A4)', data), 7);
+  assert.equal(evaluateFormula('=MATR.SOMMA.PRODOTTO(A1:A4;B1:B3)', data), '#VALUE!');
+  assert.equal(evaluateFormula('=MATR.SOMMA.PRODOTTO(A1:B2;A1:D1)', data), '#VALUE!');
+  assert.equal(evaluateFormula('=MATR.SOMMA.PRODOTTO()', data), '#VALUE!');
+});
+
 test('INDICE valida gli indici senza clamping e accetta righe o colonne bidimensionali', () => {
   assert.equal(evaluateFormula('=INDICE(A1:B4;2;2)', sheet), 200);
   assert.equal(evaluateFormula('=INDICE(A1:A4;3)', sheet), 'Beta');
@@ -204,6 +217,10 @@ test('le nuove funzioni conservano i nomi italiani nei calcoli e nei file XLSX',
   const averages = fromOfficeFormula('AVERAGEIFS(B1:B4,A1:A4,"Beta",B1:B4,">100")');
   assert.equal(averages, 'MEDIA.PIÙ.SE(B1:B4;A1:A4;"Beta";B1:B4;">100")');
   assert.equal(toOfficeFormula(averages), 'AVERAGEIFS(B1:B4,A1:A4,"Beta",B1:B4,">100")');
+
+  const sumproduct = fromOfficeFormula('SUMPRODUCT(B1:B4,D1:D4)');
+  assert.equal(sumproduct, 'MATR.SOMMA.PRODOTTO(B1:B4;D1:D4)');
+  assert.equal(toOfficeFormula(sumproduct), 'SUMPRODUCT(B1:B4,D1:D4)');
 
   const statistics = fromOfficeFormula('SUMSQ(B1:B4)+STDEV.P(B1:B4)+PERCENTILE.INC(B1:B4,0.5)+MODE.SNGL(A1:A4)');
   assert.equal(statistics, 'SOMMA.Q(B1:B4)+DEV.ST.P(B1:B4)+INC.PERCENTILE(B1:B4;0,5)+MODA.SNGL(A1:A4)');
