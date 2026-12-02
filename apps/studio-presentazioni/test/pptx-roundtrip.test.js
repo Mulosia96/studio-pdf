@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { DOMParser as XmlDomParser } from '@xmldom/xmldom';
 import { inspectPptxRoundTrip, pptxExportWarning } from '../src/renderer/src/pptx-roundtrip.js';
@@ -76,6 +77,49 @@ test('importa ed esporta una fixture PPTX con testo, forma e immagine PNG', asyn
   assert.equal(objects[2].data, 'data:image/png;base64,' + png);
   assert.equal(objects[2].hyperlink, 'mailto:studio@example.com');
   assert.equal(imported.importWarnings.some((warning) => /collegamenti ipertestuali/.test(warning)), false);
+});
+
+test('importa un PPTX Strict con namespace OOXML non transitional', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rS8AAAAASUVORK5CYII=';
+  const source = await exportPptx({
+    name: 'Strict',
+    slides: [{ id: 'strict-slide', background: '#ffffff', objects: [
+      { id: 'strict-text', type: 'text', text: 'Strict Office', x: 10, y: 15, w: 40, h: 20, hyperlink: 'https://example.com' },
+      { id: 'strict-shape', type: 'shape', shape: 'ellipse', x: 60, y: 40, w: 20, h: 15 },
+      { id: 'strict-image', type: 'image', data: 'data:image/png;base64,' + png, x: 2, y: 3, w: 12, h: 8 }
+    ] }]
+  });
+  const archive = await JSZip.loadAsync(new Uint8Array(await source.arrayBuffer()));
+  const namespaces = [
+    ['http://schemas.openxmlformats.org/drawingml/2006/main', 'http://purl.oclc.org/ooxml/drawingml/main'],
+    ['http://schemas.openxmlformats.org/presentationml/2006/main', 'http://purl.oclc.org/ooxml/presentationml/main'],
+    ['http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'http://purl.oclc.org/ooxml/officeDocument/relationships'],
+    ['http://schemas.openxmlformats.org/package/2006/relationships', 'http://purl.oclc.org/ooxml/package/relationships']
+  ];
+  for (const [path, entry] of Object.entries(archive.files)) {
+    if (entry.dir || !/(?:\.xml|\.rels)$/i.test(path)) continue;
+    let xml = await entry.async('text');
+    for (const [transitional, strict] of namespaces) xml = xml.replaceAll(transitional, strict);
+    archive.file(path, xml);
+  }
+
+  const strictBytes = await archive.generateAsync({ type: 'uint8array' });
+  const imported = await importPptx(new File([strictBytes], 'Strict.pptx'));
+  const objects = imported.slides[0].objects;
+  assert.equal(imported.slides.length, 1);
+  assert.equal(objects[0].text, 'Strict Office');
+  assert.equal(objects[0].hyperlink, 'https://example.com/');
+  assert.equal(objects[1].shape, 'ellipse');
+  assert.equal(objects[2].type, 'image');
+});
+
+test('importa le diapositive del campione PPTX Strict e segnala i grafici non conservati', async () => {
+  const bytes = await readFile(new URL('../../../test/fixtures/office-samples/openxml-2d-area-chart.pptx', import.meta.url));
+  const imported = await importPptx(new File([bytes], '2D-Area-Strict.pptx'));
+
+  assert.equal(imported.slides.length, 3);
+  assert.ok(imported.importWarnings.some((warning) => /Grafici/.test(warning)));
+  assert.ok(imported.importWarnings.some((warning) => /16:9/.test(warning)));
 });
 
 test('mantiene ordine, sfondo e testo di più diapositive nel round-trip', async () => {

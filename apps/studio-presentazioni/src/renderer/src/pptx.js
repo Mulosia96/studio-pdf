@@ -6,16 +6,37 @@ const NS = {
   p: 'http://schemas.openxmlformats.org/presentationml/2006/main',
   r: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
 };
+const STRICT_NS = {
+  a: 'http://purl.oclc.org/ooxml/drawingml/main',
+  p: 'http://purl.oclc.org/ooxml/presentationml/main',
+  r: 'http://purl.oclc.org/ooxml/officeDocument/relationships',
+};
+const NS_ALIASES = new Map([
+  [NS.a, [NS.a, STRICT_NS.a]],
+  [NS.p, [NS.p, STRICT_NS.p]],
+  [NS.r, [NS.r, STRICT_NS.r]],
+]);
 const EMU = 914400;
 
 function xmlDoc(text) {
   return new DOMParser().parseFromString(text, 'application/xml');
 }
 function descendants(node, name, ns = NS.a) {
-  return Array.from(node?.getElementsByTagNameNS(ns, name) || []);
+  if (!node) return [];
+  const namespaces = NS_ALIASES.get(ns) || [ns];
+  const matches = namespaces.flatMap((namespace) => Array.from(node.getElementsByTagNameNS(namespace, name) || []));
+  return matches.length ? matches : Array.from(node.getElementsByTagName('*') || []).filter((element) => element.localName === name);
 }
 function first(node, name, ns = NS.a) {
   return descendants(node, name, ns)[0] || null;
+}
+function relationshipAttribute(node, name) {
+  if (!node) return '';
+  for (const namespace of NS_ALIASES.get(NS.r)) {
+    const value = node.getAttributeNS(namespace, name);
+    if (value) return value;
+  }
+  return node.getAttribute(`r:${name}`) || '';
 }
 function relsMap(xml) {
   const doc = xmlDoc(xml);
@@ -89,7 +110,7 @@ export async function importPptx(file) {
   const importedXml = [presXml];
   let unsupportedHyperlinks = false;
   for (let i = 0; i < slideIds.length; i++) {
-    const relId = slideIds[i].getAttributeNS(NS.r, 'id');
+    const relId = relationshipAttribute(slideIds[i], 'id');
     const slidePath = relativePath('ppt/presentation.xml', rels[relId] || 'slides/slide' + (i + 1) + '.xml');
     const slideEntry = zip.file(slidePath);
     if (!slideEntry) continue;
@@ -109,7 +130,7 @@ export async function importPptx(file) {
     const readShapeHyperlink = (nonVisual) => {
       const link = first(nonVisual, 'hlinkClick', NS.a);
       if (!link) return null;
-      const relId = link.getAttributeNS(NS.r, 'id');
+      const relId = relationshipAttribute(link, 'id');
       const target = safeHyperlink(slideRels[relId]);
       if (target) {
         supportedHyperlinks.add(link);
@@ -146,7 +167,7 @@ export async function importPptx(file) {
     for (const pic of descendants(tree, 'pic', NS.p)) {
       const hyperlink = readShapeHyperlink(first(pic, 'nvPicPr', NS.p));
       const blip = first(pic, 'blip');
-      const rid = blip?.getAttributeNS(NS.r, 'embed');
+      const rid = relationshipAttribute(blip, 'embed');
       const target = slideRels[rid];
       const path = target && relativePath(slidePath, target);
       const media = path && zip.file(path);

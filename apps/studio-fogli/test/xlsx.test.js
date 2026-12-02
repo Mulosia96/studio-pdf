@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { DOMParser as XmlDomParser } from '@xmldom/xmldom';
 import JSZip from 'jszip';
@@ -148,6 +149,17 @@ test('importa stringhe condivise e rich text nel formato OOXML standard', async 
   const imported = await readXlsx(new File([fixture], 'SharedStrings.xlsx'));
   assert.equal(imported.sheets[0].cells.A1.raw, 'Studio Excel');
   assert.deepEqual(imported.conversionWarnings, []);
+});
+
+test('importa il campione XLSX MIT con fogli e parti avanzate rilevate', async () => {
+  const bytes = await readFile(new URL('../../../test/fixtures/office-samples/microsoft-sales-template.xlsx', import.meta.url));
+  const imported = await readXlsx(new File([bytes], 'SalesTemplate.xlsx'));
+
+  assert.deepEqual(imported.sheets.map((sheet) => sheet.name), ['Template', 'Output', 'Sheet1']);
+  assert.ok(imported.sheets.some((sheet) => Object.keys(sheet.cells).length > 0));
+  assert.match(imported.conversionWarnings.join(' '), /formattazione condizionale/);
+  assert.match(imported.conversionWarnings.join(' '), /tabelle Excel/);
+  assert.match(imported.conversionWarnings.join(' '), /grafici o immagini/);
 });
 
 test('protegge il CSV da formule importate mantenendo i numeri negativi', () => {

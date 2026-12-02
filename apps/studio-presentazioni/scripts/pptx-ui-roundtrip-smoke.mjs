@@ -137,7 +137,7 @@ try {
   let ready = false;
   const readyDeadline = Date.now() + 30000;
   while (!ready && Date.now() < readyDeadline) {
-    ready = await evaluate("document.readyState === 'complete' && Boolean(document.querySelector('#pptxInput') && document.querySelector('#slideStage'))").catch(() => false);
+    ready = await evaluate("document.readyState === 'complete' && Boolean(document.querySelector('#pptxInput') && document.querySelector('#slideStage .slide-object'))").catch(() => false);
     if (!ready) await delay(150);
   }
   assert.equal(ready, true, "Studio Presentazioni deve caricare l'editor e l'input PPTX.");
@@ -149,13 +149,13 @@ try {
     "  const stage = document.querySelector('#slideStage');",
     "  let importedText = '';",
     "  let objectNode = null;",
-    "  for (let attempt = 0; attempt < 120; attempt++) {",
+    "  for (let attempt = 0; attempt < 300; attempt++) {",
     "    objectNode = stage.querySelector('.slide-object.text');",
     "    importedText = objectNode?.innerText ?? '';",
     "    if (importedText.includes(original)) break;",
     "    await new Promise(resolve => setTimeout(resolve, 100));",
     "  }",
-    "  if (!importedText.includes(original)) return { importTimedOut: true, readyState: document.readyState, slideText: stage.innerText, toast: document.querySelector('#toast')?.textContent };",
+    "  if (!importedText.includes(original)) return { importTimedOut: true, readyState: document.readyState, slideText: stage.innerText, toast: document.querySelector('#toast')?.textContent, lastToast: window.__lastPptxToast || '', changeCount: window.__pptxChangeCount || 0, inputType: document.querySelector('#pptxInput')?.type || '', inputFiles: Array.from(document.querySelector('#pptxInput')?.files || [], file => ({ name: file.name, size: file.size })), status: document.querySelector('#statusMessage')?.textContent || '' };",
     "  objectNode.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));",
     "  const textInput = document.querySelector('#objectText');",
     "  if (textInput.disabled) throw new Error('La selezione dell’oggetto non ha attivato l’inspector del testo.');",
@@ -187,7 +187,7 @@ try {
     "  }",
     "  if (window.__pptxDownload?.error) throw new Error(window.__pptxDownload.error);",
     "  if (!window.__pptxDownload?.base64) throw new Error('Il pulsante Esporta PPTX non ha prodotto un file scaricabile.');",
-    "  return { importedText, afterEdit, importedShapeCount, importedImageCount, importedSlideCount, fileName: window.__pptxDownload.name, pptxBase64: window.__pptxDownload.base64 };",
+    "  return { importedText, afterEdit, importedShapeCount, importedImageCount, importedSlideCount, changeCount: window.__pptxChangeCount, fileName: window.__pptxDownload.name, pptxBase64: window.__pptxDownload.base64 };",
     "})()"
   ].join("\n");
 
@@ -195,8 +195,11 @@ try {
   const documentNode = await send("DOM.getDocument", { depth: -1 });
   const inputNode = await send("DOM.querySelector", { nodeId: documentNode.result.root.nodeId, selector: "#pptxInput" });
   if (!inputNode.result.nodeId) throw new Error("Input PPTX non trovato nel renderer.");
+  await evaluate("(() => { const toast = document.querySelector('#toast'); new MutationObserver(() => { const message = toast?.textContent?.trim(); if (message) window.__lastPptxToast = message; }).observe(toast, { childList: true, characterData: true, subtree: true }); window.__pptxChangeCount = 0; document.querySelector('#pptxInput').addEventListener('change', () => { window.__pptxChangeCount += 1; }); })()");
   await send("DOM.setFileInputFiles", { files: [join(userData, "pptx-ui-fixture.pptx")], nodeId: inputNode.result.nodeId });
-  await evaluate("document.querySelector('#pptxInput').dispatchEvent(new Event('change', { bubbles: true }))");
+  if (!await evaluate("window.__pptxChangeCount")) {
+    await evaluate("document.querySelector('#pptxInput').dispatchEvent(new Event('change', { bubbles: true }))");
+  }
 
   const result = await evaluate(expression);
   if (result?.importTimedOut) throw new Error("Diagnostica import PPTX: " + JSON.stringify(result));
@@ -205,6 +208,7 @@ try {
   assert.equal(result?.importedShapeCount, 1, "La forma deve essere importata nella slide.");
   assert.equal(result?.importedImageCount, 1, "L’immagine PNG deve essere importata nella slide.");
   assert.equal(result?.importedSlideCount, 2, "La presentazione deve importare entrambe le slide.");
+  assert.equal(result?.changeCount, 1, "La selezione del file deve attivare un solo import PPTX.");
   assert.equal(result?.fileName, "pptx-ui-fixture.pptx", "L’export deve mantenere il nome del file.");
   const exported = Buffer.from(result.pptxBase64, "base64");
   const zip = await JSZip.loadAsync(exported);

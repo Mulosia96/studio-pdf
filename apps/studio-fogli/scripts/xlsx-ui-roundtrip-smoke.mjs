@@ -125,15 +125,18 @@ try {
     const documentNode = await send("DOM.getDocument", { depth: -1 });
     const inputNode = await send("DOM.querySelector", { nodeId: documentNode.result.root.nodeId, selector });
     if (!inputNode.result.nodeId) throw new Error("Input file non trovato per la riapertura in Studio.");
+    await evaluate("(() => { window.__xlsxChangeCount = 0; document.querySelector(" + JSON.stringify(selector) + ").addEventListener('change', () => { window.__xlsxChangeCount += 1; }); })()");
     await send("DOM.setFileInputFiles", { files: [filePath], nodeId: inputNode.result.nodeId });
-    await evaluate("document.querySelector(" + JSON.stringify(selector) + ").dispatchEvent(new Event('change', { bubbles: true }))");
+    if (!await evaluate("window.__xlsxChangeCount")) {
+      await evaluate("document.querySelector(" + JSON.stringify(selector) + ").dispatchEvent(new Event('change', { bubbles: true }))");
+    }
   };
 
 
   let ready = false;
   const readyDeadline = Date.now() + 30000;
   while (!ready && Date.now() < readyDeadline) {
-    ready = await evaluate("document.readyState === 'complete' && Boolean(document.querySelector('#fileInput') && document.querySelector('#gridHost'))").catch(() => false);
+    ready = await evaluate("document.readyState === 'complete' && Boolean(document.querySelector('#fileInput') && document.querySelector('#gridHost [data-address]'))").catch(() => false);
     if (!ready) await delay(150);
   }
   assert.equal(ready, true, "Studio Fogli deve caricare la griglia e l'input XLSX.");
@@ -191,8 +194,11 @@ try {
   const documentNode = await send("DOM.getDocument", { depth: -1 });
   const inputNode = await send("DOM.querySelector", { nodeId: documentNode.result.root.nodeId, selector: "#fileInput" });
   if (!inputNode.result.nodeId) throw new Error("Input file XLSX non trovato nel renderer.");
+  await evaluate("(() => { window.__xlsxChangeCount = 0; document.querySelector('#fileInput').addEventListener('change', () => { window.__xlsxChangeCount += 1; }); })()");
   await send("DOM.setFileInputFiles", { files: [join(userData, "xlsx-ui-fixture.xlsx")], nodeId: inputNode.result.nodeId });
-  await evaluate("document.querySelector('#fileInput').dispatchEvent(new Event('change', { bubbles: true }))");
+  if (!await evaluate("window.__xlsxChangeCount")) {
+    await evaluate("document.querySelector('#fileInput').dispatchEvent(new Event('change', { bubbles: true }))");
+  }
 
   const result = await evaluate(expression);
   if (result?.importTimedOut) throw new Error("Diagnostica import XLSX: " + JSON.stringify(result));

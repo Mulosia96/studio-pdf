@@ -130,8 +130,11 @@ try {
     const documentNode = await send("DOM.getDocument", { depth: -1 });
     const inputNode = await send("DOM.querySelector", { nodeId: documentNode.result.root.nodeId, selector });
     if (!inputNode.result.nodeId) throw new Error("Input file non trovato per la riapertura in Studio.");
+    await evaluate("(() => { window.__docxChangeCount = 0; document.querySelector(" + JSON.stringify(selector) + ").addEventListener('change', () => { window.__docxChangeCount += 1; }); })()");
     await send("DOM.setFileInputFiles", { files: [filePath], nodeId: inputNode.result.nodeId });
-    await evaluate("document.querySelector(" + JSON.stringify(selector) + ").dispatchEvent(new Event('change', { bubbles: true }))");
+    if (!await evaluate("window.__docxChangeCount")) {
+      await evaluate("document.querySelector(" + JSON.stringify(selector) + ").dispatchEvent(new Event('change', { bubbles: true }))");
+    }
   };
 
 
@@ -241,6 +244,15 @@ try {
   assert.equal(reopened.pageSize, "A4", "Il formato pagina deve sopravvivere al round-trip UI.");
   assert.equal(reopened.orientation, "landscape", "L’orientamento deve sopravvivere al round-trip UI.");
   assert.equal(reopened.margins, "narrow", "I margini devono sopravvivere al round-trip UI.");
+  const officeSamplePath = join(repoRoot, "test", "fixtures", "office-samples", "microsoft-sample-rich-content.docx");
+  await reimportFile("#documentInput", officeSamplePath);
+  const officeSample = await evaluate("(async () => { for (let attempt = 0; attempt < 120; attempt++) { const editor = document.querySelector('#editor'); const text = editor?.innerText || ''; const project = document.querySelector('#projectLabel')?.textContent || ''; if (text.includes('This text has formatting directly applied') && editor.querySelector('img')) return { project, hasMarker: true, headings: editor.querySelectorAll('h1,h2,h3').length, images: editor.querySelectorAll('img').length, tables: editor.querySelectorAll('table').length }; await new Promise(resolve => setTimeout(resolve, 100)); } const editor = document.querySelector('#editor'); return { project: document.querySelector('#projectLabel')?.textContent || '', hasMarker: (editor?.innerText || '').includes('This text has formatting directly applied'), textStart: (editor?.innerText || '').slice(0, 180), headings: editor?.querySelectorAll('h1,h2,h3').length || 0, images: editor?.querySelectorAll('img').length || 0, tables: editor?.querySelectorAll('table').length || 0 }; })()");
+  assert.equal(officeSample.hasMarker, true, "Il campione Office DOCX deve aprirsi nell’editor. Diagnostica: " + JSON.stringify(officeSample));
+  assert.ok(officeSample.headings > 0, "Le intestazioni del campione Office devono restare riconoscibili.");
+  assert.ok(officeSample.images > 0, "Le immagini del campione Office devono essere importate.");
+  assert.ok(officeSample.tables > 0, "Le tabelle del campione Office devono essere importate.");
+  const conversionCheck = await evaluate("(async () => { window.__docxConversionWarning = ''; window.confirm = (message) => { window.__docxConversionWarning = message; return false; }; document.querySelector('#saveButton').click(); for (let attempt = 0; attempt < 100; attempt++) { if (window.__docxConversionWarning) break; await new Promise(resolve => setTimeout(resolve, 50)); } return { warning: window.__docxConversionWarning, status: document.querySelector('#statusMessage')?.textContent, editorClass: document.querySelector('#editor')?.className }; })()");
+  assert.match(conversionCheck.warning, /grafici|diagrammi|oggetti incorporati/i, "Prima di esportare il campione Office deve avvisare degli oggetti complessi non conservati. Diagnostica: " + JSON.stringify(conversionCheck));
   console.log("Studio Documenti DOCX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);
