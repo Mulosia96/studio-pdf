@@ -87,6 +87,7 @@ export async function importPptx(file) {
   const slideIds = descendants(pres, 'sldId', NS.p);
   const slides = [];
   const importedXml = [presXml];
+  let unsupportedHyperlinks = false;
   for (let i = 0; i < slideIds.length; i++) {
     const relId = slideIds[i].getAttributeNS(NS.r, 'id');
     const slidePath = relativePath('ppt/presentation.xml', rels[relId] || 'slides/slide' + (i + 1) + '.xml');
@@ -97,14 +98,31 @@ export async function importPptx(file) {
     const slideDoc = xmlDoc(slideXml);
     const slideRelPath = slidePath.replace(/([^/]+)\.xml$/, '_rels/$1.xml.rels');
     const slideRelEntry = zip.file(slideRelPath);
-    const slideRels = slideRelEntry ? relsMap(await slideRelEntry.async('text')) : {};
+    const slideRelXml = slideRelEntry ? await slideRelEntry.async('text') : '';
+    const slideRels = slideRelXml ? relsMap(slideRelXml) : {};
     const tree = first(slideDoc, 'spTree', NS.p);
     const bg = first(slideDoc, 'bg', NS.p);
     const bgColor = colorFrom(bg || slideDoc, '#f4f7fb');
     const objects = [];
+    const supportedHyperlinks = new Set();
+    const supportedHyperlinkRelIds = new Set();
+    const readShapeHyperlink = (nonVisual) => {
+      const link = first(nonVisual, 'hlinkClick', NS.a);
+      if (!link) return null;
+      const relId = link.getAttributeNS(NS.r, 'id');
+      const target = safeHyperlink(slideRels[relId]);
+      if (target) {
+        supportedHyperlinks.add(link);
+        supportedHyperlinkRelIds.add(relId);
+        return target;
+      }
+      unsupportedHyperlinks = true;
+      return null;
+    };
     for (const sp of descendants(tree, 'sp', NS.p)) {
       const nv = first(sp, 'nvSpPr', NS.p);
       if (first(nv, 'ph', NS.p)) continue;
+      const hyperlink = readShapeHyperlink(nv);
       const props = first(sp, 'spPr', NS.p);
       const preset = first(props, 'prstGeom')?.getAttribute('prst') || 'rect';
       const body = first(sp, 'txBody', NS.p);
@@ -122,9 +140,11 @@ export async function importPptx(file) {
         fill: fillNode ? colorFrom(props, '#dce8fa') : '#dce8fa',
         transparent: !fillNode, fontSize: Math.max(12, Math.min(68, fontSize)),
         align: align === 'ctr' ? 'center' : align === 'r' ? 'right' : 'left',
+        ...(hyperlink ? { hyperlink } : {}),
       });
     }
     for (const pic of descendants(tree, 'pic', NS.p)) {
+      const hyperlink = readShapeHyperlink(first(pic, 'nvPicPr', NS.p));
       const blip = first(pic, 'blip');
       const rid = blip?.getAttributeNS(NS.r, 'embed');
       const target = slideRels[rid];
@@ -139,36 +159,58 @@ export async function importPptx(file) {
         reader.readAsDataURL(blob);
       });
       const xfrm = first(pic, 'xfrm');
-      objects.push({ id: crypto.randomUUID(), type: 'image', data, ...shapeGeometry(xfrm || pic, width, height), alt: first(pic, 'cNvPr', NS.p)?.getAttribute('descr') || 'Immagine' });
+      objects.push({ id: crypto.randomUUID(), type: 'image', data, ...shapeGeometry(xfrm || pic, width, height), alt: first(pic, 'cNvPr', NS.p)?.getAttribute('descr') || 'Immagine', ...(hyperlink ? { hyperlink } : {}) });
+    }
+    if (descendants(slideDoc, 'hlinkHover', NS.a).length) unsupportedHyperlinks = true;
+    if (descendants(slideDoc, 'hlinkClick', NS.a).some((link) => !supportedHyperlinks.has(link))) unsupportedHyperlinks = true;
+    if (slideRelXml) {
+      const relDocument = xmlDoc(slideRelXml);
+      const hyperlinkRelationships = Array.from(relDocument.getElementsByTagName('Relationship'))
+        .filter((relationship) => /\/hyperlink$/i.test(relationship.getAttribute('Type') || ''));
+      if (hyperlinkRelationships.some((relationship) => !supportedHyperlinkRelIds.has(relationship.getAttribute('Id')))) unsupportedHyperlinks = true;
     }
     slides.push({ id: crypto.randomUUID(), background: bgColor, notes: '', objects: objects.length ? objects : [] });
   }
   if (!slides.length) throw new Error('Non ho trovato diapositive leggibili nel file.');
   const relationshipXml = await Promise.all(Object.values(zip.files).filter((entry) => !entry.dir && /\.rels$/i.test(entry.name)).map((entry) => entry.async('text')));
-  const importWarnings = inspectPptxRoundTrip({ paths: Object.keys(zip.files), xml: [...importedXml, ...relationshipXml].join('\n'), width, height });
+  const importWarnings = inspectPptxRoundTrip({ paths: Object.keys(zip.files), xml: [...importedXml, ...relationshipXml].join('\n'), width, height, preservedHyperlinks: !unsupportedHyperlinks });
   return { name: file.name.replace(/\.pptx$/i, '') || 'Presentazione importata', slides, sourceFormat: 'pptx', importWarnings };
 }
 
 function esc(value) {
   return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
+function safeHyperlink(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (!['http:', 'https:', 'mailto:'].includes(url.protocol)) return null;
+    if ((url.protocol === 'http:' || url.protocol === 'https:') && (url.username || url.password)) return null;
+    return url.href;
+  } catch { return null; }
+}
 function rgb(hex) { return (hex || '#172235').replace('#', '').toUpperCase(); }
 function xfrm(obj) {
   const rotation = Number(obj.rotation) ? ' rot="' + Math.round(Number(obj.rotation) * 60000) + '"' : '';
   return '<a:xfrm' + rotation + '><a:off x="' + Math.round((obj.x || 0) / 100 * 13.333333 * EMU) + '" y="' + Math.round((obj.y || 0) / 100 * 7.5 * EMU) + '"/><a:ext cx="' + Math.round((obj.w || 20) / 100 * 13.333333 * EMU) + '" cy="' + Math.round((obj.h || 15) / 100 * 7.5 * EMU) + '"/></a:xfrm>';
 }
-function shapeXml(obj, index) {
+function shapeXml(obj, index, hyperlinkRelId) {
   const preset = ({ ellipse: 'ellipse', triangle: 'triangle', arrow: 'rightArrow', diamond: 'diamond', star: 'star5' })[obj.shape] || 'rect';
   const fill = obj.transparent ? '<a:noFill/>' : '<a:solidFill><a:srgbClr val="' + rgb(obj.fill) + '"/></a:solidFill>';
   const align = obj.align === 'center' ? 'ctr' : obj.align === 'right' ? 'r' : obj.align === 'justify' ? 'just' : 'l';
   const text = obj.text ? '<p:txBody><a:bodyPr wrap="square" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="' + align + '"/><a:r><a:rPr lang="it-IT" sz="' + Math.round((obj.fontSize || 28) * 100) + '" dirty="0"' + (obj.bold ? ' b="1"' : '') + (obj.italic ? ' i="1"' : '') + (obj.underline ? ' u="sng"' : '') + '><a:solidFill><a:srgbClr val="' + rgb(obj.color) + '"/></a:solidFill><a:latin typeface="' + esc(obj.fontFamily || 'Aptos') + '"/></a:rPr><a:t>' + esc(obj.text) + '</a:t></a:r><a:endParaRPr lang="it-IT"/></a:p></p:txBody>' : '';
-  return '<p:sp><p:nvSpPr><p:cNvPr id="' + index + '" name="Oggetto ' + index + '"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>' + xfrm(obj) + '<a:prstGeom prst="' + preset + '"><a:avLst/></a:prstGeom>' + fill + '<a:ln w="19050"><a:solidFill><a:srgbClr val="' + rgb(obj.color || '#3478f6') + '"/></a:solidFill></a:ln></p:spPr>' + text + '</p:sp>';
+  const hyperlink = hyperlinkRelId ? '<a:hlinkClick r:id="' + hyperlinkRelId + '"/>' : '';
+  return '<p:sp><p:nvSpPr><p:cNvPr id="' + index + '" name="Oggetto ' + index + '">' + hyperlink + '</p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>' + xfrm(obj) + '<a:prstGeom prst="' + preset + '"><a:avLst/></a:prstGeom>' + fill + '<a:ln w="19050"><a:solidFill><a:srgbClr val="' + rgb(obj.color || '#3478f6') + '"/></a:solidFill></a:ln></p:spPr>' + text + '</p:sp>';
 }
-function imageXml(obj, index, relId) {
-  return '<p:pic><p:nvPicPr><p:cNvPr id="' + index + '" name="Immagine ' + index + '"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="' + relId + '"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>' + xfrm(obj) + '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
+function imageXml(obj, index, imageRelId, hyperlinkRelId) {
+  const hyperlink = hyperlinkRelId ? '<a:hlinkClick r:id="' + hyperlinkRelId + '"/>' : '';
+  return '<p:pic><p:nvPicPr><p:cNvPr id="' + index + '" name="Immagine ' + index + '">' + hyperlink + '</p:cNvPr><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="' + imageRelId + '"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>' + xfrm(obj) + '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
 }
-function slideXml(slide, index, mediaIds) {
-  const contents = slide.objects.map((obj, j) => obj.type === 'image' ? imageXml(obj, j + 2, mediaIds[j]) : shapeXml(obj, j + 2)).join('');
+function slideXml(slide, index, objectRelationships) {
+  const contents = slide.objects.map((obj, j) => obj.type === 'image'
+    ? imageXml(obj, j + 2, objectRelationships[j]?.image, objectRelationships[j]?.hyperlink)
+    : shapeXml(obj, j + 2, objectRelationships[j]?.hyperlink)).join('');
   const transition = slide.transition === 'fade' ? '<p:transition spd="med"><p:fade/></p:transition>' : slide.transition === 'slide' ? '<p:transition spd="med"><p:push dir="l"/></p:transition>' : slide.transition === 'zoom' ? '<p:transition spd="med"><p:zoom/></p:transition>' : '';
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld xmlns:a="' + NS.a + '" xmlns:r="' + NS.r + '" xmlns:p="' + NS.p + '" showMasterSp="0"><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="' + rgb(slide.background) + '"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>' + contents + '</p:spTree></p:cSld>' + transition + '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>';
 }
@@ -194,22 +236,32 @@ export async function exportPptx(presentation) {
   zip.file('ppt/theme/theme1.xml', common.theme);
   presentation.slides.forEach((slide, i) => {
     const rels = [];
-    const mediaIds = [];
+    const objectRelationships = slide.objects.map(() => ({}));
+    let nextRelationship = 2;
     for (const [j, obj] of slide.objects.entries()) {
-      if (obj.type !== 'image') { mediaIds[j] = null; continue; }
-      const match = /^data:(image\/(?:png|jpeg|jpg|webp));base64,(.*)$/i.exec(obj.data || '');
-      if (!match) { mediaIds[j] = null; continue; }
-      const mime = match[1].toLowerCase();
-      const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
-      const rel = 'rId' + (j + 2);
-      const path = 'ppt/media/image' + (i + 1) + '-' + (j + 1) + '.' + ext;
-      zip.file(path, match[2], { base64: true });
-      rels.push('<Relationship Id="' + rel + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/' + path.split('/').pop() + '"/>');
-      mediaIds[j] = rel;
+      if (obj.type === 'image') {
+        const match = /^data:(image\/(?:png|jpeg|jpg|webp));base64,(.*)$/i.exec(obj.data || '');
+        if (match) {
+          const mime = match[1].toLowerCase();
+          const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+          const rel = 'rId' + nextRelationship++;
+          const path = 'ppt/media/image' + (i + 1) + '-' + (j + 1) + '.' + ext;
+          zip.file(path, match[2], { base64: true });
+          rels.push('<Relationship Id="' + rel + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/' + path.split('/').pop() + '"/>');
+          objectRelationships[j].image = rel;
+        }
+      }
+      const hyperlink = safeHyperlink(obj.hyperlink);
+      if (hyperlink) {
+        const rel = 'rId' + nextRelationship++;
+        rels.push('<Relationship Id="' + rel + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="' + esc(hyperlink) + '" TargetMode="External"/>');
+        objectRelationships[j].hyperlink = rel;
+      }
     }
-    zip.file('ppt/slides/slide' + (i + 1) + '.xml', slideXml(slide, i, mediaIds));
+    zip.file('ppt/slides/slide' + (i + 1) + '.xml', slideXml(slide, i, objectRelationships));
     zip.file('ppt/slides/_rels/slide' + (i + 1) + '.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>' + rels.join('') + '</Relationships>');
   });
   return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', compression: 'DEFLATE' });
 }
+
 

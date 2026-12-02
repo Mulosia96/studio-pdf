@@ -1,4 +1,4 @@
-export function inspectPptxRoundTrip({ paths = [], xml = '', width = 16, height = 9 } = {}) {
+export function inspectPptxRoundTrip({ paths = [], xml = '', width = 16, height = 9, preservedHyperlinks = false } = {}) {
   const packagePaths = paths.map((path) => String(path).toLowerCase());
   const warnings = [];
   const add = (message) => { if (!warnings.includes(message)) warnings.push(message); };
@@ -17,7 +17,7 @@ export function inspectPptxRoundTrip({ paths = [], xml = '', width = 16, height 
   if (/<a:(?:audio|video)|<p:media\b/i.test(xml) || hasPath(/^ppt\/media\/.*\.(?:mp3|wav|m4a|aac|mp4|mov|webm)$/i)) {
     add('Audio e video incorporati non sono importati nella timeline delle slide.');
   }
-  if (/<a:hlinkClick\b|<a:hlinkHover\b|relationship[^>]+type="[^"]*\/hyperlink/i.test(xml)) {
+  if (!preservedHyperlinks && /<a:hlinkClick\b|<a:hlinkHover\b|relationship[^>]+type="[^"]*\/hyperlink/i.test(xml)) {
     add('I collegamenti ipertestuali non sono conservati nella copia esportata.');
   }
   if (/<p:grpSp\b/i.test(xml)) add('I gruppi di forme vengono appiattiti e possono perdere struttura e disposizione.');
@@ -40,3 +40,4 @@ export function pptxExportWarning(warnings = []) {
   const extra = extraCount ? '\n• Altri ' + extraCount + ' elementi rilevati.' : '';
   return 'L’esportazione crea una nuova presentazione PPTX e non conserva integralmente il pacchetto originale. Controlla la copia in PowerPoint o LibreOffice.\n\n' + specific + extra + '\n\nContinuare con l’esportazione?';
 }
+

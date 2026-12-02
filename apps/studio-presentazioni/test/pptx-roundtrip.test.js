@@ -59,9 +59,9 @@ test('importa ed esporta una fixture PPTX con testo, forma e immagine PNG', asyn
       id: 'slide-1',
       background: '#ffffff',
       objects: [
-        { id: 'text-1', type: 'text', text: 'Contenuto modificato', x: 10, y: 15, w: 40, h: 20, fontSize: 30, bold: true },
-        { id: 'shape-1', type: 'shape', shape: 'ellipse', x: 60, y: 40, w: 20, h: 15, fill: '#ffcc00' },
-        { id: 'image-1', type: 'image', data: 'data:image/png;base64,' + png, x: 2, y: 3, w: 12, h: 8 }
+        { id: 'text-1', type: 'text', text: 'Contenuto modificato', x: 10, y: 15, w: 40, h: 20, fontSize: 30, bold: true, hyperlink: 'https://example.com/?a=1&b=2' },
+        { id: 'shape-1', type: 'shape', shape: 'ellipse', x: 60, y: 40, w: 20, h: 15, fill: '#ffcc00', hyperlink: 'javascript:alert(1)' },
+        { id: 'image-1', type: 'image', data: 'data:image/png;base64,' + png, x: 2, y: 3, w: 12, h: 8, hyperlink: 'mailto:studio@example.com' }
       ]
     }]
   });
@@ -70,8 +70,12 @@ test('importa ed esporta una fixture PPTX con testo, forma e immagine PNG', asyn
 
   assert.equal(imported.slides.length, 1);
   assert.equal(objects[0].text, 'Contenuto modificato');
+  assert.equal(objects[0].hyperlink, 'https://example.com/?a=1&b=2');
   assert.equal(objects[1].shape, 'ellipse');
+  assert.equal(objects[1].hyperlink, undefined);
   assert.equal(objects[2].data, 'data:image/png;base64,' + png);
+  assert.equal(objects[2].hyperlink, 'mailto:studio@example.com');
+  assert.equal(imported.importWarnings.some((warning) => /collegamenti ipertestuali/.test(warning)), false);
 });
 
 test('propaga gli avvisi di conversione dal pacchetto PPTX importato', async () => {
@@ -89,3 +93,4 @@ test('propaga gli avvisi di conversione dal pacchetto PPTX importato', async () 
   assert.ok(imported.importWarnings.some((warning) => /Animazioni e transizioni/.test(warning)));
   assert.ok(imported.importWarnings.some((warning) => /collegamenti ipertestuali/.test(warning)));
 });
+
