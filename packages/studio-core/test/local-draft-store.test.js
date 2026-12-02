@@ -175,12 +175,16 @@ test('elenca i progetti recenti degli otto prodotti senza esporre il contenuto',
   assert.ok(recent.every((record) => record.syncStatus === 'local-only'));
 });
 
-test('un catalogo IndexedDB multi-prodotto deduplica fallback e cronologia', async () => {
+test('il catalogo IndexedDB multi-prodotto deduplica fallback, distingue prodotti ed esclude la cronologia', async () => {
   Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: new MemoryIndexedDbFactory() });
   const documenti = createLocalDraftStore({ product: 'documenti' });
   const immagini = createLocalDraftStore({ product: 'immagini' });
   await documenti.save({ documentId: 'same-id', value: 'doc' }, { title: 'Documento' });
   await immagini.save({ documentId: 'same-id', value: 'image' }, { title: 'Immagine' });
+  globalThis.localStorage.setItem('studio-suite:draft:documenti:same-id', JSON.stringify({
+    product: 'documenti', documentId: 'same-id', title: 'Copia obsoleta', revision: 1,
+    savedAt: '2000-01-01T00:00:00.000Z', content: { value: 'obsoleta' }
+  }));
   await documenti.save({ documentId: 'only-history', value: 1 }, { title: 'Cronologia' });
   await documenti.save({ documentId: 'only-history', value: 2 }, { title: 'Cronologia' });
 
@@ -188,6 +192,7 @@ test('un catalogo IndexedDB multi-prodotto deduplica fallback e cronologia', asy
   assert.deepEqual(new Set(recent.map((record) => `${record.product}:${record.documentId}`)), new Set(['documenti:same-id', 'immagini:same-id', 'documenti:only-history']));
   assert.equal(recent.find((record) => record.documentId === 'same-id' && record.product === 'documenti').title, 'Documento');
   assert.equal(recent.find((record) => record.documentId === 'same-id' && record.product === 'immagini').title, 'Immagine');
+  assert.ok(recent.every((record) => record.title !== 'Copia obsoleta'));
   assert.ok(recent.every((record) => !Object.hasOwn(record, 'content')));
 });
 
