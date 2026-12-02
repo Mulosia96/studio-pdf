@@ -3,7 +3,9 @@ import { pptxExportWarning } from './pptx-roundtrip.js';
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js';
+import { installDraftSyncUI } from '../../../../../packages/studio-core/src/draft-sync-ui.js';
 import './style.css';
+import '../../../../../packages/studio-core/src/draft-sync-ui.css';
 import '../../../../../packages/studio-core/src/studio-ui.css';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js';
@@ -48,6 +50,7 @@ let dragSlideId = null;
 let draftSaveTimer = null;
 let pendingDraftSave = null;
 let inFlightDraftSave = Promise.resolve();
+let draftSyncUI = null;
 
 function loadState() {
   try {
@@ -96,6 +99,7 @@ function flushDraftSave() {
   const savePromise = draftStore.save(snapshot, { title: snapshot.name }).then((record) => {
     const time = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }).format(new Date(record.savedAt));
     if (state.documentId === snapshot.documentId) el.statusMessage.textContent = `Salvato sul dispositivo · salvataggio ${record.revision} · ${time}`;
+    draftSyncUI?.notifyLocalSave(record);
     return record;
   }).catch((error) => { el.statusMessage.textContent = error.message || 'Salvataggio locale non riuscito. Esporta una copia.'; });
   inFlightDraftSave = savePromise;
@@ -531,7 +535,7 @@ window.addEventListener('resize', () => {
   if (!el.presentOverlay.hidden) renderPresent();
 });
 render();
-installLaunchScreen({
+const slideLaunch = installLaunchScreen({
   id: 'slides', title: 'Dai forma alla tua presentazione',
   description: 'Apri un PPTX, esplora una demo, crea una slide vuota o scegli un modello da personalizzare.',
   actions: [
@@ -544,6 +548,15 @@ installLaunchScreen({
     { title: 'Aggiornamento team', description: 'Risultati, priorità e decisioni', icon: '▤', run: () => startPresentation(presentationTemplate('Aggiornamento team', [{ title: 'Aggiornamento del team', body: '[Periodo] · [Progetto]', notes: 'Dichiara il periodo di riferimento.' }, { title: 'Risultati raggiunti', body: '• [Risultato 1]\n• [Risultato 2]\n• [Impatto sul lavoro]', notes: 'Usa dati verificabili.' }, { title: 'Priorità e blocchi', body: 'Priorità: [attività]\nSupporto richiesto: [persona o decisione]', notes: 'Assegna un responsabile a ogni attività.' }])) },
     { title: 'Presentazione didattica', description: 'Spiega un tema in tre passaggi', icon: '✎', run: () => startPresentation(presentationTemplate('Presentazione didattica', [{ title: 'Il tema di oggi', body: '[Argomento] · [Destinatari]', notes: 'Inizia dalla domanda a cui risponderai.' }, { title: 'Concetto chiave', body: '[Spiegazione breve]\n\nEsempio: [caso concreto]', notes: 'Una sola idea per slide.' }, { title: 'Ricapitoliamo', body: '1. [Punto chiave]\n2. [Applicazione]\n3. [Domanda finale]', notes: 'Lascia uno spazio per le domande.' }])) }
   ]
+});
+draftSyncUI = installDraftSyncUI({
+  store: draftStore,
+  product: 'presentazioni',
+  getDocumentId: () => state.documentId,
+  flushLocalSave: flushDraftSave,
+  onDocumentLoaded: (loaded) => { restorePresentationHistory(loaded); slideLaunch.close(); },
+  onStatus: (message) => { el.statusMessage.textContent = message; },
+  beforeSelector: '#exportButton'
 });
 window.addEventListener('pagehide', flushDraftSave);
 installTutorial('Studio Presentazioni', [

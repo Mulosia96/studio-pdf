@@ -7,14 +7,16 @@ export function installDraftSyncUI({
   flushLocalSave = async () => {},
   onDocumentLoaded = () => {},
   onStatus = () => {},
-  toolbarSelector = '.top-actions'
+  toolbarSelector = '.top-actions',
+  beforeSelector = '#saveButton',
+  buttonClass = 'button quiet'
 }) {
   const toolbar = document.querySelector(toolbarSelector);
   if (!toolbar) throw new Error('La barra del prodotto non è disponibile per i controlli di sincronizzazione.');
 
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'button quiet draft-sync-open';
+  button.className = `${buttonClass} draft-sync-open`;
   button.textContent = '↥ Sincronizza';
   button.setAttribute('aria-haspopup', 'dialog');
 
@@ -57,7 +59,7 @@ export function installDraftSyncUI({
       </div>
       <p class="draft-sync-prototype">Modalità server self-hosted di prova. Non usare dati riservati: autenticazione gestita, cifratura e hosting pubblico non sono ancora disponibili.</p>
     </section>`;
-  toolbar.insertBefore(button, toolbar.querySelector('#saveButton'));
+  toolbar.insertBefore(button, toolbar.querySelector(beforeSelector));
   document.body.append(dialog);
 
   const $ = (selector) => dialog.querySelector(selector);

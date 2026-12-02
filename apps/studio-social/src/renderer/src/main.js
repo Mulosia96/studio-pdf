@@ -1,8 +1,10 @@
 import './style.css'
+import '../../../../../packages/studio-core/src/draft-sync-ui.css'
 import '../../../../../packages/studio-core/src/studio-ui.css'
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js'
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js'
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js'
+import { installDraftSyncUI } from '../../../../../packages/studio-core/src/draft-sync-ui.js'
 import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js'
 import { escapeCsvCell, escapeIcsText, parseCsv } from './social-data.js'
 import { installTutorial } from '../../../../../packages/studio-core/src/tutorial.js'
@@ -42,6 +44,8 @@ let contentStatus = 'all'
 let contentQuery = ''
 let toastTimer
 let saveTimer
+let draftSyncUI = null
+let socialLaunch = null
 
 const esc = (value) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;')
 const uuid = () => crypto.randomUUID()
@@ -110,16 +114,23 @@ function startSocialWorkspace(kind, name) {
   return true
 }
 
+async function saveDraftNow() {
+  try {
+    const saved = await draftStore.save(state, { title: state.workspaceName || 'Pianificazione social' })
+    const stateLabel = $('#saveState')
+    if (stateLabel) stateLabel.textContent = `Salvato localmente · ${new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }).format(new Date(saved.savedAt))}`
+    draftSyncUI?.notifyLocalSave(saved)
+    return saved
+  } catch (error) {
+    notify(error.message || 'Salvataggio locale non riuscito.')
+    return null
+  }
+}
+
 function saveSoon() {
   clearTimeout(saveTimer)
   $('#workspaceName').textContent = state.workspaceName || 'Il mio spazio'
-  saveTimer = setTimeout(async () => {
-    try {
-      const saved = await draftStore.save(state, { title: state.workspaceName || 'Pianificazione social' })
-      const stateLabel=$('#saveState')
-      if(stateLabel)stateLabel.textContent = `Salvato localmente · ${new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }).format(new Date(saved.savedAt))}`
-    } catch (error) { notify(error.message || 'Salvataggio locale non riuscito.') }
-  }, 250)
+  saveTimer = setTimeout(() => { void saveDraftNow() }, 250)
 }
 
 function notify(message) {
@@ -591,10 +602,26 @@ function closeModals(event) {
   if((event.ctrlKey||event.metaKey)&&event.key==='Enter'&&$('#postDialog').open)$('#postForm').requestSubmit()
 }
 
+function normalizeSocialState(loaded) {
+  state = loaded || emptySocialState()
+  state.documentId ||= uuid()
+  state.posts ||= []
+  state.campaigns ||= []
+  state.assets ||= []
+  state.profiles ||= Object.fromEntries(CHANNELS.map((channel) => [channel.id, { handle: '', active: true }]))
+  state.workspaceName ||= 'Il mio spazio'
+  return state
+}
+
+function applySocialWorkspace(snapshot) {
+  normalizeSocialState(snapshot)
+  renderView()
+}
+
 function start() {
   if(location.hostname.endsWith('chatgpt.site')){const brand=$('.brand');brand.href='/';brand.title='Torna alla dashboard Studio Suite'}
   document.addEventListener('keydown',closeModals)
-  const installWelcome = () => installLaunchScreen({
+  const installWelcome = () => { socialLaunch = installLaunchScreen({
     id: 'social', title: 'Benvenuto in Studio Social',
     description: 'Dai un nome al tuo spazio. Puoi provare un workspace dimostrativo o costruire la tua pianificazione da zero.',
     nameField: { label: 'Nome dello spazio o del brand', placeholder: 'Es. Studio Aurora', value: state.workspaceName === 'Il mio spazio' ? '' : state.workspaceName, maxLength: 60 },
@@ -607,8 +634,31 @@ function start() {
       { title: 'Prima settimana', description: 'Campagna e tre tracce di contenuto', icon: '▦', run: ({ name }) => startSocialWorkspace('calendar-template', name) }
     ],
     onResume: ({ name }) => { if (name) { state.workspaceName = name.trim(); saveSoon(); renderView() } }
-  })
-  draftStore.loadActive(emptySocialState()).then((loaded)=>{state=loaded;state.posts||=[];state.campaigns||=[];state.assets||=[];state.profiles||=Object.fromEntries(CHANNELS.map((channel)=>[channel.id,{handle:'',active:true}]));state.workspaceName||='Il mio spazio';initialize();installDraftHistoryUI({store:draftStore,productLabel:'Social',getDocumentId:()=>state.documentId,getTitle:()=>state.workspaceName,onRestore:(snapshot)=>{state=snapshot;state.posts||=[];state.campaigns||=[];state.assets||=[];state.profiles||=Object.fromEntries(CHANNELS.map((channel)=>[channel.id,{handle:'',active:true}]));state.workspaceName||='Il mio spazio';renderView()},setStatus:(message)=>{const label=$('#saveState');if(label)label.textContent=message}});installWelcome()}).catch(()=>{state=emptySocialState();initialize();installWelcome()})
+  }); return socialLaunch }
+  const initializeWorkspace = (loaded) => {
+    normalizeSocialState(loaded)
+    initialize()
+    installDraftHistoryUI({
+      store: draftStore,
+      productLabel: 'Social',
+      getDocumentId: () => state.documentId,
+      getTitle: () => state.workspaceName,
+      onRestore: applySocialWorkspace,
+      setStatus: (message) => { const label = $('#saveState'); if (label) label.textContent = message }
+    })
+    draftSyncUI = installDraftSyncUI({
+      store: draftStore,
+      product: 'social',
+      getDocumentId: () => state.documentId,
+      flushLocalSave: async () => { clearTimeout(saveTimer); return saveDraftNow() },
+      onDocumentLoaded: (snapshot) => { applySocialWorkspace(snapshot); socialLaunch?.close() },
+      onStatus: (message) => { const label = $('#saveState'); if (label) label.textContent = message },
+      beforeSelector: '#newPostButton',
+      buttonClass: 'button secondary'
+    })
+    installWelcome()
+  }
+  draftStore.loadActive(emptySocialState()).then(initializeWorkspace).catch(() => initializeWorkspace(emptySocialState()))
 }
 
 function closeOtherDialog(dialogId) { const dialog=$('#'+dialogId);if(dialog.open)dialog.close() }

@@ -1,9 +1,11 @@
 import './style.css';
+import '../../../../../packages/studio-core/src/draft-sync-ui.css';
 import '../../../../../packages/studio-core/src/studio-ui.css';
 import { canonicalFunctionName, columnName, displayValue, evaluateFormula, FUNCTION_NAMES_IT, normalizeAddress, parseAddress } from './formula.js';
 import { parseCsv, readXlsx, writeCsv, writeXlsx } from './xlsx.js';
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
+import { installDraftSyncUI } from '../../../../../packages/studio-core/src/draft-sync-ui.js';
 import { buildPivotCells } from './pivot.js';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js';
@@ -43,6 +45,7 @@ let pivotRefreshTimer = null;
 const pendingPivotSources = new Set();
 let pendingDraftSave = null;
 let inFlightDraftSave = Promise.resolve();
+let draftSyncUI = null;
 
 const els = {
   workbookName: $('#workbookName'), sheetList: $('#sheetList'), gridHost: $('#gridHost'),
@@ -130,6 +133,7 @@ function flushDraftSave() {
   const savePromise = draftStore.save(snapshot, { title: snapshot.name }).then((record) => {
     const time = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }).format(new Date(record.savedAt));
     if (state.documentId === snapshot.documentId) setStatus(`Salvato sul dispositivo · salvataggio ${record.revision} · ${time}`);
+    draftSyncUI?.notifyLocalSave(record);
     return record;
   }).catch((error) => { setStatus(error.message || 'Salvataggio non riuscito. Esporta una copia.'); });
   inFlightDraftSave = savePromise;
@@ -1216,7 +1220,7 @@ document.addEventListener('keydown', (event) => {
 });
 window.addEventListener('pagehide', () => { flushPivotRefresh(); void flushDraftSave(); });
 render();
-installLaunchScreen({
+const sheetLaunch = installLaunchScreen({
   id: 'sheets', title: 'Che cosa vuoi organizzare?',
   description: 'Apri un file, prova un foglio di esempio o crea una cartella di lavoro da zero.',
   actions: [
@@ -1235,6 +1239,15 @@ installLaunchScreen({
     { title: 'Attività di progetto', description: 'Responsabili e scadenze', icon: '✓', run: () => applyWorkbook(tableWorkbook('Attività di progetto', ['Attività', 'Responsabile', 'Stato', 'Scadenza'], [['Definire obiettivo', '', 'Da fare', ''], ['Raccogliere requisiti', '', 'Da fare', ''], ['Condividere il piano', '', 'Da fare', '']])) },
     { title: 'Inventario', description: 'Quantità e scorte minime', icon: '▦', run: () => applyWorkbook(tableWorkbook('Inventario', ['Articolo', 'Categoria', 'Quantità', 'Scorta minima'], [['Prodotto A', 'Materiali', 24, 5], ['Prodotto B', 'Confezioni', 12, 4], ['Prodotto C', 'Accessori', 8, 3]])) }
   ]
+});
+draftSyncUI = installDraftSyncUI({
+  store: draftStore,
+  product: 'fogli',
+  getDocumentId: () => state.documentId,
+  flushLocalSave: flushDraftSave,
+  onDocumentLoaded: (loaded) => { applyWorkbook(loaded, { persistChanges: false }); sheetLaunch.close(); },
+  onStatus: setStatus,
+  beforeSelector: '#xlsxButton'
 });
 installTutorial('Studio Fogli', [
   'Inserisci i dati nella griglia; usa il campo fx per formule e riferimenti come =SOMMA(B2:B8).',

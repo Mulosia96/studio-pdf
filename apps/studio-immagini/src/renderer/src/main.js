@@ -1,8 +1,10 @@
 import './style.css'
+import '../../../../../packages/studio-core/src/draft-sync-ui.css'
 import '../../../../../packages/studio-core/src/studio-ui.css'
 import { cropBounds, normalizePayload, sanitizeSvg, sniffMime } from './image-utils.js'
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js'
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js'
+import { installDraftSyncUI } from '../../../../../packages/studio-core/src/draft-sync-ui.js'
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js'
 import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js'
 import { installTutorial } from './tutorial.js'
@@ -48,6 +50,7 @@ const state = {
   imageResources: new Map(), imageResourceData: new Map(), backgroundRemovalPipelinePromise: null,
   backgroundRemovalBusyId: null, renderToken: 0, draftTimer: 0, draftSaveQueue: Promise.resolve()
 }
+let draftSyncUI = null
 
 const MAX_FILE_BYTES = 100 * 1024 * 1024
 const MAX_PIXELS = 80_000_000
@@ -137,6 +140,8 @@ async function saveDraft() {
   try {
     const record = await operation
     if (state.doc?.documentId === record.documentId) setStatus(`Bozza salvata in locale · ${new Date(record.savedAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`)
+    draftSyncUI?.notifyLocalSave(record)
+    return record
   } catch (error) {
     console.error(error)
     notify(error.message || 'La bozza locale non è stata salvata. Esporta una copia dell’immagine.')
@@ -1797,6 +1802,17 @@ installDraftHistoryUI({
   getTitle: () => state.doc?.name || 'Progetto immagine',
   onRestore: restoreDraft,
   setStatus
+})
+draftSyncUI = installDraftSyncUI({
+  store: draftStore,
+  product: 'immagini',
+  getDocumentId: () => state.doc?.documentId,
+  flushLocalSave: async () => { window.clearTimeout(state.draftTimer); return saveDraft() },
+  onDocumentLoaded: async (loaded) => { await restoreDraft(loaded); imageLaunch.close() },
+  onStatus: (message) => setStatus(message),
+  toolbarSelector: '.topbar-actions',
+  beforeSelector: '#exportButton',
+  buttonClass: 'button button-quiet'
 })
 
 installTutorial('Studio Immagini', [

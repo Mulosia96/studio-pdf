@@ -1,0 +1,35 @@
+.draft-sync-open { white-space: nowrap; flex: 0 0 auto; }
+.draft-sync-dialog { width: min(620px, calc(100vw - 32px)); max-width: 620px; max-height: min(82vh, 760px); padding: 0; border: 1px solid #e4e8ef; border-radius: 14px; background: #fff; color: #202938; box-shadow: 0 24px 90px #18243b40; }
+.draft-sync-dialog::backdrop { background: #17203370; backdrop-filter: blur(2px); }
+.draft-sync-panel { display: grid; gap: 14px; padding: 23px; overflow: auto; }
+.draft-sync-heading { display: flex; align-items: flex-start; justify-content: space-between; }
+.draft-sync-heading h2 { margin: 4px 0 0; font: 750 20px 'Manrope', sans-serif; letter-spacing: -.025em; }
+.draft-sync-eyebrow { color: #7770ce; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
+.draft-sync-close { width: 30px; height: 30px; border: 0; border-radius: 7px; background: #f5f6f9; color: #677184; font-size: 20px; }
+.draft-sync-description { margin: -5px 0 0; color: #747f91; font-size: 11px; line-height: 1.6; }
+.draft-sync-field { display: grid; gap: 6px; color: #556175; font-size: 10px; font-weight: 700; }
+.draft-sync-field input { width: 100%; height: 38px; border: 1px solid #dfe4ec; border-radius: 7px; outline: none; padding: 0 10px; color: #344154; font-size: 11px; }
+.draft-sync-field input:focus { border-color: #8179d6; box-shadow: 0 0 0 3px #625acf16; }
+.draft-sync-security { padding: 9px 10px; border-radius: 7px; background: #f4f3ff; color: #655fb0; font-size: 10px; line-height: 1.5; }
+.draft-sync-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.draft-sync-actions .button:disabled { cursor: not-allowed; opacity: .48; }
+.draft-sync-state { min-height: 35px; display: flex; align-items: center; border: 1px solid #e8ebf1; border-radius: 7px; background: #f8f9fb; padding: 7px 10px; color: #657185; font-size: 10px; }
+.draft-sync-state[data-tone='success'] { border-color: #d3ebdd; background: #f2fbf5; color: #33734d; }
+.draft-sync-state[data-tone='warning'] { border-color: #f0e2bd; background: #fffaf0; color: #8a641c; }
+.draft-sync-state[data-tone='error'] { border-color: #f1d4d4; background: #fff5f5; color: #9a4141; }
+.draft-sync-list { display: grid; gap: 7px; max-height: 220px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.draft-sync-entry { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #e8ebf1; border-radius: 8px; padding: 10px; }
+.draft-sync-entry div { display: grid; gap: 4px; min-width: 0; }
+.draft-sync-entry strong { overflow: hidden; color: #3c4658; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.draft-sync-entry small { color: #8b95a5; font-size: 9px; }
+.draft-sync-entry .button { flex: 0 0 auto; }
+.draft-sync-empty { padding: 9px 2px; color: #8993a3; font-size: 10px; }
+.draft-sync-conflict { border: 1px solid #efd9ae; border-radius: 8px; background: #fffaf0; padding: 12px; }
+.draft-sync-conflict p { margin: 0 0 10px; color: #725923; font-size: 10px; line-height: 1.5; }
+.draft-sync-prototype { margin: 0; color: #8992a1; font-size: 9px; line-height: 1.55; }
+
+@media (max-width: 720px) {
+  .draft-sync-dialog { max-height: 92vh; }
+  .draft-sync-panel { padding: 18px; }
+  .draft-sync-actions .button { flex: 1 1 140px; }
+}

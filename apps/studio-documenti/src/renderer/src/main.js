@@ -1,4 +1,5 @@
 import './style.css';
+import '../../../../../packages/studio-core/src/draft-sync-ui.css';
 import '../../../../../packages/studio-core/src/studio-ui.css';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js';
@@ -1025,7 +1026,7 @@ draftSyncUI = installDraftSyncUI({
   product: 'documenti',
   getDocumentId: () => activeDocumentId,
   flushLocalSave: async () => { clearTimeout(saveTimer); return persistDraft(); },
-  onDocumentLoaded: applyHistoryDocumentDraft,
+  onDocumentLoaded: (loaded) => { applyHistoryDocumentDraft(loaded); documentLaunch.close(); },
   onStatus: (message) => setStatus(message)
 });
 syncPrintDecorations();
@@ -1036,7 +1037,7 @@ countWords();
 window.addEventListener('pagehide', () => { clearTimeout(saveTimer); void persistDraft(); });
 refreshOutline();
 setStatus('I tuoi contenuti restano sul dispositivo.');
-installLaunchScreen({
+const documentLaunch = installLaunchScreen({
   id: 'documents', title: 'Cosa vuoi scrivere?',
   description: 'Apri un DOCX, inizia con una pagina vuota o scegli una struttura già pronta.',
   actions: [
