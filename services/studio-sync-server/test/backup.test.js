@@ -1,0 +1,1 @@
+services/studio-sync-server/test/backup.test.js
