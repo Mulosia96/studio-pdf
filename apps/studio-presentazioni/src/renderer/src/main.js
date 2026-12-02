@@ -6,8 +6,10 @@ import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/d
 import './style.css';
 import '../../../../../packages/studio-core/src/studio-ui.css';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
+import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js';
 
 const $ = (id) => document.getElementById(id);
+installProofreading();
 const STORAGE_KEY = 'studio-presentazioni-document-v1';
 const draftStore = createLocalDraftStore({ product: 'presentazioni', legacyKey: STORAGE_KEY });
 const palettes = { midnight: ['#f4f7fb', '#172235'], meadow: ['#f2f8f3', '#153c31'], lavender: ['#f6f2fb', '#382a53'] };
