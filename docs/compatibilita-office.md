@@ -42,13 +42,14 @@ Per ogni fixture salvare il file originale, l'export, il report di conversione e
 
 ## Verifica disponibile e gap
 
-I test automatizzati includono fixture sintetiche per riaprire XLSX con valori, formule e formattazione e PPTX con testo, forme, PNG e collegamenti esterni su forme e immagini. La fixture DOCX copre testo, grassetto, hyperlink esterni e una tabella con due celle; Mammoth verifica l'import HTML del file prodotto da `docx` prima e dopo la ricostruzione modificata. Il workflow `Studio Office interoperability checks` esegue questi test e le build dei tre editor sulle pull request e sugli aggiornamenti di `main`, senza caricare artifact. Questi smoke test non attraversano ancora l'interfaccia completa di Studio, non usano documenti Office campione autorizzati e non verificano il rendering in Word, Excel, PowerPoint o LibreOffice. Di conseguenza non si deve descrivere alcun formato come round-trip sicuro.
+I test automatizzati includono fixture sintetiche per riaprire XLSX con valori, formule e formattazione e PPTX con testo, forme, PNG e collegamenti esterni su forme e immagini. La fixture DOCX copre testo, grassetto, hyperlink esterni e una tabella con due celle; Mammoth verifica l'import HTML del file prodotto da `docx` prima e dopo la ricostruzione modificata. Il workflow `Studio Office interoperability checks` esegue questi test e le build dei tre editor sulle pull request e sugli aggiornamenti di `main`, senza caricare artifact. Smoke Electron attraversano inoltre un flusso UI ristretto di importazione, modifica, esportazione e riapertura per DOCX, XLSX e PPTX, più i messaggi di errore di salvataggio. Le fixture sono sintetiche: non usano ancora documenti Office campione autorizzati, non coprono l'intera interfaccia e non verificano il rendering in Word, Excel, PowerPoint o LibreOffice. Il workflow è configurato ma la revisione GitHub controllata non ha status CI associati; i risultati automatici remoti restano da confermare. Di conseguenza non si deve descrivere alcun formato come round-trip sicuro.
 
 ## Ordine di lavoro
 
-1. Aggiungere fixture sintetiche e prove round-trip di base, iniziando da DOCX.
-2. Aggiungere casi XLSX per formule, valori e formati; proseguire con PPTX per testo, forme e immagini.
-3. Salvare per ogni fixture il file di partenza, il risultato esportato e le differenze rilevate.
+1. Aggiungere fixture sintetiche più ricche, iniziando da stili, elenchi, immagini e layout DOCX, poi ampliare formule e formati XLSX e oggetti PPTX.
+2. Ottenere documenti campione non riservati e autorizzati e confrontare il rendering in Office o LibreOffice.
+3. Conservare file iniziali e finali, avvisi di conversione e differenze rilevate per ogni caso.
 4. Allargare i modelli interni solo quando le fixture dimostrano il valore e i limiti del supporto.
-5. Aggiornare questa matrice a ogni nuova area supportata e mantenere distinti i risultati Windows, macOS e browser.
+5. Aggiornare questa matrice a ogni nuova area supportata e registrare separatamente i risultati Windows, macOS, browser e CI.
+
 
