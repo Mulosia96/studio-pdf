@@ -29,7 +29,7 @@ Prototipo desktop locale, in italiano, per Windows e macOS. La prima release val
 - Note e firma digitata: scegli un punto della pagina, inserisci il testo e salva; puoi cliccare l’annotazione per correggerla.
 - Note, firme, righe di testo e immagini inserite sono riposizionabili; le immagini si possono anche ridimensionare o rimuovere.
 - Scansione automatica all’apertura: il testo del PDF viene indicizzato e le pagine immagine vengono riconosciute con OCR locale in italiano e inglese.
-- Modifica del testo già presente: la scansione automatica rende le righe selezionabili anche quando il PDF usa una struttura non comune o contiene pagine scansionate.
+- Limite attuale: l'OCR riconosce il testo nelle pagine scansionate, ma il testo già presente non diventa un oggetto PDF nativo modificabile. Gli interventi di testo sono livelli sovrapposti e possono coprire parte dello sfondo originale.
 - Inserimento di PNG, JPEG, GIF, WebP, BMP, SVG, AVIF, TIFF e HEIC/HEIF, convertiti localmente in un formato compatibile con PDF.
 - Esportazione con finestra di dialogo del sistema operativo e nome di copia proposto.
 - Salvataggio automatico locale della bozza, riapertura dell'ultimo PDF e cronologia delle versioni sul dispositivo.

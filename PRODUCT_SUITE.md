@@ -18,7 +18,7 @@ La suite comprende Studio Dashboard, PDF, Immagini, Video, Documenti, Fogli, Pre
 | Studio Presentazioni | Creare e presentare slide | Modificare testo, layout, immagini e forme, presentare a schermo intero, aprire e salvare PPTX |
 | Studio Social | Pianificare contenuti social | Calendario editoriale, bozze e organizzazione locale dei contenuti |
 | Studio Spazio | Organizzare appunti, attività e calendario | Creare, organizzare e ritrovare elementi in uno spazio personale |
-| Studio PDF | Leggere, annotare e organizzare PDF | App desktop locale con OCR, modifiche e immagini; demo web ospitata separatamente |
+| Studio PDF | Leggere, annotare e organizzare PDF | App desktop locale con OCR, note, firma e livelli sovrapposti per testo/immagini; il testo preesistente non è ancora modificabile come oggetto PDF nativo |
 
 ## Principi condivisi
 
@@ -43,7 +43,7 @@ Ogni MVP deve aprire un file reale, eseguire il flusso principale, permettere di
 - **Studio Presentazioni:** editor PPTX con oggetti semplici, temi, transizioni, presentazione e supporto OOXML Transitional/Strict. Importa i grafici ad area del campione come SVG statici e conserva il formato 4:3 o le dimensioni originali della slide. PowerPoint apre l’export di confronto; grafici, animazioni, master e parti avanzate restano limitati.
 - **Studio Social:** pianificazione locale con calendario editoriale, bozze, profili, campagne, media, risultati, tutorial e controllo ortografico. Pubblicazione diretta e integrazioni con le piattaforme social sono ancora da sviluppare.
 - **Studio Spazio:** app desktop della suite con archivio locale specifico, note, attività, calendario, allegati e tutorial.
-- **Studio PDF:** app desktop con OCR locale, note, firma, modifica testo e immagini; ora usa bozze locali recuperabili e la cronologia condivisa. La sincronizzazione remota è facoltativa e condivide il PDF completo solo dopo opt-in. La demo web esterna non viene aggiornata da questo repository.
+- **Studio PDF:** app desktop con OCR locale, note, firma e livelli sovrapposti per testo e immagini; il testo già presente nel PDF non è ancora modificabile come oggetto nativo e gli overlay possono coprire lo sfondo. Usa bozze locali recuperabili e cronologia condivisa. La sincronizzazione remota è facoltativa e condivide il PDF completo solo dopo opt-in. La demo web esterna non viene aggiornata da questo repository.
 
 ### Fondazioni condivise
 
