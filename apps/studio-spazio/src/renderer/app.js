@@ -1,5 +1,6 @@
 import { installLaunchScreen } from "../../../../packages/studio-core/src/launch-screen.js";
 import { installProofreading } from "../../../../packages/studio-core/src/proofreading.js";
+import { installTutorial } from "../../../../packages/studio-core/src/tutorial.js";
 import { HISTORY_TOTAL_BYTES, HISTORY_VERSION_BYTES, HISTORY_VERSION_LIMIT, estimateHistoryBytes, historyFingerprint, planHistoryRetention } from "./history-utils.js";
 
 installProofreading();
@@ -360,3 +361,10 @@ installLaunchScreen({
   ],
   onResume:startSpaceWithName
 });
+installTutorial('Spazio', [
+  'Usa il menu laterale per passare da Oggi, Calendario, Attività, Appunti e Registrazioni.',
+  'Crea note e attività dal pulsante Nuovo; puoi formattare il testo e allegare file compatibili.',
+  'Nel Calendario puoi organizzare eventi con date, orari e promemoria. Le notifiche dipendono dai permessi del dispositivo.',
+  'Importa una trascrizione oppure registra audio dal microfono; l’audio del computer è disponibile solo se il browser lo consente.',
+  'Esporta i tuoi dati per trasferirli o conservarne una copia. I contenuti restano in locale su questo dispositivo.'
+], { buttonClass: 'icon-button', buttonLabel: '?' });
