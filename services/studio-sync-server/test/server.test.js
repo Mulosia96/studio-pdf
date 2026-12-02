@@ -137,6 +137,28 @@ test('applica limiti per account a numero di bozze e byte senza perdere la versi
   assert.equal((await unchanged.json()).version, '1');
 });
 
+test('limita le richieste per account, restituisce Retry-After e isola le quote', async (t) => {
+  const { baseUrl } = await withServer(t, { maxRequestsPerMinute: 2 });
+  assert.equal((await fetch(`${baseUrl}/healthz`)).status, 200);
+  const url = `${baseUrl}/v1/drafts?product=fogli`;
+  const first = await fetch(url, { headers: auth() });
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('x-ratelimit-limit'), '2');
+  assert.equal(first.headers.get('x-ratelimit-remaining'), '1');
+  const second = await fetch(url, { headers: auth() });
+  assert.equal(second.status, 200);
+  assert.equal(second.headers.get('x-ratelimit-remaining'), '0');
+
+  const limited = await fetch(url, { headers: auth() });
+  assert.equal(limited.status, 429);
+  assert.equal((await limited.json()).error, 'rate_limit_exceeded');
+  assert.match(limited.headers.get('retry-after') || '', /^\d+$/);
+  assert.equal(limited.headers.get('x-ratelimit-remaining'), '0');
+
+  const otherAccount = await fetch(url, { headers: auth('bravo-secret-token-6543210987654321') });
+  assert.equal(otherAccount.status, 200);
+});
+
 test('applica CORS alle origini configurate e rifiuta quelle non autorizzate', async (t) => {
   const { baseUrl } = await withServer(t);
   const allowed = await fetch(`${baseUrl}/v1/drafts/fogli/draft-1`, {

@@ -70,6 +70,7 @@ export function createSyncServer({
   maxBodyBytes = 25 * 1024 * 1024,
   maxDraftsPerAccount = 200,
   maxAccountBytes = 512 * 1024 * 1024,
+  maxRequestsPerMinute = 600,
   now = () => new Date().toISOString()
 } = {}) {
   const tokenMap = normalizeTokens(tokens);
@@ -77,9 +78,34 @@ export function createSyncServer({
   if (!Number.isSafeInteger(maxBodyBytes) || maxBodyBytes < 1024) throw new Error('Il limite del corpo deve essere almeno 1024 byte.');
   if (!Number.isSafeInteger(maxDraftsPerAccount) || maxDraftsPerAccount < 1) throw new Error('Il limite bozze per account deve essere positivo.');
   if (!Number.isSafeInteger(maxAccountBytes) || maxAccountBytes < 1024) throw new Error('Il limite dati per account deve essere almeno 1024 byte.');
+  if (!Number.isSafeInteger(maxRequestsPerMinute) || maxRequestsPerMinute < 1) throw new Error('Il limite richieste per minuto deve essere positivo.');
   const root = path.resolve(dataDir);
   const originAllowlist = new Set(allowedOrigins.filter((origin) => typeof origin === 'string' && origin));
   const locks = new Map();
+  const requestWindows = new Map();
+
+  function applyRateLimit(accountId, response) {
+    const nowMs = Date.now();
+    const window = Math.floor(nowMs / 60_000);
+    const key = hashed(accountId);
+    let usage = requestWindows.get(key);
+    if (!usage || usage.window !== window) {
+      usage = { window, count: 0 };
+      requestWindows.set(key, usage);
+    }
+    const resetSeconds = Math.max(1, Math.ceil(((window + 1) * 60_000 - nowMs) / 1000));
+    if (usage.count >= maxRequestsPerMinute) {
+      response.setHeader('X-RateLimit-Limit', String(maxRequestsPerMinute));
+      response.setHeader('X-RateLimit-Remaining', '0');
+      response.setHeader('X-RateLimit-Reset', String(Math.ceil((window + 1) * 60)));
+      response.setHeader('Retry-After', String(resetSeconds));
+      throw new HttpError(429, 'rate_limit_exceeded', 'Troppe richieste. Riprova dopo il tempo indicato da Retry-After.');
+    }
+    usage.count += 1;
+    response.setHeader('X-RateLimit-Limit', String(maxRequestsPerMinute));
+    response.setHeader('X-RateLimit-Remaining', String(maxRequestsPerMinute - usage.count));
+    response.setHeader('X-RateLimit-Reset', String(Math.ceil((window + 1) * 60)));
+  }
 
   function authenticate(request) {
     const header = request.headers.authorization || '';
@@ -182,6 +208,7 @@ export function createSyncServer({
         return;
       }
       const accountId = authenticate(request);
+      applyRateLimit(accountId, response);
       if (request.method === 'GET' && url.pathname === '/v1/drafts') {
         const product = url.searchParams.get('product') || '';
         if (!validIdentifier(product)) throw new HttpError(400, 'invalid_product', 'Prodotto non valido.');
@@ -263,7 +290,14 @@ export function createSyncServer({
       responseJson(response, status, {
         error: error.code || 'internal_error',
         message: status >= 500 ? 'Errore interno del servizio.' : error.message
-      }, error.code === 'version_conflict' ? { 'Cache-Control': 'no-store' } : {});
+      }, {
+        ...(error.code === 'version_conflict' ? { 'Cache-Control': 'no-store' } : {}),
+        ...(error.code === 'rate_limit_exceeded' ? {
+          'Retry-After': response.getHeader('Retry-After') || '60',
+          'X-RateLimit-Limit': String(maxRequestsPerMinute),
+          'X-RateLimit-Remaining': '0'
+        } : {})
+      });
     }
   });
   return server;
@@ -292,7 +326,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === thisFile) {
       allowedOrigins,
       maxBodyBytes: parseOptionalInteger(process.env.STUDIO_SYNC_MAX_BODY_BYTES),
       maxDraftsPerAccount: parseOptionalInteger(process.env.STUDIO_SYNC_MAX_DRAFTS_PER_ACCOUNT),
-      maxAccountBytes: parseOptionalInteger(process.env.STUDIO_SYNC_MAX_ACCOUNT_BYTES)
+      maxAccountBytes: parseOptionalInteger(process.env.STUDIO_SYNC_MAX_ACCOUNT_BYTES),
+      maxRequestsPerMinute: parseOptionalInteger(process.env.STUDIO_SYNC_MAX_REQUESTS_PER_MINUTE)
     });
     server.listen(port, host, () => console.log(`Studio Sync Server in ascolto su http://${host}:${port}`));
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.close(() => process.exit(0)));
