@@ -2,17 +2,165 @@ import { installLaunchScreen } from "../../../../packages/studio-core/src/launch
 
 const DB_NAME = "spazio-agenda-v1";
 const STORES = ["notes", "tasks", "events", "recordings"];
+const DATA_STORES = [...STORES, "meta", "attachments"];
+const HISTORY_STORE = "history";
+const HISTORY_VERSION_LIMIT = 20;
+const HISTORY_VERSION_BYTES = 5 * 1024 * 1024;
+const HISTORY_TOTAL_BYTES = 20 * 1024 * 1024;
+let historyCapturePaused = false;
+let historyRestoreInProgress = false;
 const dbPromise = new Promise((resolve, reject) => {
-  const request = indexedDB.open(DB_NAME, 3);
-  request.onupgradeneeded = () => [...STORES,"meta","attachments"].forEach(name => { if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, { keyPath: "id" }); });
+  const request = indexedDB.open(DB_NAME, 4);
+  request.onupgradeneeded = () => [...DATA_STORES, HISTORY_STORE].forEach(name => {
+    if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, { keyPath: "id" });
+  });
   request.onsuccess = () => resolve(request.result);
   request.onerror = () => reject(request.error);
 });
 const db = async (store, mode = "readonly") => (await dbPromise).transaction(store, mode).objectStore(store);
 const all = async store => new Promise((resolve, reject) => { const r = db(store).then(s => { const q=s.getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error); }); r.catch(reject); });
-const save = async (store, value) => new Promise(async (resolve, reject) => { try { const q=(await db(store,"readwrite")).put(value);q.onsuccess=()=>resolve(value);q.onerror=()=>reject(q.error); } catch(e){reject(e);} });
-const remove = async (store, id) => new Promise(async (resolve, reject) => { try { const q=(await db(store,"readwrite")).delete(id);q.onsuccess=resolve;q.onerror=()=>reject(q.error); } catch(e){reject(e);} });
-window.spazioLocal={stores:STORES,all,save,remove};
+async function readSpaceSnapshot() {
+  const database = await dbPromise;
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(DATA_STORES, "readonly");
+    const snapshot = {};
+    for (const name of DATA_STORES) {
+      const request = transaction.objectStore(name).getAll();
+      request.onsuccess = () => { snapshot[name] = request.result; };
+      request.onerror = () => reject(request.error);
+    }
+    transaction.oncomplete = () => resolve(snapshot);
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error || new Error("Lettura dell'archivio interrotta"));
+  });
+}
+function estimateHistoryBytes(value) {
+  const encoder = new TextEncoder();
+  const seen = new WeakSet();
+  const measure = item => {
+    if (item == null) return 4;
+    if (typeof item === "string") return encoder.encode(item).byteLength;
+    if (typeof item === "number" || typeof item === "boolean") return 8;
+    if (typeof item !== "object") return 0;
+    if (seen.has(item)) return 0;
+    seen.add(item);
+    if (item instanceof Blob) return item.size + 128;
+    if (Array.isArray(item)) return 16 + item.reduce((sum, entry) => sum + measure(entry), 0);
+    return Object.entries(item).reduce((sum, [key, entry]) => sum + encoder.encode(key).byteLength + measure(entry), 24);
+  };
+  return measure(value);
+}
+function historyFingerprint(value) {
+  return JSON.stringify(value, (_key, item) => item instanceof Blob
+    ? { __blob: true, size: item.size, type: item.type, name: item.name || "", lastModified: item.lastModified || 0 }
+    : item);
+}
+async function captureSpaceHistory(title = "Prima della modifica") {
+  if (historyCapturePaused || historyRestoreInProgress) return true;
+  try {
+    const content = await readSpaceSnapshot();
+    const sizeBytes = estimateHistoryBytes(content);
+    if (sizeBytes > HISTORY_VERSION_BYTES) return false;
+    const fingerprint = historyFingerprint(content);
+    const database = await dbPromise;
+    return await new Promise((resolve, reject) => {
+      const transaction = database.transaction(HISTORY_STORE, "readwrite");
+      const store = transaction.objectStore(HISTORY_STORE);
+      let captured = false;
+      const request = store.getAll();
+      request.onsuccess = () => {
+        const versions = request.result.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        if (versions.at(-1)?.fingerprint === fingerprint) return;
+        let retained = [...versions];
+        let totalBytes = retained.reduce((sum, version) => sum + (version.sizeBytes || 0), 0);
+        while (retained.length >= HISTORY_VERSION_LIMIT || totalBytes + sizeBytes > HISTORY_TOTAL_BYTES) {
+          if (!retained.length) break;
+          const oldest = retained.shift();
+          store.delete(oldest.id);
+          totalBytes -= oldest.sizeBytes || 0;
+        }
+        if (totalBytes + sizeBytes > HISTORY_TOTAL_BYTES) return;
+        store.put({ id: crypto.randomUUID(), title, createdAt: new Date().toISOString(), content, sizeBytes, fingerprint });
+        captured = true;
+      };
+      request.onerror = () => reject(request.error);
+      transaction.oncomplete = () => resolve(captured);
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error("Salvataggio della cronologia interrotto"));
+    });
+  } catch (error) {
+    console.warn("Cronologia Spazio:", error);
+    return false;
+  }
+}
+async function listSpaceHistory() {
+  return (await all(HISTORY_STORE)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+async function applySpaceSnapshot(snapshot) {
+  const database = await dbPromise;
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(DATA_STORES, "readwrite");
+    for (const name of DATA_STORES) {
+      const store = transaction.objectStore(name);
+      store.clear();
+      for (const item of snapshot[name] || []) store.put(item);
+    }
+    transaction.oncomplete = resolve;
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error || new Error("Ripristino interrotto"));
+  });
+}
+async function restoreSpaceHistory(id) {
+  const version = (await listSpaceHistory()).find(item => item.id === id);
+  if (!version) throw new Error("Questa versione non è più disponibile.");
+  if (!await captureSpaceHistory("Versione corrente prima del ripristino")) {
+    throw new Error("Lo stato corrente supera il limite disponibile per la cronologia: non è stato modificato.");
+  }
+  historyRestoreInProgress = true;
+  try {
+    await applySpaceSnapshot(version.content);
+  } finally {
+    historyRestoreInProgress = false;
+  }
+  return true;
+}
+async function openSpaceHistory() {
+  const dialog = document.querySelector("#history-dialog");
+  const versions = await listSpaceHistory();
+  dialog.innerHTML = `<div class="dialog-header"><h2>Cronologia di Spazio</h2><button type="button" class="small-icon" data-history-close aria-label="Chiudi">×</button></div><div class="dialog-body"><p class="history-help">Le versioni sono salvate solo su questo dispositivo. Conserviamo fino a 20 versioni entro 20 MB; una modifica che supera 5 MB non viene archiviata.</p>${versions.length ? `<div class="history-list">${versions.map(version => `<article class="history-entry"><div><strong>${esc(version.title || "Versione salvata")}</strong><time>${esc(new Intl.DateTimeFormat("it-IT", { dateStyle: "medium", timeStyle: "short" }).format(new Date(version.createdAt)))}</time><small>${Math.max(1, Math.round((version.sizeBytes || 0) / 1024))} KB</small></div><button type="button" class="secondary-button" data-history-restore="${esc(version.id)}">Ripristina</button></article>`).join("")}</div>` : `<div class="empty-state">Non ci sono ancora versioni da ripristinare. La cronologia si crea quando modifichi i tuoi dati.</div>`}</div><div class="dialog-footer"><button type="button" class="secondary-button" data-history-close>Chiudi</button></div>`;
+  dialog.querySelectorAll("[data-history-close]").forEach(button => button.onclick = () => dialog.close());
+  dialog.querySelectorAll("[data-history-restore]").forEach(button => button.onclick = async () => {
+    if (!window.confirm("Ripristinare questa versione? Lo stato corrente verrà conservato nella cronologia.")) return;
+    button.disabled = true;
+    try {
+      await restoreSpaceHistory(button.dataset.historyRestore);
+      dialog.close();
+      await render();
+      toast("Versione ripristinata");
+    } catch (error) {
+      button.disabled = false;
+      toast(error.message || "Non è stato possibile ripristinare la versione");
+    }
+  });
+  dialog.showModal();
+}
+const save = async (store, value) => new Promise(async (resolve, reject) => {
+  try {
+    await captureSpaceHistory(value?.title ? `Prima della modifica: ${value.title}` : "Prima della modifica");
+    const q = (await db(store, "readwrite")).put(value);
+    q.onsuccess = () => resolve(value);
+    q.onerror = () => reject(q.error);
+  } catch (error) { reject(error); }
+});
+const remove = async (store, id) => new Promise(async (resolve, reject) => {
+  try {
+    await captureSpaceHistory("Prima dell'eliminazione");
+    const q = (await db(store, "readwrite")).delete(id);
+    q.onsuccess = resolve;
+    q.onerror = () => reject(q.error);
+  } catch (error) { reject(error); }
+});
+window.spazioLocal = { stores: STORES, all, save, remove, listHistory: listSpaceHistory, restoreHistory: restoreSpaceHistory };
 const $ = (s, root=document) => root.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const RICH_TAGS = new Set(["B","STRONG","I","EM","MARK","UL","OL","LI","P","BR","DIV"]);
@@ -205,7 +353,7 @@ async function importRecording(e){const file=e.target.files?.[0];e.target.value=
 async function exportData(){const result={format:"spazio-export-v1",exportedAt:new Date().toISOString()};for(const s of STORES){result[s]=await all(s);if(s==="recordings")result[s]=result[s].map(({blob,...rest})=>rest);}const blob=new Blob([JSON.stringify(result,null,2)],{type:"application/json"});download(blob,`spazio-backup-${today}.json`);toast("Backup scaricato. Audio esclusi dal backup.");}
 function download(blob,name){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
 async function importData(e){const file=e.target.files?.[0];e.target.value="";if(!file)return;try{const data=JSON.parse(await file.text());if(data.format!=="spazio-export-v1")throw Error("Formato non valido");for(const s of STORES)for(const item of data[s]||[])await save(s,item);toast("Dati importati");render();}catch{toast("File di backup non valido");}}
-$("#export-button").onclick=exportData;$("#import-file").onchange=importData;
+$("#export-button").onclick=exportData;$("#import-file").onchange=importData;$("#history-button").onclick=openSpaceHistory;
 $("#profile-button").onclick=()=>openProfile();
 $("#search-button").onclick=()=>{const d=$("#search-dialog");d.innerHTML=`<form method="dialog"><input class="search-input" id="global-search" placeholder="Cerca note e trascrizioni…"><div id="search-results" class="dialog-body" style="padding-top:0"></div></form>`;d.showModal();const input=$("#global-search");input.oninput=async()=>{const q=input.value.toLocaleLowerCase("it");const [notes,records]=await Promise.all([all("notes"),all("recordings")]);const matches=[...notes.map(n=>({type:"notes",id:n.id,title:n.title,text:richText(n.body)})),...records.map(r=>({type:"recordings",id:r.id,title:r.title,text:r.transcript||""}))].filter(x=>(x.title+" "+x.text).toLocaleLowerCase("it").includes(q)&&q);$("#search-results").innerHTML=matches.length?matches.slice(0,20).map(x=>`<div class="list-entry" data-result="${x.type}:${x.id}"><div class="entry-main"><div class="entry-title">${esc(x.title)}</div><div class="entry-meta">${x.type==="notes"?"Appunto":"Registrazione / trascrizione"}</div></div></div>`).join(""):q?empty("⌕","Nessun risultato."):"";document.querySelectorAll("[data-result]").forEach(x=>x.onclick=()=>{d.close();changeView(x.dataset.result.split(":")[0]);setTimeout(()=>openEntry(...x.dataset.result.split(":")),100);});};input.focus();};
 if("serviceWorker" in navigator && (location.protocol==="https:"||location.hostname==="localhost"||location.hostname==="127.0.0.1"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
