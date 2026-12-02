@@ -24,7 +24,9 @@ Il confine previsto è: app web o desktop → HTTPS terminato da un reverse prox
 
 ## Controlli presenti
 
-- Token bearer di almeno 32 caratteri, confrontati in tempo costante; il server restituisce errori generici per token non valido.
+- Token bearer di almeno 32 caratteri; i token utente emessi dal servizio sono casuali, memorizzati come hash SHA-256 e confrontati tramite lookup dell'hash. Le credenziali emesse hanno scadenza obbligatoria e sono revocabili dall’amministratore senza riavvio.
+- Permessi distinti di lettura/scrittura/cancellazione e allowlist facoltativa dei prodotti; il server verifica entrambi a ogni richiesta.
+- API di amministrazione separata protetta da un segreto dedicato, con creazione una tantum dei token, elenco di soli metadati e revoca persistita in `credentials.json`.
 - Identificativi validati e percorsi dei file derivati da hash di account, prodotto e documento.
 - Allowlist CORS esplicita, limiti sul corpo, quote configurabili per account e risposte `no-store`.
 - Scritture condizionali ETag, serializzazione per account nel processo, per ridurre conflitti e superamento concorrente delle quote.
@@ -36,18 +38,19 @@ Il confine previsto è: app web o desktop → HTTPS terminato da un reverse prox
 
 | Scenario | Controllo attuale | Rischio che resta |
 | --- | --- | --- |
-| Token copiato o intercettato | HTTPS richiesto dal client fuori dal loopback; token non stampato dal server | Token statici senza scadenza, rotazione o revoca self-service. Chi lo possiede ha accesso completo all'account associato. |
+| Token utente copiato o intercettato | HTTPS richiesto dal client fuori dal loopback; token utente casuali, hash a riposo, scadenza massima di 366 giorni, revoca immediata e permessi limitabili | Chi ruba un token valido può usarlo fino alla revoca o alla scadenza. La UI non avvisa automaticamente l’utente né rinnova i token. I token statici legacy possono non avere scadenza. |
+| Segreto amministrativo esposto | API amministrativa distinta; confronto in tempo costante; segreto non restituito dal server | Il segreto può emettere e revocare ogni credenziale. Non esiste rotazione tramite API o rate limit dedicato; ruotarlo richiede aggiornare l’ambiente e riavviare il processo. Chi controlla il data directory può alterare l’archivio hash. |
 | Origine browser non autorizzata | CORS allowlist | CORS non blocca `curl`, malware o altre app native. L'autorizzazione dipende solo dal token. |
 | Lettura dei dati dal disco o da un backup | Nessuno sul contenuto JSON | I dati sono in chiaro. Servono cifratura del volume e backup protetti dall'ambiente ospite. |
 | Saturazione con molte richieste | Body massimo, quote per account e limite di 600 richieste/minuto per account | Il contatore vale per una singola istanza e non limita richieste non autenticate; non protegge da attacchi distribuiti o più processi. Le quote dati scandiscono i file e richiedono un archivio condiviso per scalare. |
 | Due processi scrivono lo stesso account | Lock e quote serializzate nel processo | Il lock è in memoria: più processi o istanze possono sovrascrivere o superare le quote. Usare un solo processo finché non viene adottato storage transazionale condiviso. |
 | Cancellazione seguita da recupero da backup | Delete condizionale e permanente nell'archivio attivo | Le copie storiche restano nei backup fino alla loro retention. La cancellazione verificabile dai backup non è automatizzata. |
-| XSS nel client o codice eseguito nello stesso account | Il token non viene scritto in `localStorage` o nei log. La desktop app lo ricorda soltanto su scelta esplicita, cifrato dal provider OS; il browser lo mantiene in memoria. | Un renderer compromesso può leggere il token mentre l’app è connessa. Windows protegge dagli altri account ma non da altri processi dello stesso utente; macOS e Linux dipendono da Keychain/Secret Service e dalla firma e configurazione del sistema. Il token amministrativo statico non ha scadenza né revoca self-service. |
+| XSS nel client o codice eseguito nello stesso account | Il token non viene scritto in `localStorage` o nei log. La desktop app lo ricorda soltanto su scelta esplicita, cifrato dal provider OS; il browser lo mantiene in memoria. | Un renderer compromesso può leggere il token mentre l’app è connessa. Windows protegge dagli altri account ma non da altri processi dello stesso utente; macOS e Linux dipendono da Keychain/Secret Service e dalla firma e configurazione del sistema. Non esiste login UI o revoca self-service dell’utente. |
 | Perdita o corruzione del disco | CLI per snapshot con SHA-256 e verifica prima del ripristino | Il manifest non è firmato; non protegge da modifiche intenzionali di dati e digest. Non esistono pianificazione, cifratura propria, retention, replica, allarmi o ripristino automatico; i backup devono essere custoditi e provati manualmente. |
 
 ## Condizioni minime prima dell'uso reale
 
-1. Sostituire il token amministrativo con identità, sessioni, scadenza/revoca e autorizzazioni per prodotto; verificare il provider sicuro del sistema nelle distribuzioni Windows, macOS e Linux.
+1. Integrare un provider di identità e sessioni per login/recupero account; le credenziali self-hosted emesse dall’amministratore hanno già scadenza, revoca e autorizzazioni per prodotto/operazione. Verificare il provider sicuro del sistema nelle distribuzioni Windows, macOS e Linux.
 2. Terminare TLS davanti al server, redigere gli header `Authorization` dai log, limitare rete e origini e applicare rate limit.
 3. Definire quote e limiti coerenti con i formati, con metriche e risposte chiare per gli utenti.
 4. Sostituire i lock locali con un datastore transazionale prima di scalare oltre un singolo processo.

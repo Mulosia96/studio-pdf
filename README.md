@@ -67,7 +67,7 @@ La specifica di prodotto iniziale è disponibile in [`docs/Specifiche_prodotto_E
 - Se si sceglie manualmente il percorso di un file esistente, il sistema operativo può chiedere conferma prima di sostituirlo; i PDF aperti dal selettore file vengono inoltre bloccati come destinazione di esportazione.
 - Il motore di annotazione usa i font PDF standard: caratteri fuori dal set Latin occidentale possono non essere esportabili.
 - I pacchetti per Windows e macOS devono ancora essere provati su macchine native e firmati prima di una distribuzione agli utenti.
-- La sincronizzazione remota è un prototipo self-hosted: usa un token amministrativo temporaneo e non offre account gestiti o cifratura applicativa. Non collegare server non fidati e non sincronizzare dati riservati.
+- La sincronizzazione remota è una base self-hosted opt-in. L’amministratore può emettere credenziali con scadenza, revoca immediata e permessi per prodotto/operazione; le app non includono ancora login o recupero account e il servizio non è pronto per hosting pubblico. I dati non hanno cifratura applicativa. Non collegare server non fidati né sincronizzare documenti riservati.
 
 ## Prossime tappe raccomandate
 

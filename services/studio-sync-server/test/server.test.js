@@ -1,28 +1,44 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createSyncServer } from '../src/server.js';
 
 async function withServer(t, options = {}) {
   const dataDir = await mkdtemp(path.join(tmpdir(), 'studio-sync-server-'));
-  const server = createSyncServer({
+  const config = {
     tokens: { 'alpha-secret-token-1234567890123456': 'account-a', 'bravo-secret-token-6543210987654321': 'account-b' },
     dataDir,
     allowedOrigins: ['https://studio.example.test'],
     ...options
-  });
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
-  });
-  const address = server.address();
+  };
+  let server = createSyncServer(config);
+  let baseUrl;
+  async function listen() {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const address = server.address();
+    baseUrl = `http://127.0.0.1:${address.port}`;
+    return baseUrl;
+  }
+  await listen();
   t.after(async () => {
-    await new Promise((resolve) => server.close(resolve));
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
     await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
-  return { baseUrl: `http://127.0.0.1:${address.port}`, dataDir };
+  return {
+    get baseUrl() { return baseUrl; },
+    dataDir,
+    async restart() {
+      await new Promise((resolve) => server.close(resolve));
+      server = createSyncServer(config);
+      return listen();
+    }
+  };
 }
 
 function auth(token = 'alpha-secret-token-1234567890123456') {
@@ -184,4 +200,71 @@ test('valida identificativi e applica il limite di dimensione del corpo', async 
     body: JSON.stringify({ title: 'Video', content: { payload: 'x'.repeat(2048) } })
   });
   assert.equal(large.status, 413);
+});
+
+test('emette credenziali con permessi e prodotti, ne applica la scadenza e le revoca anche dopo riavvio', async (t) => {
+  let currentTime = new Date('2026-12-02T12:00:00.000Z');
+  const adminToken = 'admin-secret-token-0123456789abcdef0123456789abcdef';
+  const server = await withServer(t, { adminToken, now: () => currentTime.toISOString() });
+  const adminAuth = { Authorization: `Bearer ${adminToken}` };
+  const unauthorizedAdmin = await fetch(`${server.baseUrl}/v1/admin/credentials`, {
+    headers: { Authorization: 'Bearer wrong-admin-token' }
+  });
+  assert.equal(unauthorizedAdmin.status, 401);
+
+  const createdResponse = await fetch(`${server.baseUrl}/v1/admin/credentials`, {
+    method: 'POST',
+    headers: { ...adminAuth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      accountId: 'user-c',
+      permissions: ['drafts:read'],
+      products: ['fogli'],
+      expiresAt: '2026-12-02T13:00:00.000Z'
+    })
+  });
+  assert.equal(createdResponse.status, 201);
+  const created = await createdResponse.json();
+  assert.match(created.token, /^[a-f0-9]{64}$/);
+  assert.equal(created.credential.accountId, 'user-c');
+  assert.deepEqual(created.credential.permissions, ['drafts:read']);
+  assert.deepEqual(created.credential.products, ['fogli']);
+
+  const session = await fetch(`${server.baseUrl}/v1/session`, { headers: auth(created.token) });
+  assert.equal(session.status, 200);
+  assert.equal((await session.json()).accountId, 'user-c');
+  const deniedWrite = await fetch(`${server.baseUrl}/v1/drafts/fogli/new-draft`, {
+    method: 'PUT', headers: { ...auth(created.token), 'If-None-Match': '*', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'No', content: { cells: [] } })
+  });
+  assert.equal(deniedWrite.status, 403);
+  assert.equal((await deniedWrite.json()).error, 'permission_denied');
+  const deniedProduct = await fetch(`${server.baseUrl}/v1/drafts?product=immagini`, { headers: auth(created.token) });
+  assert.equal(deniedProduct.status, 403);
+  assert.equal((await deniedProduct.json()).error, 'product_not_allowed');
+
+  const persisted = JSON.parse(await readFile(path.join(server.dataDir, 'credentials.json'), 'utf8'));
+  assert.ok(persisted.credentials.some((entry) => entry.tokenHash === createHash('sha256').update(created.token).digest('hex')));
+  assert.equal(JSON.stringify(persisted).includes(created.token), false);
+
+  currentTime = new Date('2026-12-02T13:01:00.000Z');
+  const expired = await fetch(`${server.baseUrl}/v1/session`, { headers: auth(created.token) });
+  assert.equal(expired.status, 401);
+  assert.equal((await expired.json()).error, 'credential_expired');
+
+  const revoked = await fetch(`${server.baseUrl}/v1/admin/credentials/${created.credential.id}`, {
+    method: 'DELETE', headers: adminAuth
+  });
+  assert.equal(revoked.status, 200);
+  assert.ok((await revoked.json()).credential.revokedAt);
+  const afterRevocation = await fetch(`${server.baseUrl}/v1/session`, { headers: auth(created.token) });
+  assert.equal(afterRevocation.status, 401);
+
+  const restartedUrl = await server.restart();
+  const list = await fetch(`${restartedUrl}/v1/admin/credentials`, { headers: adminAuth });
+  assert.equal(list.status, 200);
+  const restored = await list.json();
+  const restoredCredential = restored.items.find((item) => item.id === created.credential.id);
+  assert.ok(restoredCredential?.revokedAt);
+  const afterRestart = await fetch(`${restartedUrl}/v1/session`, { headers: auth(created.token) });
+  assert.equal(afterRestart.status, 401);
 });
