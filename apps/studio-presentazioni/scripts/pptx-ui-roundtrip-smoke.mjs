@@ -244,6 +244,12 @@ try {
   const officeSample = await evaluate("(async () => { for (let attempt = 0; attempt < 120; attempt++) { const slides = document.querySelectorAll('#slideList .slide-card').length; if (slides === 3 && window.__officePptxToast) return { slides, toast: window.__officePptxToast }; await new Promise(resolve => setTimeout(resolve, 100)); } return { slides: document.querySelectorAll('#slideList .slide-card').length, toast: window.__officePptxToast || '' }; })()");
   assert.equal(officeSample.slides, 3, "Il campione PPTX Strict deve aprirsi nell’interfaccia con tutte e tre le slide.");
   assert.match(officeSample.toast, /Grafici|16:9/, "L’interfaccia deve avvisare dei grafici e del formato non panoramico del campione Strict.");
+  if (process.env.STUDIO_OFFICE_ROUNDTRIP_DIR) {
+    const sampleExport = await evaluate("(async () => { window.__pptxDownload = null; window.confirm = () => true; document.querySelector('#exportButton').click(); for (let attempt = 0; attempt < 120; attempt++) { if (window.__pptxDownload?.base64 || window.__pptxDownload?.error) break; await new Promise(resolve => setTimeout(resolve, 100)); } return window.__pptxDownload || null; })()");
+    if (!sampleExport?.base64) throw new Error("Export del campione PPTX non riuscito: " + JSON.stringify(sampleExport));
+    await mkdir(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, { recursive: true });
+    await writeFile(join(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, "studio-roundtrip.pptx"), Buffer.from(sampleExport.base64, "base64"));
+  }
   console.log("Studio Presentazioni PPTX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);

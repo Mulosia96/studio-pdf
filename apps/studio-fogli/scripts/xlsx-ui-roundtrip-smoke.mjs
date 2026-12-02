@@ -245,6 +245,12 @@ try {
   assert.match(officeSample.toast, /avvisi|Verifica prima di esportare/i, "L’interfaccia deve segnalare le parti avanzate del campione Office.");
   const conversionWarning = await evaluate("(async () => { window.__officeXlsxExportWarning = ''; window.confirm = message => { window.__officeXlsxExportWarning = message; return false; }; document.querySelector('#xlsxButton').click(); for (let attempt = 0; attempt < 100; attempt++) { if (window.__officeXlsxExportWarning) break; await new Promise(resolve => setTimeout(resolve, 50)); } return window.__officeXlsxExportWarning; })()");
   assert.match(conversionWarning, /formattazione condizionale|tabelle Excel|grafici/i, "Prima di esportare il campione XLSX la UI deve mostrare i dettagli della conversione.");
+  if (process.env.STUDIO_OFFICE_ROUNDTRIP_DIR) {
+    const sampleExport = await evaluate("(async () => { window.__xlsxDownload = null; window.confirm = () => true; document.querySelector('#xlsxButton').click(); for (let attempt = 0; attempt < 120; attempt++) { if (window.__xlsxDownload?.base64 || window.__xlsxDownload?.error) break; await new Promise(resolve => setTimeout(resolve, 100)); } return window.__xlsxDownload || null; })()");
+    if (!sampleExport?.base64) throw new Error("Export del campione XLSX non riuscito: " + JSON.stringify(sampleExport));
+    await mkdir(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, { recursive: true });
+    await writeFile(join(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, "studio-roundtrip.xlsx"), Buffer.from(sampleExport.base64, "base64"));
+  }
   console.log("Studio Fogli XLSX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);

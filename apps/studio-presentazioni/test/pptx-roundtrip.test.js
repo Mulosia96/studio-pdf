@@ -66,6 +66,11 @@ test('importa ed esporta una fixture PPTX con testo, forma e immagine PNG', asyn
       ]
     }]
   });
+  const archive = await JSZip.loadAsync(new Uint8Array(await bytes.arrayBuffer()));
+  const slideXml = await archive.file('ppt/slides/slide1.xml').async('text');
+  const masterXml = await archive.file('ppt/slideMasters/slideMaster1.xml').async('text');
+  assert.match(slideXml, /<p:nvGrpSpPr><p:cNvPr id="1" name=""\/><p:cNvGrpSpPr\/>/, 'La radice della diapositiva deve usare proprietà di gruppo OOXML valide.');
+  assert.match(masterXml, /<p:sldLayoutId id="2147483649" r:id="rId1"\/>/, 'Il layout deve avere un identificativo nell’intervallo OOXML valido.');
   const imported = await importPptx(new File([bytes], 'Fixture.pptx'));
   const objects = imported.slides[0].objects;
 

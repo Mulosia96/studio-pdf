@@ -253,6 +253,12 @@ try {
   assert.ok(officeSample.tables > 0, "Le tabelle del campione Office devono essere importate.");
   const conversionCheck = await evaluate("(async () => { window.__docxConversionWarning = ''; window.confirm = (message) => { window.__docxConversionWarning = message; return false; }; document.querySelector('#saveButton').click(); for (let attempt = 0; attempt < 100; attempt++) { if (window.__docxConversionWarning) break; await new Promise(resolve => setTimeout(resolve, 50)); } return { warning: window.__docxConversionWarning, status: document.querySelector('#statusMessage')?.textContent, editorClass: document.querySelector('#editor')?.className }; })()");
   assert.match(conversionCheck.warning, /grafici|diagrammi|oggetti incorporati/i, "Prima di esportare il campione Office deve avvisare degli oggetti complessi non conservati. Diagnostica: " + JSON.stringify(conversionCheck));
+  if (process.env.STUDIO_OFFICE_ROUNDTRIP_DIR) {
+    const sampleExport = await evaluate("(async () => { window.__docxDownload = null; window.confirm = () => true; document.querySelector('#saveButton').click(); for (let attempt = 0; attempt < 120; attempt++) { if (window.__docxDownload?.base64 || window.__docxDownload?.error) break; await new Promise(resolve => setTimeout(resolve, 100)); } return window.__docxDownload || null; })()");
+    if (!sampleExport?.base64) throw new Error("Export del campione DOCX non riuscito: " + JSON.stringify(sampleExport));
+    await mkdir(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, { recursive: true });
+    await writeFile(join(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, "studio-roundtrip.docx"), Buffer.from(sampleExport.base64, "base64"));
+  }
   console.log("Studio Documenti DOCX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);

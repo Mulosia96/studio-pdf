@@ -18,6 +18,16 @@ SHA-256:
 36B0CF11905BB3A0C58A415A06968466F15BA13960B4CEEED526152EA8BB7B5B  openxml-2d-area-chart.pptx
 ```
 
+## Export generati da Studio
+
+`studio-roundtrip/` conserva gli export UI dei tre campioni per confronti ripetibili in Office. Gli export sono stati generati e aperti in Microsoft 365 locale; il report `docs/confronto-roundtrip-office.md` descrive differenze e limiti. I file sono fixture di confronto, non una promessa di conservazione completa.
+
+| Export | Dimensione | SHA-256 |
+|---|---:|---|
+| `studio-roundtrip/microsoft-sample-rich-content-studio.docx` | 668,972 byte | `885E8628CE43FE12FDDDDCC2451FFF37CF00EED1A721722D70540ABDBEE1C4F4` |
+| `studio-roundtrip/microsoft-sales-template-studio.xlsx` | 4,130 byte | `80A819B5929073B09D962AD49355394BA85BDA8E2A7A63EB61A12BDA01D3B591` |
+| `studio-roundtrip/openxml-2d-area-chart-studio.pptx` | 6,948 byte | `D48C1BE98D59C04F06ED7444D110D7BCB8C3E0F1FCE1637745F1EF7A1C151462` |
+
 ## Licenze dei campioni
 
 I primi due file provengono dal repository OfficeDev, distribuito con licenza MIT e copyright Microsoft Corporation. Il terzo proviene dal repository Open XML SDK, distribuito con licenza MIT e copyright .NET Foundation and Contributors. I relativi avvisi di licenza sono riportati qui per accompagnare le copie incluse.
