@@ -42,12 +42,12 @@ Per ogni fixture salvare il file originale, l'export, il report di conversione e
 
 ## Verifica disponibile e gap
 
-I test automatizzati includono fixture sintetiche per riaprire XLSX con valori, formule e formattazione e PPTX con testo, forme e PNG; per DOCX verificano il passaggio base tra le librerie Mammoth e docx usate dai flussi di import/export. Il workflow `Studio Office interoperability checks` esegue questi test e le build dei tre editor sulle pull request e sugli aggiornamenti di `main`, senza caricare artifact. Questi smoke test non attraversano ancora l'interfaccia completa di Studio, non usano documenti Office campione autorizzati e non verificano il rendering in Word, Excel, PowerPoint o LibreOffice. Di conseguenza non si deve descrivere alcun formato come round-trip sicuro.
+I test automatizzati includono fixture sintetiche per riaprire XLSX con valori, formule e formattazione e PPTX con testo, forme e PNG; per DOCX verificano sia la conversione Mammoth/docx sia un flusso UI limitato. Lo smoke Electron di Studio Documenti importa un DOCX, permette di modificare il testo nell'editor e salva il risultato; il file esportato viene riaperto con Mammoth per verificare che la modifica sia presente e il testo originale rimosso. Il workflow `Studio Office interoperability checks` esegue questi test, le build dei tre editor e lo smoke UI DOCX sulle pull request e sugli aggiornamenti di `main`, senza caricare artifact. Questo round-trip copre il testo semplice del caso sintetico: non verifica stili complessi, immagini, tabelle avanzate, documenti reali, i flussi UI XLSX/PPTX o il rendering in Word e LibreOffice. Di conseguenza non si deve descrivere alcun formato come pienamente round-trip sicuro.
 
 ## Ordine di lavoro
 
-1. Aggiungere fixture sintetiche e prove round-trip di base, iniziando da DOCX.
-2. Aggiungere casi XLSX per formule, valori e formati; proseguire con PPTX per testo, forme e immagini.
-3. Salvare per ogni fixture il file di partenza, il risultato esportato e le differenze rilevate.
-4. Allargare i modelli interni solo quando le fixture dimostrano il valore e i limiti del supporto.
-5. Aggiornare questa matrice a ogni nuova area supportata e mantenere distinti i risultati Windows, macOS e browser.
+1. **DOCX — primo smoke UI completato:** importazione di un fixture sintetico, modifica del testo nell'editor, export e riapertura di controllo. Estendere i casi a stili, tabelle, immagini, intestazioni e margini.
+2. **XLSX — prossimo incremento:** aggiungere un flusso UI che importi un file, modifichi valori/formule/formati, esporti e riapra il risultato.
+3. **PPTX:** aggiungere un flusso UI equivalente per testo, posizione, immagini e forme.
+4. Aggiungere campioni non riservati autorizzati e verificare il rendering con Word/LibreOffice, Excel/LibreOffice e PowerPoint/LibreOffice; salvare input, output e differenze.
+5. Allargare i modelli interni solo quando le prove dimostrano valore e limiti; aggiornare la matrice a ogni area supportata e distinguere Windows, macOS e browser.
