@@ -349,6 +349,23 @@ function callFunction(name, args) {
   };
   const dateSerial = (date) => (date.getTime() - Date.UTC(1899, 11, 30)) / 86400000;
   const numeric = (index, fallback = 0) => numberValue(args[index] ?? fallback);
+  const roundAtDigits = (rawValue, rawDigits, mode) => {
+    const value = numberValue(rawValue), digitsValue = numberValue(rawDigits ?? 0);
+    if (!Number.isFinite(value) || !Number.isFinite(digitsValue)) return '#NUM!';
+    const digits = Math.trunc(digitsValue);
+    if (digits > 308 || digits < -308) return '#NUM!';
+    const scale = 10 ** digits;
+    const scaled = Math.abs(value) * Math.abs(scale);
+    if (!Number.isFinite(scale) || scale === 0 || !Number.isFinite(scaled)) return '#NUM!';
+    const tolerance = Number.EPSILON * Math.max(1, scaled) * 2;
+    const rounded = mode === 'nearest'
+      ? Math.floor(scaled + 0.5 + tolerance)
+      : mode === 'up'
+        ? Math.ceil(scaled - tolerance)
+        : Math.floor(scaled + tolerance);
+    const result = Math.sign(value) * (rounded / Math.abs(scale));
+    return Number.isFinite(result) ? result : '#NUM!';
+  };
   switch (name) {
     case 'SUM': return numbers.reduce((sum, value) => sum + value, 0);
     case 'AVERAGE': return numbers.length ? numbers.reduce((sum, value) => sum + value, 0) / numbers.length : '#DIV/0!';
@@ -444,16 +461,13 @@ function callFunction(name, args) {
       return matched.length ? (name === 'MAXIFS' ? Math.max(...matched) : Math.min(...matched)) : 0;
     }
     case 'ABS': return Math.abs(numberValue(args[0]));
-    case 'ROUND': {
-      const scale = 10 ** Math.max(0, Math.min(10, numberValue(args[1] ?? 0)));
-      return Math.round(numberValue(args[0]) * scale) / scale;
-    }
-    case 'ROUNDUP': { const scale = 10 ** Math.max(0, Math.min(10, numeric(1))); return Math.sign(numeric(0)) * Math.ceil(Math.abs(numeric(0)) * scale) / scale; }
-    case 'ROUNDDOWN': { const scale = 10 ** Math.max(0, Math.min(10, numeric(1))); return Math.sign(numeric(0)) * Math.floor(Math.abs(numeric(0)) * scale) / scale; }
+    case 'ROUND': return roundAtDigits(args[0], args[1], 'nearest');
+    case 'ROUNDUP': return roundAtDigits(args[0], args[1], 'up');
+    case 'ROUNDDOWN': return roundAtDigits(args[0], args[1], 'down');
     case 'PRODUCT': return numbers.reduce((product, value) => product * value, 1);
     case 'MOD': return numeric(1) === 0 ? '#DIV/0!' : numeric(0) % numeric(1);
     case 'INT': return Math.floor(numeric(0));
-    case 'TRUNC': { const factor = 10 ** Math.max(0, Math.min(10, numeric(1))); return Math.trunc(numeric(0) * factor) / factor; }
+    case 'TRUNC': return roundAtDigits(args[0], args[1], 'truncate');
     case 'SIGN': return Math.sign(numeric(0));
     case 'CEILING': return numeric(1) === 0 ? 0 : Math.ceil(numeric(0) / numeric(1)) * numeric(1);
     case 'FLOOR': return numeric(1) === 0 ? 0 : Math.floor(numeric(0) / numeric(1)) * numeric(1);
