@@ -235,7 +235,42 @@ function safePreviewStyles(styleRoot) {
     .join('\n');
 }
 
+function normalizeDocxInlineFlow(parent) {
+  const containers = new Set(['DIV', 'SECTION', 'ARTICLE', 'MAIN', 'ASIDE']);
+  const blocks = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD', 'BLOCKQUOTE', 'HEADER', 'FOOTER', 'HR', 'IMG', 'DIV', 'SECTION', 'ARTICLE', 'MAIN', 'ASIDE']);
+  for (const child of [...parent.children]) {
+    if (containers.has(child.tagName)) normalizeDocxInlineFlow(child);
+  }
+
+  const output = [];
+  let inlineRun = [];
+  const flushInlineRun = () => {
+    if (!inlineRun.length) return;
+    const paragraph = document.createElement('p');
+    paragraph.append(...inlineRun);
+    output.push(paragraph);
+    inlineRun = [];
+  };
+
+  for (const node of [...parent.childNodes]) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (node.textContent.trim() || inlineRun.length) inlineRun.push(node);
+      continue;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) continue;
+    if (!blocks.has(node.tagName)) {
+      inlineRun.push(node);
+      continue;
+    }
+    flushInlineRun();
+    output.push(node);
+  }
+  flushInlineRun();
+  if (output.length) parent.replaceChildren(...output);
+}
+
 function applyDocxSemanticStructure(renderedBody, semanticHtml) {
+  normalizeDocxInlineFlow(renderedBody);
   const parsed = new DOMParser().parseFromString(`<div>${semanticHtml}</div>`, 'text/html');
   const semanticRoot = parsed.body.firstElementChild;
   const records = [];
@@ -343,10 +378,10 @@ async function openBrowserFile(file) {
       $('#docxImportStyle').textContent = safePreviewStyles(renderedStyles);
       const semanticDocx = await mammoth.convertToHtml({ arrayBuffer: bytes }, { externalFileAccess: false, includeEmbeddedStyleMap: false });
       if (!semanticDocx.value.trim()) throw new Error('Il documento DOCX non contiene testo convertibile.');
-      applyDocxSemanticStructure(renderedBody, semanticDocx.value);
       ui.paper.classList.add('docx-imported');
       ui.editor.classList.add('docx-imported');
       ui.editor.innerHTML = sanitizeHTML(renderedBody.innerHTML);
+      applyDocxSemanticStructure(ui.editor, semanticDocx.value);
       docxImportWarnings = [...new Set([
         ...(await inspectDocxRoundTrip(parsedDocx)),
         ...semanticDocx.messages.map((entry) => entry.message).filter(Boolean)

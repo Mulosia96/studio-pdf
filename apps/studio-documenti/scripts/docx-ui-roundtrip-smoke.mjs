@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { Document, HeadingLevel, ImageRun, PageOrientation, Packer, Paragraph, Table, TableCell, TableRow, TextRun } from "docx";
@@ -20,6 +20,8 @@ const headingMarker = "DOCX_HEADING_MARKER";
 const listMarker = "DOCX_LIST_ITEM_MARKER";
 const secondListMarker = "DOCX_SECOND_LIST_ITEM_MARKER";
 const tableMarker = "DOCX_TABLE_CELL_MARKER";
+const officeHeading = "This text is formatted using the Heading 1 paragraph style.";
+const officeAnchorParagraph = "This paragraph is here to demonstrate the text wrap setting of the shape at right. The shape is set to square text wrapping and positioned relative to the right and bottom page margins. To preserve relative position settings in the OOXML when working with a graphic that uses text wrapping, include the paragraph where the graphic is anchored in your selection. Select the shape in this example to see its anchor position.";
 const fixtureImage = await readFile(join(repoRoot, "examples", "Logo_demo.png"));
 const fixture = await Packer.toBuffer(new Document({
   sections: [{ properties: { page: {
@@ -126,15 +128,21 @@ try {
     }
     return response.result?.result?.value;
   };
-  const reimportFile = async (selector, filePath) => {
+  const reimportFile = async (selector, filePath, expectedText) => {
     await send("DOM.enable");
     const documentNode = await send("DOM.getDocument", { depth: -1 });
     const inputNode = await send("DOM.querySelector", { nodeId: documentNode.result.root.nodeId, selector });
     if (!inputNode.result.nodeId) throw new Error("Input file non trovato per la riapertura in Studio.");
     await evaluate("(() => { window.__docxChangeCount = 0; document.querySelector(" + JSON.stringify(selector) + ").addEventListener('change', () => { window.__docxChangeCount += 1; }); })()");
     await send("DOM.setFileInputFiles", { files: [filePath], nodeId: inputNode.result.nodeId });
-    if (!await evaluate("window.__docxChangeCount")) {
+    const changeObserved = await evaluate("(async () => { for (let attempt = 0; attempt < 30; attempt++) { if (window.__docxChangeCount) return true; await new Promise(resolve => setTimeout(resolve, 20)); } return false; })()");
+    if (!changeObserved) {
       await evaluate("document.querySelector(" + JSON.stringify(selector) + ").dispatchEvent(new Event('change', { bubbles: true }))");
+    }
+    const loaded = await evaluate("(async () => { const marker = " + JSON.stringify(expectedText) + "; for (let attempt = 0; attempt < 120; attempt++) { const editor = document.querySelector('#editor'); const status = document.querySelector('#statusMessage')?.textContent || ''; if ((editor?.innerText || '').includes(marker) && /DOCX aperto|Documento aperto/.test(status)) return true; await new Promise(resolve => setTimeout(resolve, 100)); } return false; })()");
+    if (!loaded) {
+      const state = await evaluate("(() => ({ status: document.querySelector('#statusMessage')?.textContent || '', text: (document.querySelector('#editor')?.innerText || '').slice(0, 300), changes: window.__docxChangeCount }))()");
+      throw new Error("Il file DOCX non è terminato di aprirsi nell’editor: " + basename(filePath) + " " + JSON.stringify(state));
     }
   };
 
@@ -207,7 +215,7 @@ try {
     "})()"
   ].join("\n");
 
-  await reimportFile("#documentInput", join(userData, "docx-ui-fixture.docx"));
+  await reimportFile("#documentInput", join(userData, "docx-ui-fixture.docx"), originalMarker);
   const result = await evaluate(expression);
   if (result?.importTimedOut) throw new Error("Diagnostica import DOCX: " + JSON.stringify(result));
   assert.ok(result?.importedText.includes(originalMarker), "Il DOCX deve essere importato nell’editor.");
@@ -235,7 +243,7 @@ try {
   await evaluate("(() => { const editor = document.querySelector('#editor'); editor.textContent = 'BEFORE_REIMPORT_MARKER'; editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'BEFORE_REIMPORT_MARKER' })); return true; })()");
   const exportedPath = join(userData, "docx-ui-exported.docx");
   await writeFile(exportedPath, exported);
-  await reimportFile("#documentInput", exportedPath);
+  await reimportFile("#documentInput", exportedPath, editedMarker);
   const reopened = await evaluate("(async () => { const marker = " + JSON.stringify(editedMarker) + "; for (let attempt = 0; attempt < 120; attempt++) { const editor = document.querySelector('#editor'); const text = editor?.innerText || ''; if (text.includes(marker)) return { text, pageSize: document.querySelector('#pageSize').value, orientation: document.querySelector('#orientation').value, margins: document.querySelector('#pageMargins').value }; await new Promise(resolve => setTimeout(resolve, 100)); } return { text: '' }; })()");
   assert.ok(reopened.text.includes(editedMarker), "Il DOCX esportato deve riaprirsi in Studio con la modifica salvata.");
   assert.ok(reopened.text.includes(headingMarker), "Il titolo DOCX esportato deve riaprirsi in Studio.");
@@ -246,19 +254,27 @@ try {
   assert.equal(reopened.orientation, "landscape", "L’orientamento deve sopravvivere al round-trip UI.");
   assert.equal(reopened.margins, "narrow", "I margini devono sopravvivere al round-trip UI.");
   const officeSamplePath = join(repoRoot, "test", "fixtures", "office-samples", "microsoft-sample-rich-content.docx");
-  await reimportFile("#documentInput", officeSamplePath);
-  const officeSample = await evaluate("(async () => { for (let attempt = 0; attempt < 120; attempt++) { const editor = document.querySelector('#editor'); const text = editor?.innerText || ''; const project = document.querySelector('#projectLabel')?.textContent || ''; if (text.includes('This text has formatting directly applied') && editor.querySelector('img')) return { project, hasMarker: true, headings: editor.querySelectorAll('h1,h2,h3').length, images: editor.querySelectorAll('img').length, tables: editor.querySelectorAll('table').length }; await new Promise(resolve => setTimeout(resolve, 100)); } const editor = document.querySelector('#editor'); return { project: document.querySelector('#projectLabel')?.textContent || '', hasMarker: (editor?.innerText || '').includes('This text has formatting directly applied'), textStart: (editor?.innerText || '').slice(0, 180), headings: editor?.querySelectorAll('h1,h2,h3').length || 0, images: editor?.querySelectorAll('img').length || 0, tables: editor?.querySelectorAll('table').length || 0 }; })()");
+  await reimportFile("#documentInput", officeSamplePath, officeHeading);
+  const officeSample = await evaluate("(() => { const editor = document.querySelector('#editor'); return { project: document.querySelector('#projectLabel')?.textContent || '', text: editor?.innerText || '', hasMarker: (editor?.innerText || '').includes('This text has formatting directly applied'), headings: editor?.querySelectorAll('h1,h2,h3').length || 0, images: editor?.querySelectorAll('img').length || 0, tables: editor?.querySelectorAll('table').length || 0 }; })()");
   assert.equal(officeSample.hasMarker, true, "Il campione Office DOCX deve aprirsi nell’editor. Diagnostica: " + JSON.stringify(officeSample));
   assert.ok(officeSample.headings > 0, "Le intestazioni del campione Office devono restare riconoscibili.");
   assert.ok(officeSample.images > 0, "Le immagini del campione Office devono essere importate.");
   assert.ok(officeSample.tables > 0, "Le tabelle del campione Office devono essere importate.");
+  assert.ok(officeSample.text.includes(officeHeading), "Il testo del titolo Word deve restare nell’editor.");
+  assert.ok(officeSample.text.includes(officeAnchorParagraph), "Il testo ancorato alla forma deve restare nell’editor.");
   const photoMetrics = await evaluate("(() => { const image = document.querySelector('#editor img'); if (!image) return null; const rect = image.getBoundingClientRect(); const style = getComputedStyle(image); return { style: image.getAttribute('style'), widthAttribute: image.getAttribute('width'), heightAttribute: image.getAttribute('height'), naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight, renderedWidth: rect.width, renderedHeight: rect.height, computedWidth: style.width, computedHeight: style.height }; })()");
   assert.ok(photoMetrics?.computedWidth && photoMetrics?.computedHeight, "La foto deve avere dimensioni di impaginazione misurabili.");
   const conversionCheck = await evaluate("(async () => { window.__docxConversionWarning = ''; window.confirm = (message) => { window.__docxConversionWarning = message; return false; }; document.querySelector('#saveButton').click(); for (let attempt = 0; attempt < 100; attempt++) { if (window.__docxConversionWarning) break; await new Promise(resolve => setTimeout(resolve, 50)); } return { warning: window.__docxConversionWarning, status: document.querySelector('#statusMessage')?.textContent, editorClass: document.querySelector('#editor')?.className }; })()");
   assert.match(conversionCheck.warning, /grafici|diagrammi|oggetti incorporati/i, "Prima di esportare il campione Office deve avvisare degli oggetti complessi non conservati. Diagnostica: " + JSON.stringify(conversionCheck));
   const sampleExport = await evaluate("(async () => { window.__docxDownload = null; window.confirm = () => true; document.querySelector('#saveButton').click(); for (let attempt = 0; attempt < 120; attempt++) { if (window.__docxDownload?.base64 || window.__docxDownload?.error) break; await new Promise(resolve => setTimeout(resolve, 100)); } return window.__docxDownload || null; })()");
   if (!sampleExport?.base64) throw new Error("Export del campione DOCX non riuscito: " + JSON.stringify(sampleExport));
-  const sampleArchive = await JSZip.loadAsync(Buffer.from(sampleExport.base64, "base64"));
+  const sampleExportBytes = Buffer.from(sampleExport.base64, "base64");
+  const sampleExportText = await mammoth.extractRawText({ buffer: sampleExportBytes });
+  const sampleExportHtml = await mammoth.convertToHtml({ buffer: sampleExportBytes }, { externalFileAccess: false });
+  assert.ok(sampleExportText.value.includes(officeHeading), "Il titolo del campione deve sopravvivere all’export DOCX. Testo: " + JSON.stringify(sampleExportText.value));
+  assert.ok(sampleExportText.value.includes(officeAnchorParagraph), "Il testo ancorato alla forma deve sopravvivere all’export DOCX.");
+  assert.match(sampleExportHtml.value, /<h1\b[^>]*>[\s\S]*?This text is formatted using the Heading 1 paragraph style\.[\s\S]*?<\/h1>/, "L’esportazione deve conservare il titolo Word come intestazione.");
+  const sampleArchive = await JSZip.loadAsync(sampleExportBytes);
   const sampleDocumentXml = await sampleArchive.file("word/document.xml")?.async("text");
   const exportedPhoto = /<wp:extent\b[^>]*cx="(\d+)"[^>]*cy="(\d+)"/.exec(sampleDocumentXml || "");
   assert.ok(exportedPhoto, "La foto deve sopravvivere all’export DOCX.");
@@ -268,7 +284,7 @@ try {
   assert.ok(Math.abs(Number(exportedPhoto[2]) - expectedHeight) <= 9525, "L’export deve conservare l’altezza di impaginazione della foto sorgente.");
   if (process.env.STUDIO_OFFICE_ROUNDTRIP_DIR) {
     await mkdir(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, { recursive: true });
-    await writeFile(join(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, "microsoft-sample-rich-content-studio.docx"), Buffer.from(sampleExport.base64, "base64"));
+    await writeFile(join(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, "microsoft-sample-rich-content-studio.docx"), sampleExportBytes);
   }
   console.log("Studio Documenti DOCX UI round-trip: passed");
 } catch (error) {
