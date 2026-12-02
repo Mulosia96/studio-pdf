@@ -79,4 +79,4 @@ Prima di esporre il servizio a utenti reali occorrono revisione indipendente, ge
 node --test packages/studio-core/test/draft-sync.test.js packages/studio-core/test/local-draft-store.test.js services/studio-sync-server/test/*.test.js
 ```
 
-I test includono un round-trip HTTP reale in loopback tra motore, adapter e server temporaneo, oltre a isolamento account, CORS, ETag, conflitti, payload binari e comportamento locale-only.
+I test includono round-trip HTTP reali in loopback tra motore, adapter e server temporaneo: due archivi locali indipendenti si scaricano la stessa bozza, generano un conflitto concorrente e ne scelgono la versione; un secondo flusso va offline, resta pendente e viene ripreso da un nuovo motore dopo la riconnessione. Restano da verificare i flussi desktop nativi su dispositivi Windows e macOS distinti. La suite copre inoltre isolamento account, CORS, ETag, cancellazione, payload binari e comportamento locale-only.

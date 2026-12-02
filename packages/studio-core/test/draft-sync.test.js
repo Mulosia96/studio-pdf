@@ -146,7 +146,8 @@ test('ripristina Blob e typed array quando scarica una bozza su un nuovo disposi
   await firstEngine.enableSync('draft-media');
   await firstEngine.syncDocument('draft-media');
 
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: new MemoryStorage() });
+  const secondDeviceStorage = new MemoryStorage();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: secondDeviceStorage });
   const secondStore = createLocalDraftStore({ product: 'video' });
   const secondEngine = createDraftSyncEngine({ product: 'video', store: secondStore, remote });
   assert.equal((await secondEngine.downloadRemote('draft-media')).status, 'downloaded');
@@ -411,22 +412,86 @@ test('sincronizza via HTTP reale con il server self-hosted e scarica su un altro
   });
   const firstStore = createLocalDraftStore({ product: 'fogli' });
   const firstEngine = createDraftSyncEngine({ product: 'fogli', store: firstStore, remote });
+  const firstDeviceStorage = globalThis.localStorage;
   await firstStore.save({ documentId: 'cross-device', cells: [['Totale', 125]] }, { title: 'Bilancio' });
   await firstEngine.enableSync('cross-device');
   assert.equal((await firstEngine.syncDocument('cross-device')).status, 'synced');
   assert.equal((await remote.list({ product: 'fogli' })).length, 1);
 
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: new MemoryStorage() });
+  const secondDeviceStorage = new MemoryStorage();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: secondDeviceStorage });
   const secondStore = createLocalDraftStore({ product: 'fogli' });
   const secondEngine = createDraftSyncEngine({ product: 'fogli', store: secondStore, remote });
   assert.equal((await secondEngine.downloadRemote('cross-device')).status, 'downloaded');
   assert.deepEqual((await secondStore.load('cross-device')).cells, [['Totale', 125]]);
 
-  assert.deepEqual(await firstEngine.deleteRemote('cross-device', '1'), { status: 'deleted', documentId: 'cross-device', localPreserved: true });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: firstDeviceStorage });
+  await firstStore.save({ documentId: 'cross-device', cells: [['Totale', 150]] }, { title: 'Bilancio dispositivo A' });
+  assert.equal((await firstEngine.syncDocument('cross-device')).status, 'synced');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: secondDeviceStorage });
+  await secondStore.save({ documentId: 'cross-device', cells: [['Totale', 175]] }, { title: 'Bilancio dispositivo B' });
+  const conflict = await secondEngine.syncDocument('cross-device');
+  assert.equal(conflict.status, 'conflict');
+  assert.equal(conflict.reason, 'both-sides-changed');
+  assert.deepEqual((await secondStore.load('cross-device')).cells, [['Totale', 175]]);
+  assert.deepEqual((await decodeDraftPayload((await remote.get({ product: 'fogli', documentId: 'cross-device' })).content)).cells, [['Totale', 150]]);
+  assert.equal((await secondEngine.resolveConflict('cross-device', 'keep-remote')).status, 'synced');
+  assert.deepEqual((await secondStore.load('cross-device')).cells, [['Totale', 150]]);
+
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: firstDeviceStorage });
+  assert.deepEqual(await firstEngine.deleteRemote('cross-device', '2'), { status: 'deleted', documentId: 'cross-device', localPreserved: true });
   assert.equal(await remote.get({ product: 'fogli', documentId: 'cross-device' }), null);
   assert.equal((await remote.list({ product: 'fogli' })).length, 0);
-  assert.deepEqual((await firstStore.load('cross-device')).cells, [['Totale', 125]]);
-  assert.deepEqual((await secondStore.load('cross-device')).cells, [['Totale', 125]]);
+  assert.deepEqual((await firstStore.load('cross-device')).cells, [['Totale', 150]]);
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: secondDeviceStorage });
+  assert.deepEqual((await secondStore.load('cross-device')).cells, [['Totale', 150]]);
+});
+
+test('riprende una bozza rimasta offline dopo un riavvio e la carica sul server HTTP reale', async (t) => {
+  const dataDir = await mkdtemp(path.join(tmpdir(), 'studio-sync-offline-'));
+  const server = createSyncServer({
+    tokens: { 'integration-secret-token-1234567890123456': 'integration-account' },
+    dataDir
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  let online = true;
+  const remote = createHttpDraftSyncAdapter({
+    baseUrl: `http://127.0.0.1:${server.address().port}`,
+    getAccessToken: async () => 'integration-secret-token-1234567890123456',
+    fetchImpl: (...args) => online ? fetch(...args) : Promise.reject(new TypeError('fetch failed'))
+  });
+  const store = createLocalDraftStore({ product: 'documenti' });
+  const retryClock = makeRetryClock();
+  const firstEngine = createDraftSyncEngine({ product: 'documenti', store, remote, retry: { setTimeout: retryClock.setTimeout, clearTimeout: retryClock.clearTimeout } });
+  await store.save({ documentId: 'offline-resume', body: 'Versione online iniziale' });
+  await firstEngine.enableSync('offline-resume');
+  assert.equal((await firstEngine.syncDocument('offline-resume')).status, 'synced');
+
+  online = false;
+  await store.save({ documentId: 'offline-resume', body: 'Modifica fatta senza rete' });
+  const offline = await firstEngine.syncDocument('offline-resume');
+  assert.equal(offline.status, 'pending');
+  assert.equal((await store.getDraftRecord('offline-resume')).sync.status, 'pending');
+  firstEngine.stopRetryScheduler();
+
+  online = true;
+  const afterRestartClock = makeRetryClock();
+  const restartedEngine = createDraftSyncEngine({ product: 'documenti', store, remote, retry: { setTimeout: afterRestartClock.setTimeout, clearTimeout: afterRestartClock.clearTimeout } });
+  assert.equal(await restartedEngine.resumePendingRetries(), 1);
+  assert.deepEqual(afterRestartClock.delays, [250]);
+  await afterRestartClock.runNext();
+  assert.equal((await store.getDraftRecord('offline-resume')).sync.status, 'synced');
+  const syncedRemote = await remote.get({ product: 'documenti', documentId: 'offline-resume' });
+  assert.equal((await decodeDraftPayload(syncedRemote.content)).body, 'Modifica fatta senza rete');
+  restartedEngine.stopRetryScheduler();
 });
 
 test('serializza Blob, file, date, buffer e oggetti riservati senza perderne i tipi', async () => {
