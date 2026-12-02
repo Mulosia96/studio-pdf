@@ -160,6 +160,25 @@ test('importa il campione XLSX MIT con fogli e parti avanzate rilevate', async (
   assert.match(imported.conversionWarnings.join(' '), /formattazione condizionale/);
   assert.match(imported.conversionWarnings.join(' '), /tabelle Excel/);
   assert.match(imported.conversionWarnings.join(' '), /grafici o immagini/);
+  assert.equal(imported.sheets[1].cells.B4.style.fill, '#4472C4', 'La riga intestazione della tabella deve mantenere il colore del tema Office.');
+  assert.equal(imported.sheets[1].cells.B4.style.color, '#FFFFFF', 'Il testo dell’intestazione tabella deve restare leggibile sul colore di riempimento.');
+  assert.equal(imported.sheets[1].cells.B4.style.bold, true, 'L’intestazione tabella deve restare in grassetto.');
+  assert.equal(imported.sheets[1].cells.B5.style.fill, '#D9E1F2', 'La prima riga dati della tabella deve usare la tinta osservata in Excel.');
+  assert.equal(imported.sheets[1].cells.B6.style.fill, '', 'L’alternanza della tabella deve lasciare chiara la seconda riga dati.');
+  assert.equal(imported.sheets[1].cells.C9.style.fill, '#F8696B', 'Il minimo della scala colore deve mantenere il colore iniziale della regola.');
+  assert.equal(imported.sheets[1].cells.C7.style.fill, '#63BE7B', 'Il massimo della scala colore deve mantenere il colore finale della regola.');
+  assert.ok(imported.conversionWarnings.includes('intestazione e bande TableStyleMedium2 applicate come formattazione statica'));
+  assert.ok(imported.conversionWarnings.includes('scale colore RGB applicate come formattazione statica'));
+  assert.deepEqual(imported.conversionWarnings.slice(0, 2), [
+    'intestazione e bande TableStyleMedium2 applicate come formattazione statica',
+    'scale colore RGB applicate come formattazione statica'
+  ], 'L’interfaccia deve mostrare subito che i due risultati visivi sono statici.');
+  const exported = await writeXlsx(imported);
+  const reopened = await readXlsx(new File([exported], 'SalesTemplateRoundtrip.xlsx'));
+  assert.equal(reopened.sheets[1].cells.B4.style.fill, '#4472C4', 'Il colore intestazione deve sopravvivere all’export XLSX.');
+  assert.equal(reopened.sheets[1].cells.B5.style.fill, '#D9E1F2', 'La banda tabella deve sopravvivere all’export XLSX.');
+  assert.equal(reopened.sheets[1].cells.C9.style.fill, '#F8696B', 'Il colore minimo deve sopravvivere all’export XLSX.');
+  assert.equal(reopened.sheets[1].cells.C7.style.fill, '#63BE7B', 'Il colore massimo deve sopravvivere all’export XLSX.');
 });
 
 test('protegge il CSV da formule importate mantenendo i numeri negativi', () => {

@@ -243,11 +243,18 @@ try {
   const officeSample = await evaluate("(async () => { const readSheets = () => Array.from(document.querySelectorAll('#sheetList .sheet-tab'), tab => tab.children[1]?.textContent.trim() || ''); for (let attempt = 0; attempt < 120; attempt++) { const sheets = readSheets(); if (sheets.length === 3 && window.__officeXlsxToast) return { sheets, toast: window.__officeXlsxToast }; await new Promise(resolve => setTimeout(resolve, 100)); } return { sheets: readSheets(), toast: window.__officeXlsxToast || '' }; })()");
   assert.deepEqual(officeSample.sheets, ["Template", "Output", "Sheet1"], "Il campione Office XLSX deve aprirsi nell’interfaccia con tutti e tre i fogli.");
   assert.match(officeSample.toast, /avvisi|Verifica prima di esportare/i, "L’interfaccia deve segnalare le parti avanzate del campione Office.");
+  const officeVisualStyles = await evaluate("(() => { document.querySelectorAll('#sheetList .sheet-tab')[1]?.click(); const fill = address => document.querySelector('#gridHost [data-address=\\\"' + address + '\\\"]')?.closest('td')?.style.backgroundColor || ''; return { header: fill('B4'), stripe: fill('B5'), plain: fill('B6'), low: fill('C9'), high: fill('C7') }; })()");
+  assert.deepEqual(officeVisualStyles, { header: "rgb(68, 114, 196)", stripe: "rgb(217, 225, 242)", plain: "", low: "rgb(248, 105, 107)", high: "rgb(99, 190, 123)" }, "L’intestazione, le bande tabella e la scala colore devono corrispondere al campione Excel nella griglia Studio.");
   const conversionWarning = await evaluate("(async () => { window.__officeXlsxExportWarning = ''; window.confirm = message => { window.__officeXlsxExportWarning = message; return false; }; document.querySelector('#xlsxButton').click(); for (let attempt = 0; attempt < 100; attempt++) { if (window.__officeXlsxExportWarning) break; await new Promise(resolve => setTimeout(resolve, 50)); } return window.__officeXlsxExportWarning; })()");
   assert.match(conversionWarning, /formattazione condizionale|tabelle Excel|grafici/i, "Prima di esportare il campione XLSX la UI deve mostrare i dettagli della conversione.");
   if (process.env.STUDIO_OFFICE_ROUNDTRIP_DIR) {
     const sampleExport = await evaluate("(async () => { window.__xlsxDownload = null; window.confirm = () => true; document.querySelector('#xlsxButton').click(); for (let attempt = 0; attempt < 120; attempt++) { if (window.__xlsxDownload?.base64 || window.__xlsxDownload?.error) break; await new Promise(resolve => setTimeout(resolve, 100)); } return window.__xlsxDownload || null; })()");
     if (!sampleExport?.base64) throw new Error("Export del campione XLSX non riuscito: " + JSON.stringify(sampleExport));
+    const exportedArchive = await JSZip.loadAsync(Buffer.from(sampleExport.base64, "base64"));
+    const exportedStyles = await exportedArchive.file("xl/styles.xml")?.async("text");
+    for (const color of ["FF4472C4", "FFD9E1F2", "FFF8696B", "FF63BE7B"]) {
+      assert.ok(exportedStyles?.includes('rgb="' + color + '"'), "L’export deve includere il colore statico " + color + ".");
+    }
     await mkdir(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, { recursive: true });
     await writeFile(join(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, "studio-roundtrip.xlsx"), Buffer.from(sampleExport.base64, "base64"));
   }

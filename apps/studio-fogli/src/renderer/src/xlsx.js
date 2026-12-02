@@ -88,6 +88,187 @@ function normalizeTarget(target) {
   return path.join('/');
 }
 
+function resolvePartTarget(sourcePart, target) {
+  const parts = target.startsWith('/') ? [] : sourcePart.split('/').slice(0, -1);
+  for (const part of target.replace(/^\//, '').split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') parts.pop(); else parts.push(part);
+  }
+  return parts.join('/');
+}
+
+function hexColor(node) {
+  const rgb = node?.getAttribute('rgb') || '';
+  return /^[\da-f]{6,8}$/i.test(rgb) ? '#' + rgb.slice(-6).toUpperCase() : '';
+}
+
+function parseRange(reference) {
+  const [startAddress, endAddress = startAddress] = String(reference || '').split(':');
+  const start = parseAddress(startAddress);
+  const end = parseAddress(endAddress);
+  if (!start || !end || start.row > end.row || start.column > end.column) return null;
+  if (end.row > 1000 || end.column > 120) return null;
+  return { start, end };
+}
+
+function ensureCell(cells, address) {
+  if (!cells[address]) cells[address] = { raw: '', style: {} };
+  cells[address].style ||= {};
+  return cells[address];
+}
+
+function lightenColor(color, amount) {
+  const value = color.replace('#', '');
+  const channels = [0, 2, 4].map((offset) => parseInt(value.slice(offset, offset + 2), 16));
+  return '#' + channels.map((channel) => Math.round(channel + (255 - channel) * amount).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
+function tableStripeColor(accent) {
+  if (accent.toUpperCase() === '#4472C4') return '#D9E1F2';
+  return lightenColor(accent, 0.8);
+}
+
+function themeAccentOne(zip) {
+  const defaultAccent = '#4472C4';
+  const themeFile = zip.file('xl/theme/theme1.xml');
+  if (!themeFile) return Promise.resolve(defaultAccent);
+  return themeFile.async('text').then((text) => {
+    const accent = first(parseXml(text), 'accent1');
+    const color = first(accent, 'srgbClr')?.getAttribute('val') || first(accent, 'sysClr')?.getAttribute('lastClr');
+    return /^[\da-f]{6}$/i.test(color || '') ? '#' + color.toUpperCase() : defaultAccent;
+  }).catch(() => defaultAccent);
+}
+
+async function materializeTableStyles(cells, worksheetXml, worksheetPath, zip) {
+  const slash = worksheetPath.lastIndexOf('/');
+  const directory = slash >= 0 ? worksheetPath.slice(0, slash + 1) : '';
+  const filename = worksheetPath.slice(slash + 1);
+  const relationsPath = directory + '_rels/' + filename + '.rels';
+  const relationsFile = zip.file(relationsPath);
+  if (!relationsFile) return false;
+  const relationsXml = await relationsFile.async('text');
+  const relationships = new Map(all(parseXml(relationsXml), 'Relationship').map((node) => [node.getAttribute('Id'), node.getAttribute('Target') || '']));
+  const worksheet = parseXml(worksheetXml);
+  const accent = await themeAccentOne(zip);
+  const stripe = tableStripeColor(accent);
+  let applied = false;
+  for (const tablePart of all(worksheet, 'tablePart')) {
+    const relationId = tablePart.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') || tablePart.getAttribute('r:id');
+    const target = relationships.get(relationId);
+    if (!target) continue;
+    const tablePath = resolvePartTarget(worksheetPath, target);
+    const tableFile = zip.file(tablePath);
+    if (!tableFile) continue;
+    const tableXml = parseXml(await tableFile.async('text'));
+    const table = first(tableXml, 'table') || tableXml.documentElement;
+    const styleInfo = first(table, 'tableStyleInfo');
+    if (!/^TableStyleMedium2$/i.test(styleInfo?.getAttribute('name') || '')) continue;
+    const range = parseRange(table.getAttribute('ref'));
+    if (!range) continue;
+    const stripes = styleInfo.getAttribute('showRowStripes') !== '0';
+    for (let row = range.start.row; row <= range.end.row; row++) {
+      for (let column = range.start.column; column <= range.end.column; column++) {
+        const address = columnName(column) + row;
+        const cell = ensureCell(cells, address);
+        if (row === range.start.row) {
+          cell.style = { ...cell.style, bold: true, color: '#FFFFFF', fill: accent };
+        } else if (stripes && (row - range.start.row) % 2 === 1) {
+          cell.style = { ...cell.style, fill: stripe };
+        }
+      }
+    }
+    applied = true;
+  }
+  return applied;
+}
+
+function rgbChannels(color) {
+  const value = color.replace('#', '');
+  if (!/^[\da-f]{6}$/i.test(value)) return null;
+  return [0, 2, 4].map((offset) => parseInt(value.slice(offset, offset + 2), 16));
+}
+
+function interpolateColor(start, end, amount) {
+  const firstColor = rgbChannels(start);
+  const secondColor = rgbChannels(end);
+  if (!firstColor || !secondColor) return start;
+  return '#' + firstColor.map((channel, index) => Math.round(channel + (secondColor[index] - channel) * amount).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
+function cellNumber(cell, sheet) {
+  const raw = cell?.raw;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'string' && raw.startsWith('=')) {
+    try { const result = evaluateFormula(raw, sheet); return typeof result === 'number' && Number.isFinite(result) ? result : null; }
+    catch { return null; }
+  }
+  if (raw !== '' && raw != null && Number.isFinite(Number(raw))) return Number(raw);
+  return null;
+}
+
+function thresholdValue(threshold, values, min, max) {
+  const type = threshold.getAttribute('type') || 'num';
+  const value = Number(threshold.getAttribute('val') || 0);
+  if (type === 'min') return min;
+  if (type === 'max') return max;
+  if (type === 'percent') return min + (max - min) * value / 100;
+  if (type === 'percentile') {
+    const sorted = [...values].sort((a, b) => a - b);
+    const rank = Math.max(0, Math.min(sorted.length - 1, (sorted.length - 1) * value / 100));
+    const lower = Math.floor(rank);
+    const upper = Math.ceil(rank);
+    return sorted[lower] + (sorted[upper] - sorted[lower]) * (rank - lower);
+  }
+  return value;
+}
+
+function colorScaleFill(value, thresholds, colors) {
+  if (!colors.length) return '';
+  if (colors.length === 1) return colors[0];
+  for (let index = 0; index < Math.min(thresholds.length - 1, colors.length - 1); index++) {
+    if (value <= thresholds[index + 1] || index === Math.min(thresholds.length - 1, colors.length - 1) - 1) {
+      const span = thresholds[index + 1] - thresholds[index];
+      const amount = span === 0 ? 0 : Math.max(0, Math.min(1, (value - thresholds[index]) / span));
+      return interpolateColor(colors[index], colors[index + 1], amount);
+    }
+  }
+  return colors.at(-1);
+}
+
+function materializeColorScales(cells, worksheetXml, sheet) {
+  const worksheet = parseXml(worksheetXml);
+  let applied = false;
+  for (const formatting of all(worksheet, 'conditionalFormatting')) {
+    const ranges = String(formatting.getAttribute('sqref') || '').split(/\s+/).map(parseRange).filter(Boolean);
+    if (!ranges.length) continue;
+    const addresses = Object.keys(cells).filter((address) => {
+      const point = parseAddress(address);
+      return point && ranges.some(({ start, end }) => point.row >= start.row && point.row <= end.row && point.column >= start.column && point.column <= end.column);
+    });
+    const values = addresses.map((address) => cellNumber(cells[address], sheet)).filter((value) => value != null);
+    if (!values.length) continue;
+    const min = values.reduce((current, value) => Math.min(current, value), Infinity);
+    const max = values.reduce((current, value) => Math.max(current, value), -Infinity);
+    for (const rule of all(formatting, 'cfRule')) {
+      const scale = first(rule, 'colorScale');
+      if (!scale) continue;
+      const thresholds = all(scale, 'cfvo').map((node) => thresholdValue(node, values, min, max));
+      const colors = all(scale, 'color').map(hexColor).filter(Boolean);
+      if (!thresholds.length || !colors.length) continue;
+      for (const address of addresses) {
+        const value = cellNumber(cells[address], sheet);
+        if (value == null) continue;
+        const fill = colorScaleFill(value, thresholds, colors);
+        if (fill) {
+          cells[address].style = { ...(cells[address].style || {}), fill };
+          applied = true;
+        }
+      }
+    }
+  }
+  return applied;
+}
+
 function readStyles(text) {
   if (!text) return [];
   const xml = parseXml(text);
@@ -178,6 +359,7 @@ export async function readXlsx(file) {
   const styles = readStyles(await zip.file('xl/styles.xml')?.async('text'));
   const sheets = [];
   const worksheetXmls = [];
+  const materializedWarnings = new Set();
   let skippedCellCount = 0;
   for (const node of all(workbook, 'sheet')) {
     const relation = node.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') || node.getAttribute('r:id') || node.getAttribute('id');
@@ -201,10 +383,22 @@ export async function readXlsx(file) {
       maxRow = Math.max(maxRow, point.row);
       maxColumn = Math.max(maxColumn, point.column);
     }
-    sheets.push({ name: node.getAttribute('name') || 'Foglio' + (sheets.length + 1), cells, rows: Math.max(30, maxRow), cols: Math.max(12, maxColumn) });
+    const sheet = { name: node.getAttribute('name') || 'Foglio' + (sheets.length + 1), cells, rows: Math.max(30, maxRow), cols: Math.max(12, maxColumn) };
+    if (await materializeTableStyles(cells, worksheetXml, target, zip)) materializedWarnings.add('intestazione e bande TableStyleMedium2 applicate come formattazione statica');
+    if (materializeColorScales(cells, worksheetXml, sheet)) materializedWarnings.add('scale colore RGB applicate come formattazione statica');
+    for (const address of Object.keys(cells)) {
+      const point = parseAddress(address);
+      if (!point) continue;
+      sheet.rows = Math.max(sheet.rows, point.row);
+      sheet.cols = Math.max(sheet.cols, point.column);
+    }
+    sheets.push(sheet);
   }
   if (!sheets.length) throw new Error('Il file XLSX non contiene fogli leggibili.');
-  const conversionWarnings = inspectXlsxConversion({ worksheetXmls, workbookXml, files: Object.keys(zip.files), skippedCellCount });
+  const conversionWarnings = [...new Set([
+    ...materializedWarnings,
+    ...inspectXlsxConversion({ worksheetXmls, workbookXml, files: Object.keys(zip.files), skippedCellCount })
+  ])];
   return { name: file.name.replace(/\.[^.]+$/, ''), sheets, active: 0, conversionWarnings };
 }
 
