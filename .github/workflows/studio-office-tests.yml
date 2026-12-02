@@ -82,6 +82,7 @@ jobs:
       - run: xvfb-run -a node apps/studio-presentazioni/scripts/pptx-ui-roundtrip-smoke.mjs
       - run: xvfb-run -a node apps/studio-presentazioni/scripts/storage-error-ui-smoke.mjs
       - run: pnpm --filter studio-video build
+      - run: xvfb-run -a node apps/studio-video/scripts/video-audio-ui-smoke.mjs
       - run: pnpm --filter studio-immagini build
       - run: xvfb-run -a node apps/studio-immagini/scripts/image-ui-smoke.mjs
       - run: pnpm --filter studio-social build

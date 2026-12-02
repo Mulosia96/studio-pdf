@@ -16,7 +16,7 @@ import { installProofreading } from '../../../../../packages/studio-core/src/pro
 const $ = (selector) => document.querySelector(selector);
 installProofreading();
 const ui = {
-  projectLabel: $('#projectLabel'), mediaCount: $('#mediaCount'), mediaList: $('#mediaList'), dropZone: $('#dropZone'),
+  projectLabel: $('#projectLabel'), mediaCount: $('#mediaCount'), mediaList: $('#mediaList'), dropZone: $('#dropZone'), importButton: $('#importButton'),
   videoInput: $('#videoInput'), imageInput: $('#imageInput'), audioInput: $('#audioInput'), canvas: $('#previewCanvas'), stage: $('#previewStage'), emptyPreview: $('#emptyPreview'),
   previewTimecode: $('#previewTimecode'), currentTime: $('#currentTime'), durationTime: $('#durationTime'),
   playButton: $('#playButton'), exportButton: $('#exportButton'), splitButton: $('#splitButton'), deleteButton: $('#deleteButton'),
