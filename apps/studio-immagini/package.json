@@ -12,6 +12,7 @@
   "scripts": {
     "dev": "node scripts/prepare-image-assets.mjs && node ../../scripts/prepare-offline-shell.mjs immagini && electron-vite dev",
     "build": "node scripts/prepare-image-assets.mjs && node ../../scripts/prepare-offline-shell.mjs immagini && electron-vite build",
+    "test": "node --test",
     "dist:win": "pnpm run build && electron-builder --win nsis --publish never",
     "dist:mac": "pnpm run build && electron-builder --mac dmg zip --publish never"
   },

@@ -3,6 +3,7 @@ import '../../../../../packages/studio-core/src/studio-ui.css'
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js'
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js'
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js'
+import { escapeCsvCell, escapeIcsText, parseCsv } from './social-data.js'
 import { installTutorial } from '../../../../../apps/studio-fogli/src/renderer/src/tutorial.js'
 
 const $ = (selector, root = document) => root.querySelector(selector)
@@ -448,34 +449,18 @@ function exportJson() {
   saveExport(JSON.stringify(backup,null,2),'studio-social-backup.json','json','application/json')
 }
 
-function csvEscape(value) { const string=String(value??'');return `"${string.replaceAll('"','""')}"` }
 function exportCsv() {
   const header=['Titolo','Testo','Canali','Data','Stato','Obiettivo','Campagna','Pubblico','Copertura','Impressioni','Mi piace','Commenti','Salvataggi','Clic','Nota risultati']
   const rows=allPosts().map((post)=>[post.title,post.caption,channelNames(post.channels),post.scheduledAt,STATUSES[post.status]?.[0]||post.status,OBJECTIVES[post.objective]||post.objective,getCampaign(post.campaignId)?.name||'',post.audience,post.metrics?.reach,post.metrics?.impressions,post.metrics?.likes,post.metrics?.comments,post.metrics?.saves,post.metrics?.clicks,post.metrics?.note])
-  const csv='\uFEFF'+[header,...rows].map((row)=>row.map(csvEscape).join(';')).join('\r\n')
+  const csv='\uFEFF'+[header,...rows].map((row)=>row.map(escapeCsvCell).join(';')).join('\r\n')
   saveExport(csv,'studio-social-contenuti.csv','csv','text/csv;charset=utf-8')
 }
 
-function icsEscape(value) { return String(value||'').replaceAll('\\','\\\\').replaceAll(';','\\;').replaceAll(',','\\,').replace(/\r?\n/g,'\\n') }
 function exportIcs() {
   const posts=allPosts().filter((post)=>post.status==='scheduled'&&post.scheduledAt)
   if(!posts.length){notify('Non ci sono contenuti pianificati da esportare.');return}
-  const events=posts.map((post)=>{const start=new Date(post.scheduledAt),end=new Date(start.getTime()+30*60000);const stamp=(date)=>date.toISOString().replaceAll('-','').replaceAll(':','').replace(/\.\d{3}/,'');return `BEGIN:VEVENT\r\nUID:${post.id}@studio-social\r\nDTSTAMP:${stamp(new Date())}Z\r\nDTSTART:${stamp(start)}Z\r\nDTEND:${stamp(end)}Z\r\nSUMMARY:${icsEscape(post.title)}\r\nDESCRIPTION:${icsEscape(`${channelNames(post.channels)} · ${post.caption}`)}\r\nEND:VEVENT`})
+  const events=posts.map((post)=>{const start=new Date(post.scheduledAt),end=new Date(start.getTime()+30*60000);const stamp=(date)=>date.toISOString().replaceAll('-','').replaceAll(':','').replace(/\.\d{3}/,'');return `BEGIN:VEVENT\r\nUID:${post.id}@studio-social\r\nDTSTAMP:${stamp(new Date())}Z\r\nDTSTART:${stamp(start)}Z\r\nDTEND:${stamp(end)}Z\r\nSUMMARY:${escapeIcsText(post.title)}\r\nDESCRIPTION:${escapeIcsText(`${channelNames(post.channels)} · ${post.caption}`)}\r\nEND:VEVENT`})
   saveExport(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Studio Suite//Studio Social//IT\r\n${events.join('\r\n')}\r\nEND:VCALENDAR`,'studio-social-calendario.ics','ics','text/calendar;charset=utf-8')
-}
-
-async function parseCsv(text) {
-  const rows=[];let row=[],cell='',quoted=false
-  for(let i=0;i<text.length;i++){
-    const char=text[i]
-    if(quoted&&char==='"'&&text[i+1]==='"'){cell+='"';i++;continue}
-    if(char==='"'){quoted=!quoted;continue}
-    if(!quoted&&(char===';'||char===',')){row.push(cell);cell='';continue}
-    if(!quoted&&(char==='\n'||char==='\r')){if(char==='\r'&&text[i+1]==='\n')i++;row.push(cell);if(row.some((value)=>value!==''))rows.push(row);row=[];cell='';continue}
-    cell+=char
-  }
-  row.push(cell);if(row.some((value)=>value!==''))rows.push(row)
-  return rows
 }
 
 async function importFile(file) {
@@ -483,7 +468,7 @@ async function importFile(file) {
   const text=await file.text()
   try{
     if(file.name.toLowerCase().endsWith('.csv')){
-      const rows=await parseCsv(text.replace(/^\uFEFF/,''));if(rows.length<2)throw new Error('Il CSV non contiene righe di contenuto.')
+      const rows=parseCsv(text);if(rows.length<2)throw new Error('Il CSV non contiene righe di contenuto.')
       const headers=rows[0].map((header)=>header.trim().toLocaleLowerCase('it'))
       const find=(record,names)=>{for(const name of names){const index=headers.indexOf(name);if(index>=0)return record[index]||''}return ''}
       const imported=rows.slice(1).map((record)=>{
