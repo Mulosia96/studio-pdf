@@ -35,15 +35,31 @@ Ogni MVP deve aprire un file reale, eseguire il flusso principale, permettere di
 
 ## Stato attuale
 
-- **Studio Dashboard:** hub di accesso alla suite presente; restano da consolidare chiarezza della navigazione e copertura dei flussi.
-- **Studio Immagini:** MVP 0.1 realizzato; trasformazioni, pennello, gomma, contagocce, selezione libera, forme, rimozione sfondo ed esportazione raster/vettoriale.
-- **Studio Video:** MVP 0.2.0; progetti portabili, montaggio locale ed esportazione MP4/WebM. L'assemblaggio e l'export vanno verificati su dispositivi Windows e macOS.
-- **Studio Documenti:** MVP 0.2.0; apertura DOCX, scrittura e formattazione, controllo ortografico locale su web e desktop, ricerca/sostituzione, interlinea, indice, intestazioni/piè di pagina, tabelle, immagini ed esportazione DOCX/PDF. La ricostruzione DOCX può perdere funzioni non supportate e avvisa prima dell'export.
-- **Studio Fogli:** editor XLSX presente con motore formule italiano/inglese in espansione, incluse CERCA.X/CONFRONTA.X e funzioni VAL; le formule si traducono per OOXML e le parti non conservate generano avvisi. Il ripristino locale fino a 20 versioni è disponibile anche in Documenti, Immagini, Presentazioni, Social e Video, entro il budget di spazio. I riepiloghi pivot Studio si aggiornano dai dati sorgente; l’export XLSX resta statico e gli altri strumenti avanzati restano parziali.
-- **Studio Presentazioni:** editor PPTX presente con avvisi prima di ricostruzioni che perdono parti non supportate; export attuale limitato a elementi semplici e slide 16:9.
-- **Studio Social:** prodotto locale presente con tutorial specifico e controllo ortografico dei testi; integrazioni di pubblicazione e pianificazione avanzata sono ancora da sviluppare.
-- **Studio Spazio:** app desktop integrata nella suite, con archivio locale specifico e tutorial dedicato.
-- **Studio PDF:** beta esistente; lasciata invariata in questa sequenza.
+- **Studio Dashboard:** hub di accesso agli otto prodotti; restano da ampliare i progetti recenti e la navigazione unificata.
+- **Studio Immagini:** editor raster con livelli, pennello, gomma, contagocce, selezione, forme, rimozione dello sfondo ed esportazione PNG/JPEG/WebP/SVG. Il rilevamento dei confini e alcuni strumenti vanno ancora verificati su immagini reali e schermi ad alta densità.
+- **Studio Video:** editor locale con progetti portabili, tracce video/immagine/audio, titoli, transizioni ed esportazione MP4/WebM. Assemblaggio, prestazioni e export vanno provati su macchine Windows e macOS; l’ampiezza degli effetti resta inferiore a un editor maturo.
+- **Studio Documenti:** editor DOCX/PDF con scrittura, formattazione, ricerca/sostituzione, interlinea, indice, intestazioni/piè di pagina, tabelle e immagini. Il campione DOCX pubblico è stato importato ed esportato in un flusso UI; Word riapre l’export su due pagine Letter con titolo, testo, foto e tabelle leggibili. Le sezioni avanzate e l’impaginazione non sono conservate integralmente e vengono segnalate.
+- **Studio Fogli:** griglia XLSX con selezione mouse/tastiera, formule italiane/inglesi, CERCA.X/CONFRONTA.X, formattazione, filtri, ricerca, grafici e riepiloghi pivot Studio. Il campione Microsoft XLSX è stato verificato in Excel: stili tabella e scala colore si mantengono come formattazione statica; pivot, filtri dinamici e altre parti Office non sono round-trip sicuro.
+- **Studio Presentazioni:** editor PPTX con oggetti semplici, temi, transizioni, presentazione e supporto OOXML Transitional/Strict. Importa i grafici ad area del campione come SVG statici e conserva il formato 4:3 o le dimensioni originali della slide. PowerPoint apre l’export di confronto; grafici, animazioni, master e parti avanzate restano limitati.
+- **Studio Social:** pianificazione locale con calendario editoriale, bozze, profili, campagne, media, risultati, tutorial e controllo ortografico. Pubblicazione diretta e integrazioni con le piattaforme social sono ancora da sviluppare.
+- **Studio Spazio:** app desktop della suite con archivio locale specifico, note, attività, calendario, allegati e tutorial.
+- **Studio PDF:** beta esistente, con OCR locale e strumenti di annotazione; le funzioni PDF non sono state modificate in questa sequenza.
 
-I comandi di packaging Windows/macOS sono riusciti per tutti i prodotti desktop. Lo storage Actions è esaurito e i run non offrono artifact scaricabili; un workflow manuale consente ora di caricare gli installer in una release GitHub già esistente, senza eliminare o sovrascrivere asset. I tutorial dei prodotti condividono ora un componente sicuro; i collegamenti PPTX esterni su forme e immagini hanno una fixture sintetica di esportazione e riapertura.
+### Fondazioni condivise
+
+- Salvataggio locale IndexedDB con fallback localStorage, migrazione legacy e cronologia recuperabile fino a 20 versioni è integrato in Documenti, Fogli, Immagini, Presentazioni, Social e Video. Spazio usa un archivio separato. PDF resta fuori da questo livello.
+- Le app web hanno una shell PWA installabile e cache offline delle risorse statiche; il test PWA reale in Electron/Windows resta non confermato per un errore interno di CacheStorage.
+- Controllo ortografico locale e tutorial accessibili condivisi sono presenti nei prodotti supportati; il controllo usa dizionari browser/sistema e non riscrive automaticamente il contenuto.
+- La base di sincronizzazione remota opt-in e il server HTTP self-hosted di riferimento sono presenti nel branch di lavoro: conflitti e versioni ETag sono testati. Non sono ancora integrati nell’interfaccia; account/login, retry automatici, hosting gestito, backup e cifratura applicativa mancano. Il server di riferimento non va esposto direttamente a utenti pubblici; dettagli in [`docs/sync-service-contract.md`](docs/sync-service-contract.md).
+- La suite Node completa passa **95/95 test**. Round-trip UI e verifiche in Microsoft 365 locali sono riusciti per i tre campioni pubblici DOCX/XLSX/PPTX; i limiti sono annotati in [`docs/compatibilita-office.md`](docs/compatibilita-office.md) e [`docs/confronto-roundtrip-office.md`](docs/confronto-roundtrip-office.md). Non viene dichiarata compatibilità completa con Office.
+
+### Distribuzione e prossime tappe
+
+Installer Windows x64/NSIS sono stati generati localmente per gli otto prodotti, ma non firmati né provati su dispositivi puliti. Il packaging macOS resta da eseguire su Mac e deve essere seguito da test nativi e notarizzazione per distribuire pubblicamente. GitHub Actions sulla PR #56 ha nuovamente otto workflow falliti senza step avviati e senza log scaricabili; un run precedente riportava il blocco account di fatturazione/limite di spesa, perciò l’esito remoto non verifica il codice. Il workflow manuale di rilascio non va considerato pubblicazione finché gli artifact non sono disponibili e convalidati.
+
+1. Rilanciare e rendere affidabili i workflow GitHub dopo aver risolto il blocco di fatturazione o budget; mantenere i controlli locali come gate nel frattempo.
+2. Eseguire i pacchetti Windows su installazioni pulite e build/test nativi macOS; aggiungere firma, notarizzazione e aggiornamento solo dopo test di installazione/rollback.
+3. Ampliare i campioni autorizzati Office e confrontare anche con LibreOffice; estendere i modelli in base alle perdite misurate.
+4. Collegare la sync all’interfaccia con opt-in chiaro, credenziali protette, retry controllati e gestione dei conflitti; completare prima threat model, backup, cancellazione e limiti del servizio.
+5. Chiudere i flussi MVP più incompleti nei singoli prodotti e ampliare l’accessibilità/usabilità con prove su file e sessioni reali.
 
