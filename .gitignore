@@ -1,7 +1,19 @@
 node_modules/
 src/renderer/public/ocr/
 src/renderer/public/codecs/heic/
+src/renderer/public/icon.svg
+src/renderer/public/manifest.webmanifest
+src/renderer/public/sw.js
 src/renderer/src/generated/ocr-data.js
+apps/studio-dashboard/icon.svg
+apps/studio-dashboard/manifest.webmanifest
+apps/studio-dashboard/sw.js
+apps/studio-*/src/renderer/public/icon.svg
+apps/studio-*/src/renderer/public/manifest.webmanifest
+apps/studio-*/src/renderer/public/sw.js
+apps/studio-immagini/src/renderer/renderer-public/icon.svg
+apps/studio-immagini/src/renderer/renderer-public/manifest.webmanifest
+apps/studio-immagini/src/renderer/renderer-public/sw.js
 .pnpm/
 .pnpm-store/
 out/
@@ -16,3 +28,4 @@ Thumbs.db
 *.dmg
 *.blockmap
 *.log
+
