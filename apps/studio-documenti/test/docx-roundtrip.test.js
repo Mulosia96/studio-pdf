@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import mammoth from 'mammoth';
-import { Document, Paragraph, Packer, TextRun } from 'docx';
+import { Document, ExternalHyperlink, Paragraph, Packer, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { docxExportWarning, inspectDocxRoundTrip } from '../src/renderer/src/docx-roundtrip.js';
 
 test('rileva le parti DOCX che non restano editabili nella copia ricostruita', async () => {
@@ -41,11 +41,18 @@ test('non segnala perdite specifiche in un DOCX lineare e conferma comunque la r
   assert.match(docxExportWarning(warnings), /Continuare/);
 });
 
-test('le librerie DOCX usate dall’app aprono e ricreano testo e grassetto in una fixture', async () => {
+test('importa e ricrea testo, grassetto, hyperlink e tabella in una fixture DOCX', async () => {
   const source = await Packer.toBuffer(new Document({
     sections: [{
       children: [
-        new Paragraph({ children: [new TextRun('Testo iniziale '), new TextRun({ text: 'in grassetto', bold: true })] })
+        new Paragraph({ children: [new TextRun('Testo iniziale '), new TextRun({ text: 'in grassetto', bold: true }), new TextRun(' e '), new ExternalHyperlink({ link: 'https://example.com/guida', children: [new TextRun('una guida')] })] }),
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: [new TableRow({ children: [
+            new TableCell({ children: [new Paragraph('Voce')] }),
+            new TableCell({ children: [new Paragraph('Valore')] })
+          ] })]
+        })
       ]
     }]
   }));
@@ -56,11 +63,22 @@ test('le librerie DOCX usate dall’app aprono e ricreano testo e grassetto in u
 
   assert.match(imported.value, /Testo iniziale/);
   assert.match(imported.value, /<strong>in grassetto<\/strong>/);
+  assert.match(imported.value, /<a href="https:\/\/example\.com\/guida">una guida<\/a>/);
+  assert.match(imported.value, /<table>/);
+  assert.match(imported.value, /Voce/);
+  assert.match(imported.value, /Valore/);
 
   const edited = await Packer.toBuffer(new Document({
     sections: [{
       children: [
-        new Paragraph({ children: [new TextRun('Testo modificato '), new TextRun({ text: 'in grassetto', bold: true })] })
+        new Paragraph({ children: [new TextRun('Testo modificato '), new TextRun({ text: 'in grassetto', bold: true }), new TextRun(' e '), new ExternalHyperlink({ link: 'https://example.com/guida', children: [new TextRun('una guida')] })] }),
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: [new TableRow({ children: [
+            new TableCell({ children: [new Paragraph('Voce aggiornata')] }),
+            new TableCell({ children: [new Paragraph('Nuovo valore')] })
+          ] })]
+        })
       ]
     }]
   }));
@@ -71,5 +89,9 @@ test('le librerie DOCX usate dall’app aprono e ricreano testo e grassetto in u
 
   assert.match(reopened.value, /Testo modificato/);
   assert.match(reopened.value, /<strong>in grassetto<\/strong>/);
+  assert.match(reopened.value, /<a href="https:\/\/example\.com\/guida">una guida<\/a>/);
+  assert.match(reopened.value, /Voce aggiornata/);
+  assert.match(reopened.value, /Nuovo valore/);
 });
+
 
