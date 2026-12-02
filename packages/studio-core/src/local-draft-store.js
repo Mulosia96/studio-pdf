@@ -1,8 +1,37 @@
 const DATABASE_NAME = 'studio-suite-local';
 const DATABASE_VERSION = 1;
 const DRAFTS_STORE = 'drafts';
+const HISTORY_LIMIT = 20;
+const HISTORY_VERSION_BYTES = 5 * 1024 * 1024;
+const HISTORY_TOTAL_BYTES = 20 * 1024 * 1024;
 const activeKey = (product) => `studio-suite:active:${product}`;
 const localDraftKey = (product, id) => `studio-suite:draft:${product}:${id}`;
+const historyKey = (product, id) => `studio-suite:history:${product}:${id}`;
+const historyRecordKey = (product, id, revision) => `${product}:history:${id}:${revision}`;
+
+function estimateBytes(value, seen = new WeakSet()) {
+  if (value == null) return 0;
+  if (typeof value === 'string') return value.length * 2;
+  if (typeof value === 'number' || typeof value === 'boolean') return 8;
+  if (typeof Blob !== 'undefined' && value instanceof Blob) return value.size;
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return value.byteLength;
+  if (typeof value !== 'object' || seen.has(value)) return 0;
+  seen.add(value);
+  if (Array.isArray(value)) return value.reduce((total, item) => total + estimateBytes(item, seen), 0);
+  return Object.entries(value).reduce((total, [key, child]) => total + key.length * 2 + estimateBytes(child, seen), 0);
+}
+
+function limitHistoryVersions(records) {
+  let total = 0;
+  const kept = [];
+  for (const record of [...records].sort((left, right) => Number(right.revision) - Number(left.revision))) {
+    const size = estimateBytes(record.content);
+    if (kept.length >= HISTORY_LIMIT || size > HISTORY_VERSION_BYTES || total + size > HISTORY_TOTAL_BYTES) continue;
+    kept.push(record);
+    total += size;
+  }
+  return kept;
+}
 const browserStorage = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 
 function clone(value) {
@@ -124,6 +153,9 @@ export function createLocalDraftStore({ product, legacyKey }) {
     const previousRequest = store.get(key);
     previousRequest.onsuccess = () => {
       const previous = previousRequest.result;
+      if (previous?.content && estimateBytes(previous.content) <= HISTORY_VERSION_BYTES) {
+        store.put({ ...previous, key: historyRecordKey(product, snapshot.documentId, previous.revision), kind: 'history' });
+      }
       savedRecord = {
         key,
         product,
@@ -136,6 +168,12 @@ export function createLocalDraftStore({ product, legacyKey }) {
         content: snapshot
       };
       store.put(savedRecord);
+      const historyRequest = store.index('byProduct').getAll(product);
+      historyRequest.onsuccess = () => {
+        const versions = historyRequest.result.filter((record) => record.kind === 'history' && record.documentId === snapshot.documentId);
+        const retained = new Set(limitHistoryVersions(versions).map((record) => record.key));
+        versions.filter((record) => !retained.has(record.key)).forEach((record) => store.delete(record.key));
+      };
     };
     await done;
     return savedRecord;
@@ -148,6 +186,19 @@ export function createLocalDraftStore({ product, legacyKey }) {
     const key = localDraftKey(product, id);
     let previous = null;
     try { previous = JSON.parse(storage.getItem(key) || 'null'); } catch { /* Una copia danneggiata riparte dalla revisione iniziale. */ }
+    if (previous?.content) {
+      const versionKey = historyKey(product, id);
+      let versions = [];
+      try {
+        const stored = JSON.parse(storage.getItem(versionKey) || '[]');
+        if (Array.isArray(stored)) versions = stored;
+      } catch { /* Una cronologia danneggiata non blocca il salvataggio corrente. */ }
+      versions = limitHistoryVersions([
+        { ...previous, kind: 'history' },
+        ...versions.filter((version) => Number(version.revision) !== Number(previous.revision))
+      ]);
+      try { storage.setItem(versionKey, JSON.stringify(versions)); } catch { /* La cronologia non deve impedire il salvataggio principale. */ }
+    }
     const record = {
       product,
       documentId: id,
@@ -232,7 +283,7 @@ export function createLocalDraftStore({ product, legacyKey }) {
         const tx = db.transaction(DRAFTS_STORE, 'readonly');
         const done = transactionDone(tx);
         const [indexedRecords] = await Promise.all([requestValue(tx.objectStore(DRAFTS_STORE).index('byProduct').getAll(product)), done]);
-        records.push(...indexedRecords);
+        records.push(...indexedRecords.filter((record) => record.kind !== 'history'));
       }
     } catch { /* Integra le copie locali di ripiego. */ }
     try {
@@ -259,5 +310,45 @@ export function createLocalDraftStore({ product, legacyKey }) {
     return [...uniqueRecords.values()].sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt))).slice(0, Math.max(0, Number(limit) || 0));
   }
 
-  return { load, loadActive, save, listRecent };
+  async function listHistory(id, limit = HISTORY_LIMIT) {
+    if (!id) return [];
+    const records = [];
+    try {
+      const db = await database();
+      if (db) {
+        const tx = db.transaction(DRAFTS_STORE, 'readonly');
+        const done = transactionDone(tx);
+        const [indexedRecords] = await Promise.all([requestValue(tx.objectStore(DRAFTS_STORE).index('byProduct').getAll(product)), done]);
+        records.push(...indexedRecords.filter((record) => record.kind === 'history' && record.documentId === id));
+      }
+    } catch { /* Prova la cronologia locale di ripiego. */ }
+    try {
+      const raw = browserStorage()?.getItem(historyKey(product, id));
+      const versions = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(versions)) {
+        for (const version of versions) {
+          if (version?.content) records.push({ ...version, content: await decodeFallback(version.content) });
+        }
+      }
+    } catch { /* Una cronologia danneggiata non impedisce di aprire il documento. */ }
+    const unique = new Map();
+    records.forEach((record) => {
+      const revision = Number(record.revision);
+      if (Number.isFinite(revision) && !unique.has(revision)) unique.set(revision, record);
+    });
+    return [...unique.values()]
+      .sort((left, right) => Number(right.revision) - Number(left.revision))
+      .slice(0, Math.max(0, Number(limit) || 0));
+  }
+
+  async function restoreHistory(id, revision) {
+    const version = (await listHistory(id, HISTORY_LIMIT)).find((record) => Number(record.revision) === Number(revision));
+    if (!version) return null;
+    const content = clone(version.content);
+    content.documentId = id;
+    await save(content, { title: version.title });
+    return content;
+  }
+
+  return { load, loadActive, save, listRecent, listHistory, restoreHistory };
 }

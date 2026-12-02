@@ -49,6 +49,7 @@ class MemoryIndexedDbFactory {
             schedule(() => definition.records.set(record[definition.keyPath], record));
             return { result: record[definition.keyPath] };
           },
+          delete: (key) => { schedule(() => definition.records.delete(key)); },
           index: () => ({
             getAll: (product) => request(() => [...definition.records.values()].filter((record) => record.product === product))
           })
@@ -177,4 +178,52 @@ test('serializza salvataggi ravvicinati preservando revisioni e ultima bozza', a
 
   assert.deepEqual(saves.map((record) => record.revision), [1, 2, 3]);
   assert.equal((await store.load('draft-queue')).body, 'Versione 3');
+});
+
+
+test('mantiene una cronologia recuperabile nel fallback localStorage', async () => {
+  const store = createLocalDraftStore({ product: 'documenti' });
+  await store.save({ documentId: 'draft-history', body: 'Prima versione' }, { title: 'Relazione' });
+  await store.save({ documentId: 'draft-history', body: 'Versione corrente' }, { title: 'Relazione' });
+
+  const versions = await store.listHistory('draft-history');
+  assert.equal(versions.length, 1);
+  assert.equal(versions[0].revision, 1);
+  assert.equal(versions[0].content.body, 'Prima versione');
+
+  const restored = await store.restoreHistory('draft-history', 1);
+  assert.equal(restored.body, 'Prima versione');
+  assert.equal((await store.load('draft-history')).body, 'Prima versione');
+  assert.equal((await store.listRecent()).length, 1);
+  assert.equal((await store.listHistory('draft-history'))[0].content.body, 'Versione corrente');
+});
+
+test('mantiene la cronologia in IndexedDB senza mostrare le versioni come bozze separate', async () => {
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: new MemoryIndexedDbFactory() });
+  const store = createLocalDraftStore({ product: 'fogli' });
+  await store.save({ documentId: 'draft-history-idb', value: 1 });
+  await store.save({ documentId: 'draft-history-idb', value: 2 });
+
+  const versions = await store.listHistory('draft-history-idb');
+  assert.equal(versions.length, 1);
+  assert.equal(versions[0].revision, 1);
+  assert.equal(versions[0].content.value, 1);
+  assert.equal((await store.listRecent()).length, 1);
+
+  const restored = await store.restoreHistory('draft-history-idb', 1);
+  assert.equal(restored.value, 1);
+  assert.equal((await store.load('draft-history-idb')).value, 1);
+  assert.deepEqual((await store.listHistory('draft-history-idb')).map((version) => version.revision), [2, 1]);
+});
+
+test('limita la cronologia a venti versioni per bozza', async () => {
+  const store = createLocalDraftStore({ product: 'presentazioni' });
+  for (let value = 1; value <= 25; value += 1) {
+    await store.save({ documentId: 'draft-history-limit', value });
+  }
+
+  const versions = await store.listHistory('draft-history-limit');
+  assert.equal(versions.length, 20);
+  assert.equal(versions[0].revision, 24);
+  assert.equal(versions.at(-1).revision, 5);
 });

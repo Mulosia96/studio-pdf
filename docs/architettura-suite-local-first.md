@@ -18,7 +18,7 @@ Il servizio condiviso è integrato in Studio Documenti, Fogli, Immagini, Present
 
 Per file binari di grandi dimensioni, IndexedDB è la strada preferita. Il ripiego localStorage ha limiti di capacità: il prodotto deve mostrare un errore di salvataggio e mantenere disponibile l'esportazione manuale del progetto. Ogni prodotto conserva le proprie bozze: non c'è ancora un elenco unico di file tra le applicazioni o tra dispositivi.
 
-Le revisioni attuali contano i salvataggi automatici, ma non costituiscono una cronologia ripristinabile. I contenuti contrassegnati come `local-only` non vengono caricati in rete.
+Il servizio può conservare fino a 20 versioni locali recuperabili per bozza entro limiti di spazio configurati. Il pannello utente è stato avviato in Studio Fogli; l'estensione agli altri prodotti è un passo successivo. I contenuti contrassegnati come `local-only` non vengono caricati in rete.
 
 ## Strati previsti
 
@@ -37,7 +37,7 @@ Per ogni formato servono file campione sintetici o autorizzati con tabelle, stil
 1. **Salvataggio locale:** integrato in Documenti, Fogli, Immagini, Presentazioni, Social e Video; Spazio usa il proprio archivio locale. PDF resta fuori da questo intervento su richiesta.
 2. **Contratti per DOCX/XLSX/PPTX:** matrice, rilevamento delle funzioni non conservate e conferme di esportazione presenti. Smoke test sintetici coprono DOCX tramite le librerie usate dall'app, XLSX con valori/formule/stili e PPTX con testo/forme/PNG; restano da aggiungere campioni Office autorizzati, flussi UI completi e confronti di rendering.
 3. **Installer desktop:** workflow Windows e macOS configurati per PDF, Documenti, Fogli, Immagini, Presentazioni, Social, Spazio e Video. I comandi di build Windows/macOS sono riusciti; il caricamento degli artifact è però fallito per la quota di storage GitHub Actions già esaurita. I workflow limitano ora gli upload ai soli installer e la conservazione a 7 giorni. Gli installer non sono ancora scaricabili dagli artifact; la verifica dei file su dispositivi Windows/macOS resta aperta.
-4. **Qualità condivisa:** i test del draft store coprono fallback localStorage, migrazione legacy, IndexedDB simulato, revisioni, salvataggi ravvicinati e catalogo delle bozze; gli smoke test Office coprono round-trip sintetici parziali e propagazione di avvisi di conversione. Restano da verificare IndexedDB in browser reali, cronologia ripristinabile, messaggi di errore, accessibilità e flussi import-modifica-export completi.
+4. **Qualità condivisa:** i test del draft store coprono fallback localStorage, migrazione legacy, IndexedDB simulato, revisioni, salvataggi ravvicinati e catalogo delle bozze; gli smoke test Office coprono round-trip sintetici parziali e propagazione di avvisi di conversione. La cronologia locale è implementata nel servizio condiviso e il pannello pilota è disponibile in Fogli. Restano da verificare IndexedDB in browser reali, estendere il pannello agli altri prodotti, i messaggi di errore, l'accessibilità e i flussi import-modifica-export completi.
 5. **Servizi online:** definire account, archiviazione e sincronizzazione solo dopo aver verificato il flusso locale e la gestione dei conflitti.
 6. **Aziende e collaborazione:** permessi, condivisione e modifica simultanea dopo una sincronizzazione affidabile per un solo utente.
 
