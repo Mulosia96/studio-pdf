@@ -44,6 +44,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @studio/core test
+      - run: xvfb-run -a node packages/studio-core/scripts/indexeddb-real-browser-smoke.mjs
       - run: pnpm --filter studio-documenti test
       - run: pnpm --filter studio-fogli test
       - run: pnpm --filter studio-presentazioni test
