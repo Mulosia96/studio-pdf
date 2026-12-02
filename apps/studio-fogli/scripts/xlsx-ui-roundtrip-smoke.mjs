@@ -117,6 +117,15 @@ try {
     }
     return response.result?.result?.value;
   };
+  const reimportFile = async (selector, filePath) => {
+    await send("DOM.enable");
+    const documentNode = await send("DOM.getDocument", { depth: -1 });
+    const inputNode = await send("DOM.querySelector", { nodeId: documentNode.result.root.nodeId, selector });
+    if (!inputNode.result.nodeId) throw new Error("Input file non trovato per la riapertura in Studio.");
+    await send("DOM.setFileInputFiles", { files: [filePath], nodeId: inputNode.result.nodeId });
+    await evaluate("document.querySelector(" + JSON.stringify(selector) + ").dispatchEvent(new Event('change', { bubbles: true }))");
+  };
+
 
   let ready = false;
   const readyDeadline = Date.now() + 30000;
@@ -191,6 +200,12 @@ try {
   assert.equal(cell("A1")?.getElementsByTagName("t")[0]?.textContent, editedMarker, "L’XLSX esportato deve contenere il valore modificato dopo la riapertura del pacchetto.");
   assert.equal(cell("C2")?.getElementsByTagName("f")[0]?.textContent, "SUM(A2:B2)", "L’export deve mantenere la formula nel formato OOXML.");
   assert.equal(cell("C2")?.getElementsByTagName("v")[0]?.textContent, "5", "L’export deve conservare il valore calcolato della formula.");
+  await evaluate("(() => { const formula = document.querySelector('#formulaInput'); formula.value = 'BEFORE_REIMPORT_MARKER'; formula.dispatchEvent(new Event('input', { bubbles: true })); formula.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return true; })()");
+  const exportedPath = join(userData, "xlsx-ui-exported.xlsx");
+  await writeFile(exportedPath, exported);
+  await reimportFile("#fileInput", exportedPath);
+  const reopenedValue = await evaluate("(async () => { const marker = " + JSON.stringify(editedMarker) + "; for (let attempt = 0; attempt < 120; attempt++) { const value = document.querySelector('#gridHost [data-address=\\\"A1\\\"]')?.value || ''; if (value === marker) return value; await new Promise(resolve => setTimeout(resolve, 100)); } return ''; })()");
+  assert.equal(reopenedValue, editedMarker, "L’XLSX esportato deve riaprirsi in Studio con il valore modificato.");
   console.log("Studio Fogli XLSX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);

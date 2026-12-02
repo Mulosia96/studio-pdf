@@ -116,6 +116,15 @@ try {
     }
     return response.result?.result?.value;
   };
+  const reimportFile = async (selector, filePath) => {
+    await send("DOM.enable");
+    const documentNode = await send("DOM.getDocument", { depth: -1 });
+    const inputNode = await send("DOM.querySelector", { nodeId: documentNode.result.root.nodeId, selector });
+    if (!inputNode.result.nodeId) throw new Error("Input file non trovato per la riapertura in Studio.");
+    await send("DOM.setFileInputFiles", { files: [filePath], nodeId: inputNode.result.nodeId });
+    await evaluate("document.querySelector(" + JSON.stringify(selector) + ").dispatchEvent(new Event('change', { bubbles: true }))");
+  };
+
 
   let ready = false;
   const readyDeadline = Date.now() + 30000;
@@ -191,6 +200,12 @@ try {
   const text = Array.from(slide.getElementsByTagNameNS("http://schemas.openxmlformats.org/drawingml/2006/main", "t")).map(node => node.textContent).join("\n");
   assert.ok(text.includes(editedMarker), "Il PPTX esportato deve contenere il testo modificato.");
   assert.ok(!text.includes(originalMarker), "L’export non deve riportare la versione originale.");
+  await evaluate("(() => { const field = document.querySelector('#objectText'); field.value = 'BEFORE_REIMPORT_MARKER'; field.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+  const exportedPath = join(userData, "pptx-ui-exported.pptx");
+  await writeFile(exportedPath, exported);
+  await reimportFile("#pptxInput", exportedPath);
+  const reopenedText = await evaluate("(async () => { const marker = " + JSON.stringify(editedMarker) + "; for (let attempt = 0; attempt < 120; attempt++) { const text = document.querySelector('#slideStage .slide-object.text')?.innerText || ''; if (text.includes(marker)) return text; await new Promise(resolve => setTimeout(resolve, 100)); } return ''; })()");
+  assert.ok(reopenedText.includes(editedMarker), "Il PPTX esportato deve riaprirsi in Studio con il testo modificato.");
   console.log("Studio Presentazioni PPTX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);

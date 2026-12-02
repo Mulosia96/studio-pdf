@@ -20,6 +20,7 @@ const fixture = await Packer.toBuffer(new Document({
 }));
 const fixtureBase64 = fixture.toString("base64");
 const userData = await mkdtemp(join(tmpdir(), "studio-docx-ui-smoke-"));
+await writeFile(join(userData, "docx-ui-fixture.docx"), fixture);
 const runnerRoot = join(userData, "runner");
 await mkdir(runnerRoot, { recursive: true });
 await writeFile(join(runnerRoot, "package.json"), JSON.stringify({
@@ -110,6 +111,15 @@ try {
     }
     return response.result?.result?.value;
   };
+  const reimportFile = async (selector, filePath) => {
+    await send("DOM.enable");
+    const documentNode = await send("DOM.getDocument", { depth: -1 });
+    const inputNode = await send("DOM.querySelector", { nodeId: documentNode.result.root.nodeId, selector });
+    if (!inputNode.result.nodeId) throw new Error("Input file non trovato per la riapertura in Studio.");
+    await send("DOM.setFileInputFiles", { files: [filePath], nodeId: inputNode.result.nodeId });
+    await evaluate("document.querySelector(" + JSON.stringify(selector) + ").dispatchEvent(new Event('change', { bubbles: true }))");
+  };
+
 
   let ready = false;
   const readyDeadline = Date.now() + 30000;
@@ -126,13 +136,8 @@ try {
     "  const base64 = " + JSON.stringify(fixtureBase64) + ";",
     "  const launch = document.querySelector('.studio-launch-screen');",
     "  if (launch) launch.hidden = true;",
-    "  const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));",
-    "  const file = new File([bytes], 'docx-ui-fixture.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });",
-    "  const transfer = new DataTransfer();",
-    "  transfer.items.add(file);",
     "  const input = document.querySelector('#documentInput');",
-    "  Object.defineProperty(input, 'files', { configurable: true, value: transfer.files });",
-    "  input.dispatchEvent(new Event('change', { bubbles: true }));",
+
     "  const editor = document.querySelector('#editor');",
     "  let imported = false;",
     "  for (let attempt = 0; attempt < 120; attempt++) {",
@@ -180,6 +185,7 @@ try {
     "})()"
   ].join("\n");
 
+  await reimportFile("#documentInput", join(userData, "docx-ui-fixture.docx"));
   const result = await evaluate(expression);
   if (result?.importTimedOut) throw new Error("Diagnostica import DOCX: " + JSON.stringify(result));
   assert.ok(result?.importedText.includes(originalMarker), "Il DOCX deve essere importato nell’editor.");
@@ -189,6 +195,12 @@ try {
   const extracted = await mammoth.extractRawText({ buffer: exported });
   assert.ok(extracted.value.includes(editedMarker), "Il DOCX esportato deve contenere il testo modificato.");
   assert.ok(!extracted.value.includes(originalMarker), "L’export non deve riportare la versione originale.");
+  await evaluate("(() => { const editor = document.querySelector('#editor'); editor.textContent = 'BEFORE_REIMPORT_MARKER'; editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'BEFORE_REIMPORT_MARKER' })); return true; })()");
+  const exportedPath = join(userData, "docx-ui-exported.docx");
+  await writeFile(exportedPath, exported);
+  await reimportFile("#documentInput", exportedPath);
+  const reopened = await evaluate("(async () => { const marker = " + JSON.stringify(editedMarker) + "; for (let attempt = 0; attempt < 120; attempt++) { const text = document.querySelector('#editor')?.innerText || ''; if (text.includes(marker)) return text; await new Promise(resolve => setTimeout(resolve, 100)); } return ''; })()");
+  assert.ok(reopened.includes(editedMarker), "Il DOCX esportato deve riaprirsi in Studio con la modifica salvata.");
   console.log("Studio Documenti DOCX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);
