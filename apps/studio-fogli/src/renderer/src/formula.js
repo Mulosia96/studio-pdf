@@ -33,7 +33,7 @@ export const FUNCTION_NAMES_IT = Object.freeze({
   'PERCENTILE.INC': 'INC.PERCENTILE', 'QUARTILE.INC': 'INC.QUARTILE', 'MODE.SNGL': 'MODA.SNGL',
   PMT: 'RATA', PV: 'VA', FV: 'VAL.FUT', NPER: 'NUM.RATE',
   COUNTIF: 'CONTA.SE', COUNTIFS: 'CONTA.PIÙ.SE',
-  SUMIF: 'SOMMA.SE', SUMIFS: 'SOMMA.PIÙ.SE', AVERAGEIF: 'MEDIA.SE', MAXIFS: 'MAX.PIÙ.SE', MINIFS: 'MIN.PIÙ.SE', SUMPRODUCT: 'MATR.SOMMA.PRODOTTO',
+  SUMIF: 'SOMMA.SE', SUMIFS: 'SOMMA.PIÙ.SE', AVERAGEIF: 'MEDIA.SE', AVERAGEIFS: 'MEDIA.PIÙ.SE', MAXIFS: 'MAX.PIÙ.SE', MINIFS: 'MIN.PIÙ.SE', SUMPRODUCT: 'MATR.SOMMA.PRODOTTO',
   IF: 'SE', IFERROR: 'SE.ERRORE', IFNA: 'SE.ND', AND: 'E', OR: 'O', NOT: 'NON', TRUE: 'VERO', FALSE: 'FALSO',
   ISERROR: 'VAL.ERRORE', ISERR: 'VAL.ERR', ISNA: 'VAL.NON.DISP', ISNUMBER: 'VAL.NUMERO', ISTEXT: 'VAL.TESTO', ISLOGICAL: 'VAL.LOGICO', ISNONTEXT: 'VAL.NON.TESTO', ISEVEN: 'VAL.PARI', ISODD: 'VAL.DISPARI', NA: 'NON.DISP',
   LOOKUP: 'CERCA', VLOOKUP: 'CERCA.VERT', HLOOKUP: 'CERCA.ORIZZ', XLOOKUP: 'CERCA.X', XMATCH: 'CONFRONTA.X', INDEX: 'INDICE', MATCH: 'CONFRONTA',
@@ -454,18 +454,34 @@ function callFunction(name, args) {
       return Number.isFinite(ratio) && ratio > 0 ? Math.log(ratio) / Math.log(1 + rate) : '#NUM!';
     }
     case 'AVERAGEIF': { const criteria = flatten([args[0]]), matched = criteria.map((value, index) => criterionMatches(value, args[1]) ? numberValue(flatten([args[2] ?? args[0]])[index]) : NaN).filter(Number.isFinite); return matched.length ? matched.reduce((sum, value) => sum + value, 0) / matched.length : '#DIV/0!'; }
-    case 'SUMIFS': case 'COUNTIFS': {
-      const base = flatten([name === 'SUMIFS' ? args[0] : null]);
+    case 'SUMIFS': case 'COUNTIFS': case 'AVERAGEIFS': {
+      const hasTarget = name !== 'COUNTIFS';
+      const target = hasTarget ? args[0] : null;
+      const criteriaStart = hasTarget ? 1 : 0;
+      if (args.length < criteriaStart + 2 || (args.length - criteriaStart) % 2 !== 0) return '#VALUE!';
       const ranges = [];
-      for (let index = name === 'SUMIFS' ? 1 : 0; index + 1 < args.length; index += 2) ranges.push({ values: flatten([args[index]]), criterion: args[index + 1] });
-      const length = name === 'SUMIFS' ? base.length : Math.min(...ranges.map((range) => range.values.length));
+      for (let index = criteriaStart; index + 1 < args.length; index += 2) {
+        ranges.push({ source: args[index], values: flatten([args[index]]), criterion: args[index + 1] });
+      }
       if (!ranges.length) return '#VALUE!';
+      const shape = (value) => isRange(value) ? `${value.rows}x${value.cols}` : '1x1';
+      const expectedShape = hasTarget ? shape(target) : shape(ranges[0].source);
+      if (ranges.some((range) => shape(range.source) !== expectedShape)) return '#VALUE!';
+      const values = hasTarget ? flatten([target]) : [];
+      if (hasTarget && values.length !== ranges[0].values.length) return '#VALUE!';
+      const length = hasTarget ? values.length : ranges[0].values.length;
       const matches = Array.from({ length }, (_, index) => ranges.every((range) => criterionMatches(range.values[index], range.criterion)) ? index : -1).filter((index) => index >= 0);
-      return name === 'COUNTIFS' ? matches.length : matches.reduce((sum, index) => sum + numberValue(base[index]), 0);
+      if (name === 'COUNTIFS') return matches.length;
+      const numericMatches = matches.map((index) => numberValue(values[index])).filter(Number.isFinite);
+      if (name === 'AVERAGEIFS') return numericMatches.length ? numericMatches.reduce((sum, value) => sum + value, 0) / numericMatches.length : '#DIV/0!';
+      return numericMatches.reduce((sum, value) => sum + value, 0);
     }
     case 'MAXIFS': case 'MINIFS': {
-      const target = flatten([args[0]]), ranges = [];
-      for (let index = 1; index + 1 < args.length; index += 2) ranges.push({ values: flatten([args[index]]), criterion: args[index + 1] });
+      if (args.length < 3 || (args.length - 1) % 2 !== 0) return '#VALUE!';
+      const targetRange = args[0], target = flatten([targetRange]), ranges = [];
+      for (let index = 1; index + 1 < args.length; index += 2) ranges.push({ source: args[index], values: flatten([args[index]]), criterion: args[index + 1] });
+      const shape = (value) => isRange(value) ? `${value.rows}x${value.cols}` : '1x1';
+      if (ranges.some((range) => shape(range.source) !== shape(targetRange))) return '#VALUE!';
       const matched = target.filter((_value, index) => ranges.every((range) => criterionMatches(range.values[index], range.criterion))).map(numberValue).filter(Number.isFinite);
       return matched.length ? (name === 'MAXIFS' ? Math.max(...matched) : Math.min(...matched)) : 0;
     }

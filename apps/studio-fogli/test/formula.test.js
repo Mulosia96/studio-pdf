@@ -70,6 +70,16 @@ test('CERCA vettoriale trova il valore più grande minore o uguale e usa il vett
   assert.equal(evaluateFormula('=CERCA(25;C1:C3;D1:D2)', sheet), '#N/A');
 });
 
+test('MEDIA.PIÙ.SE calcola la media con più criteri e rifiuta intervalli di dimensioni diverse', () => {
+  assert.equal(evaluateFormula('=MEDIA.PIÙ.SE(B1:B4;A1:A4;"B*")', sheet), 200);
+  assert.equal(evaluateFormula('=MEDIA.PIÙ.SE(B1:B4;A1:A4;"B*";B1:B4;">150")', sheet), 300);
+  assert.equal(evaluateFormula('=MEDIA.PIÙ.SE(B1:B4;A1:A4;"Assente")', sheet), '#DIV/0!');
+  assert.equal(evaluateFormula('=MEDIA.PIÙ.SE(B1:B4;A1:A3;"B*")', sheet), '#VALUE!');
+  assert.equal(evaluateFormula('=SOMMA.PIÙ.SE(B1:B4;A1:A3;"B*")', sheet), '#VALUE!');
+  assert.equal(evaluateFormula('=CONTA.PIÙ.SE(A1:A4;"B*";B1:B3;">0")', sheet), '#VALUE!');
+  assert.equal(evaluateFormula('=MAX.PIÙ.SE(B1:B4;A1:A3;"B*")', sheet), '#VALUE!');
+});
+
 test('INDICE valida gli indici senza clamping e accetta righe o colonne bidimensionali', () => {
   assert.equal(evaluateFormula('=INDICE(A1:B4;2;2)', sheet), 200);
   assert.equal(evaluateFormula('=INDICE(A1:A4;3)', sheet), 'Beta');
@@ -190,6 +200,10 @@ test('le nuove funzioni conservano i nomi italiani nei calcoli e nei file XLSX',
   const parity = fromOfficeFormula('ISEVEN(A1)+ISODD(B1)');
   assert.equal(parity, 'VAL.PARI(A1)+VAL.DISPARI(B1)');
   assert.equal(toOfficeFormula(parity), 'ISEVEN(A1)+ISODD(B1)');
+
+  const averages = fromOfficeFormula('AVERAGEIFS(B1:B4,A1:A4,"Beta",B1:B4,">100")');
+  assert.equal(averages, 'MEDIA.PIÙ.SE(B1:B4;A1:A4;"Beta";B1:B4;">100")');
+  assert.equal(toOfficeFormula(averages), 'AVERAGEIFS(B1:B4,A1:A4,"Beta",B1:B4,">100")');
 
   const statistics = fromOfficeFormula('SUMSQ(B1:B4)+STDEV.P(B1:B4)+PERCENTILE.INC(B1:B4,0.5)+MODE.SNGL(A1:A4)');
   assert.equal(statistics, 'SOMMA.Q(B1:B4)+DEV.ST.P(B1:B4)+INC.PERCENTILE(B1:B4;0,5)+MODA.SNGL(A1:A4)');
