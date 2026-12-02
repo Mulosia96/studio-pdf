@@ -74,6 +74,22 @@ test('aggiunge funzioni statistiche comuni e rispetta i casi limite del campione
   assert.equal(evaluateFormula('=MODA.SNGL(B1:B4)', sheet), '#N/A');
 });
 
+test('calcola le rendite finanziarie italiane con pagamenti anticipati o posticipati', () => {
+  const tolerance = 0.01;
+  assert.ok(Math.abs(evaluateFormula('=RATA(0,08/12;10;10000)') - -1037.03) < tolerance);
+  assert.ok(Math.abs(evaluateFormula('=RATA(0,08/12;10;10000;;1)') - -1030.16) < tolerance);
+  assert.ok(Math.abs(evaluateFormula('=VA(0,08/12;10;-1037,034)') - 10000) < 0.1);
+  assert.ok(Math.abs(evaluateFormula('=VAL.FUT(0,12/12;12;-1000)') - 12682.50) < tolerance);
+  assert.ok(Math.abs(evaluateFormula('=NUM.RATE(0,01;-100;-1000;10000;1)') - 59.6738657) < 1e-7);
+
+  assert.equal(evaluateFormula('=RATA(0;10;1000)'), -100);
+  assert.equal(evaluateFormula('=VA(0;10;-100)'), 1000);
+  assert.equal(evaluateFormula('=VAL.FUT(0;10;-100;-1000)'), 2000);
+  assert.equal(evaluateFormula('=NUM.RATE(0;-100;1000)'), 10);
+  assert.equal(evaluateFormula('=RATA(0,01;10;10000;0;2)'), '#NUM!');
+  assert.equal(evaluateFormula('=NUM.RATE(0,01;0;1000)'), '#NUM!');
+});
+
 test('IFNA e funzioni VAL gestiscono correttamente i valori di errore', () => {
   assert.equal(evaluateFormula('=SE.ND(NON.DISP();"mancante")', sheet), 'mancante');
   assert.equal(evaluateFormula('=VAL.ERRORE(NON.DISP())', sheet), true);
@@ -101,5 +117,10 @@ test('le nuove funzioni conservano i nomi italiani nei calcoli e nei file XLSX',
   const statistics = fromOfficeFormula('SUMSQ(B1:B4)+STDEV.P(B1:B4)+PERCENTILE.INC(B1:B4,0.5)+MODE.SNGL(A1:A4)');
   assert.equal(statistics, 'SOMMA.Q(B1:B4)+DEV.ST.P(B1:B4)+INC.PERCENTILE(B1:B4;0,5)+MODA.SNGL(A1:A4)');
   assert.equal(toOfficeFormula(statistics), 'SUMSQ(B1:B4)+STDEV.P(B1:B4)+PERCENTILE.INC(B1:B4,0.5)+MODE.SNGL(A1:A4)');
+
+  const financial = fromOfficeFormula('PMT(A1,A2,A3,0,1)+PV(A1,A2,A3)+FV(A1,A2,A3)+NPER(A1,A2,A3)');
+  assert.equal(financial, 'RATA(A1;A2;A3;0;1)+VA(A1;A2;A3)+VAL.FUT(A1;A2;A3)+NUM.RATE(A1;A2;A3)');
+  assert.equal(toOfficeFormula(financial), 'PMT(A1,A2,A3,0,1)+PV(A1,A2,A3)+FV(A1,A2,A3)+NPER(A1,A2,A3)');
 });
+
 
