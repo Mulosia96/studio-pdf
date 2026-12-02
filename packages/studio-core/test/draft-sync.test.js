@@ -78,6 +78,26 @@ function makeRemote() {
   };
 }
 
+function makeRetryClock() {
+  const timers = new Map();
+  let nextId = 0;
+  return {
+    setTimeout(callback, delayMs) {
+      const id = ++nextId;
+      timers.set(id, { callback, delayMs });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+    get delays() { return [...timers.values()].map(({ delayMs }) => delayMs); },
+    async runNext() {
+      const [id, timer] = [...timers.entries()].sort((a, b) => a[1].delayMs - b[1].delayMs || a[0] - b[0])[0] || [];
+      if (id === undefined) throw new Error('Nessun retry pianificato.');
+      timers.delete(id);
+      await timer.callback();
+    }
+  };
+}
+
 test('mantiene local-only finché l’utente non abilita la sincronizzazione', async () => {
   const store = createLocalDraftStore({ product: 'documenti' });
   const remote = makeRemote();
@@ -235,7 +255,8 @@ test('mantiene in coda gli errori temporanei e ferma quelli permanenti finché i
   const store = createLocalDraftStore({ product: 'documenti' });
   const remote = makeRemote();
   const successfulPut = remote.put.bind(remote);
-  const engine = createDraftSyncEngine({ product: 'documenti', store, remote });
+  const retryClock = makeRetryClock();
+  const engine = createDraftSyncEngine({ product: 'documenti', store, remote, retry: { setTimeout: retryClock.setTimeout, clearTimeout: retryClock.clearTimeout } });
   await store.save({ documentId: 'draft-retry', body: 'Contenuto iniziale' });
   await engine.enableSync('draft-retry');
 
@@ -245,6 +266,7 @@ test('mantiene in coda gli errori temporanei e ferma quelli permanenti finché i
   assert.equal(retryable.retryable, true);
   assert.equal(retryable.retryAfterMs, 2500);
   assert.equal((await store.getDraftRecord('draft-retry')).sync.status, 'pending');
+  assert.deepEqual(retryClock.delays, [2500]);
 
   remote.put = async () => { throw new DraftSyncHttpError(413, 'payload_too_large'); };
   const permanent = await engine.syncDocument('draft-retry');
@@ -256,6 +278,49 @@ test('mantiene in coda gli errori temporanei e ferma quelli permanenti finché i
   await store.save({ documentId: 'draft-retry', body: 'Contenuto ridotto' });
   assert.equal((await store.getDraftRecord('draft-retry')).sync.status, 'pending');
   assert.equal((await engine.syncDocument('draft-retry')).status, 'synced');
+  assert.deepEqual(retryClock.delays, []);
+  engine.stopRetryScheduler();
+});
+
+test('riprende le bozze pendenti all’avvio e riprova dopo Retry-After', async () => {
+  const store = createLocalDraftStore({ product: 'fogli' });
+  const remote = makeRemote();
+  const retryClock = makeRetryClock();
+  const engine = createDraftSyncEngine({
+    product: 'fogli', store, remote,
+    retry: { setTimeout: retryClock.setTimeout, clearTimeout: retryClock.clearTimeout, initialDelayMs: 1000 }
+  });
+  await store.save({ documentId: 'draft-resume', cells: [['Totale', 10]] });
+  await engine.enableSync('draft-resume');
+
+  remote.get = async () => { throw new DraftSyncHttpError(429, 'rate_limit_exceeded', null, 3000); };
+  const first = await engine.syncDocument('draft-resume');
+  assert.equal(first.status, 'pending');
+  assert.deepEqual(retryClock.delays, [3000]);
+
+  remote.get = async () => null;
+  await retryClock.runNext();
+  assert.equal((await store.getDraftRecord('draft-resume')).sync.status, 'synced');
+  assert.deepEqual(retryClock.delays, []);
+  engine.stopRetryScheduler();
+});
+
+test('riprende al riavvio le bozze locali rimaste in coda senza un timer persistente', async () => {
+  const store = createLocalDraftStore({ product: 'documenti' });
+  const remote = makeRemote();
+  const retryClock = makeRetryClock();
+  await store.save({ documentId: 'draft-startup', body: 'Da sincronizzare' });
+  await store.updateSyncState('draft-startup', { status: 'pending', lastError: 'Dispositivo offline.' });
+  const engine = createDraftSyncEngine({
+    product: 'documenti', store, remote,
+    retry: { setTimeout: retryClock.setTimeout, clearTimeout: retryClock.clearTimeout }
+  });
+
+  assert.equal(await engine.resumePendingRetries(), 1);
+  assert.deepEqual(retryClock.delays, [250]);
+  await retryClock.runNext();
+  assert.equal((await store.getDraftRecord('draft-startup')).sync.status, 'synced');
+  engine.stopRetryScheduler();
 });
 
 test('sincronizza via HTTP reale con il server self-hosted e scarica su un altro archivio locale', async (t) => {

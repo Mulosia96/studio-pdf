@@ -2,14 +2,15 @@
 
 ## Stato
 
-Questa è una prima fondazione tecnica per bozze multi-dispositivo. Il core espone `@studio/core/draft-sync` e il server self-hosted è disponibile in `services/studio-sync-server`. Non è ancora una funzione collegata all'interfaccia dei prodotti: al momento non ci sono login, registrazione, impostazioni sync, recupero password, inviti o sincronizzazione automatica in background. Le app continuano a salvare in locale e una bozza resta `local-only` finché il chiamante non invoca `enableSync(documentId)`.
+Questa è una prima fondazione tecnica per bozze multi-dispositivo. Il core espone `@studio/core/draft-sync` e il server self-hosted è disponibile in `services/studio-sync-server`. Non è ancora una funzione collegata all'interfaccia dei prodotti: al momento non ci sono login, registrazione, impostazioni sync, recupero password o inviti. Le app continuano a salvare in locale e una bozza resta `local-only` finché il chiamante non invoca `enableSync(documentId)`.
 
 ## Modello di sincronizzazione
 
 - L'opt-in è per singola bozza. Una bozza locale non viene caricata senza attivazione esplicita.
 - Dopo l'opt-in, un salvataggio locale porta una versione già sincronizzata allo stato `pending`.
-- `syncDocument(id)` e `syncAll()` sono chiamate esplicite; non è ancora presente una coda persistente con retry automatico.
-- Errori di rete, HTTP 408/425/429 e HTTP 5xx restano `pending`; il client legge `Retry-After` quando presente. Gli altri HTTP 4xx diventano `error` e non vengono ritentati da `syncAll`; una modifica locale o un nuovo `enableSync(id)` li rimette in coda. Non c’è ancora un timer di retry in background.
+- `syncDocument(id)` e `syncAll()` sono chiamate esplicite. Dopo un errore temporaneo, il core pianifica un retry con backoff esponenziale (da 1 secondo fino a 5 minuti), usando `Retry-After` quando presente e applicando un minimo di 250 ms.
+- Il timer esiste solo durante la vita del processo; `resumePendingRetries()` ripianifica le bozze `pending` dopo un riavvio e `stopRetryScheduler()` cancella i timer in modo pulito. Nessuna app lo invoca ancora all'avvio o dall'interfaccia: finché non viene integrato, il retry in background non è attivo nei prodotti.
+- Errori di rete, HTTP 408/425/429 e HTTP 5xx restano `pending`; gli altri HTTP 4xx diventano `error` e non vengono ritentati. Una modifica locale o un nuovo `enableSync(id)` rimette in coda la bozza. I conflitti richiedono una scelta esplicita.
 - Le scritture remote usano `If-None-Match: *` per la creazione e `If-Match` per gli aggiornamenti. Il server risponde `409 version_conflict` in caso di versione concorrente.
 - Se cambiano sia la copia locale sia quella remota, il motore marca la bozza `conflict` e non sovrascrive i contenuti. `resolveConflict(id, 'keep-local')` e `resolveConflict(id, 'keep-remote')` consentono al chiamante di scegliere.
 - Una bozza remota non viene importata automaticamente: `downloadRemote(id)` la scarica solo se non esiste una bozza locale; per sovrascrivere occorre passare `overwrite: true`.

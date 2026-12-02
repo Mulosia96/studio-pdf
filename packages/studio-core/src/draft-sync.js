@@ -188,12 +188,61 @@ export function createHttpDraftSyncAdapter({ baseUrl, getAccessToken, fetchImpl 
   };
 }
 
-export function createDraftSyncEngine({ product, store, remote, now = () => new Date().toISOString() }) {
+export function createDraftSyncEngine({
+  product,
+  store,
+  remote,
+  now = () => new Date().toISOString(),
+  retry = {}
+}) {
   if (!product || !store?.getDraftRecord || !store?.updateSyncState || !store?.save || !store?.listRecent) {
     throw new Error('Prodotto e archivio locale con supporto sync sono necessari.');
   }
   if (!remote?.get || !remote?.list || !remote?.put) throw new Error('Il servizio remoto deve supportare get, list e put.');
   const queues = new Map();
+  const retryTimers = new Map();
+  const retryAttempts = new Map();
+  const scheduleTimeout = retry.setTimeout || globalThis.setTimeout;
+  const cancelTimeout = retry.clearTimeout || globalThis.clearTimeout;
+  const initialRetryDelayMs = Math.max(250, Number(retry.initialDelayMs) || 1000);
+  const maxRetryDelayMs = Math.max(initialRetryDelayMs, Number(retry.maxDelayMs) || 5 * 60 * 1000);
+
+  function clearRetry(documentId, { resetAttempt = false } = {}) {
+    const timer = retryTimers.get(documentId);
+    if (timer !== undefined) cancelTimeout(timer);
+    retryTimers.delete(documentId);
+    if (resetAttempt) retryAttempts.delete(documentId);
+  }
+
+  function scheduleRetry(documentId, retryAfterMs = null) {
+    clearRetry(documentId);
+    const attempt = (retryAttempts.get(documentId) || 0) + 1;
+    retryAttempts.set(documentId, attempt);
+    const backoffMs = Math.min(maxRetryDelayMs, initialRetryDelayMs * (2 ** Math.min(attempt - 1, 16)));
+    const serverDelayMs = Number(retryAfterMs);
+    // A small floor prevents a Retry-After: 0 response from creating a tight retry loop.
+    const delayMs = Number.isFinite(serverDelayMs) && serverDelayMs >= 0
+      ? Math.min(24 * 60 * 60 * 1000, Math.max(250, serverDelayMs))
+      : backoffMs;
+    const timer = scheduleTimeout(() => {
+      retryTimers.delete(documentId);
+      return serialize(documentId, () => syncNow(documentId))
+        .then((result) => observeSyncResult(documentId, result))
+        .catch(() => {
+          // Local persistence failures must not become unhandled timer rejections.
+          retryAttempts.delete(documentId);
+        });
+    }, delayMs);
+    timer?.unref?.();
+    retryTimers.set(documentId, timer);
+    return delayMs;
+  }
+
+  function observeSyncResult(documentId, result) {
+    if (result?.status === 'pending' && result.retryable) scheduleRetry(documentId, result.retryAfterMs);
+    else clearRetry(documentId, { resetAttempt: true });
+    return result;
+  }
 
   function serialize(documentId, task) {
     const previous = queues.get(documentId) || Promise.resolve();
@@ -315,7 +364,8 @@ export function createDraftSyncEngine({ product, store, remote, now = () => new 
 
   async function syncDocument(documentId) {
     if (!documentId) throw new Error('La bozza da sincronizzare è obbligatoria.');
-    return serialize(documentId, () => syncNow(documentId));
+    clearRetry(documentId, { resetAttempt: true });
+    return observeSyncResult(documentId, await serialize(documentId, () => syncNow(documentId)));
   }
 
   async function syncAll() {
@@ -324,6 +374,17 @@ export function createDraftSyncEngine({ product, store, remote, now = () => new 
     const results = [];
     for (const record of eligible) results.push(await syncDocument(record.documentId));
     return results;
+  }
+
+  async function resumePendingRetries() {
+    const records = await store.listRecent(10000);
+    const pending = records.filter((record) => record.sync?.status === 'pending');
+    for (const record of pending) scheduleRetry(record.documentId, 0);
+    return pending.length;
+  }
+
+  function stopRetryScheduler() {
+    for (const documentId of retryTimers.keys()) clearRetry(documentId, { resetAttempt: true });
   }
 
   async function enableSync(documentId) {
@@ -373,5 +434,5 @@ export function createDraftSyncEngine({ product, store, remote, now = () => new 
     });
   }
 
-  return { enableSync, syncDocument, syncAll, listRemote, downloadRemote, resolveConflict };
+  return { enableSync, syncDocument, syncAll, resumePendingRetries, stopRetryScheduler, listRemote, downloadRemote, resolveConflict };
 }
