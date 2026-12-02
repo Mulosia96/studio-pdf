@@ -17,7 +17,7 @@ const FORMULA_FUNCTIONS_EN = [
   'IF', 'IFERROR', 'IFNA', 'AND', 'OR', 'NOT', 'TRUE', 'FALSE', 'ISERROR', 'ISERR', 'ISNA', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL', 'ISNONTEXT', 'ISEVEN', 'ISODD', 'NA', 'VLOOKUP', 'HLOOKUP', 'XLOOKUP', 'XMATCH', 'INDEX', 'MATCH',
   'LEN', 'LEFT', 'RIGHT', 'MID', 'LOWER', 'UPPER', 'PROPER', 'TRIM', 'CONCAT', 'CONCATENATE', 'TEXTJOIN', 'SUBSTITUTE', 'REPLACE', 'FIND', 'SEARCH', 'EXACT', 'VALUE',
   'ABS', 'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'TRUNC', 'MOD', 'INT', 'SIGN', 'CEILING', 'FLOOR', 'SQRT', 'POWER', 'EXP', 'LOG', 'LN', 'LOG10', 'PI', 'SIN', 'COS', 'TAN', 'ASIN', 'ACOS', 'ATAN', 'ATAN2', 'RADIANS', 'DEGREES', 'GCD', 'LCM',
-  'TODAY', 'NOW', 'DATE', 'YEAR', 'MONTH', 'DAY', 'WEEKDAY', 'EOMONTH', 'TIME', 'TIMEVALUE'
+  'TODAY', 'NOW', 'DATE', 'YEAR', 'MONTH', 'DAY', 'WEEKDAY', 'EOMONTH', 'TIME', 'TIMEVALUE', 'PMT', 'PV', 'FV', 'NPER'
 ];
 const FORMULA_FUNCTIONS = [...new Set(FORMULA_FUNCTIONS_EN.map((name) => FUNCTION_NAMES_IT[name] || name))];
 const storageKey = 'studio-fogli:workbook:v1';
@@ -1209,3 +1209,4 @@ installTutorial('Studio Fogli', [
   'Tabella pivot crea un riepilogo configurabile: scegli intervallo, campo riga, campo colonna, campo valore e aggregazione.',
   'Esporta in XLSX o CSV. Le formule supportate sono incrementali e la compatibilità XLSX dipende dalle funzioni del file.'
 ]);
+
