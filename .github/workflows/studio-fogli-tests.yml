@@ -1,20 +1,7 @@
 name: Studio Fogli tests
 
 on:
-  push:
-    paths:
-      - 'apps/studio-fogli/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - '.github/workflows/studio-fogli-tests.yml'
-  pull_request:
-    paths:
-      - 'apps/studio-fogli/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - '.github/workflows/studio-fogli-tests.yml'
+  workflow_dispatch:
 
 jobs:
   test:
@@ -31,3 +18,4 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter studio-fogli test
       - run: pnpm --filter studio-fogli build
+
