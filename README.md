@@ -45,6 +45,14 @@ pnpm install
 pnpm dev
 ```
 
+## Verifica della suite
+
+Per eseguire i test Node di PDF, Documenti, Fogli, Presentazioni, Immagini, Video, Social, Spazio, del core condiviso e del server sync:
+
+```powershell
+pnpm test:suite
+```
+
 ## Creazione dei pacchetti
 
 ```powershell
