@@ -8,7 +8,7 @@ import { escapeCsvCell, escapeIcsText, parseCsv } from './social-data.js'
 import { installTutorial } from '../../../../../packages/studio-core/src/tutorial.js'
 
 const $ = (selector, root = document) => root.querySelector(selector)
-const $ = (selector, root = document) => [...root.querySelectorAll(selector)]
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
 installProofreading()
 const CHANNELS = [
   { id: 'instagram', name: 'Instagram', short: 'IG', limit: 2200, best: '18:30', url: 'https://www.instagram.com/' },
