@@ -84,6 +84,25 @@ try {
     return result?.value;
   };
 
+  const waitUntil = async (expression, message, timeout = 10000) => {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      if (await evaluate(expression).catch(() => false)) return;
+      await delay(100);
+    }
+    throw new Error(message);
+  };
+
+  const click = async selector => {
+    const clicked = await evaluate(`(() => { const element = document.querySelector(${JSON.stringify(selector)}); if (!element) return false; element.click(); return true; })()`);
+    assert.equal(clicked, true, `Elemento non trovato: ${selector}`);
+  };
+
+  const setValue = async (selector, value) => {
+    const updated = await evaluate(`(() => { const element = document.querySelector(${JSON.stringify(selector)}); if (!element) return false; element.value = ${JSON.stringify(value)}; element.dispatchEvent(new Event("input", { bubbles: true })); element.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    assert.equal(updated, true, `Campo non trovato: ${selector}`);
+  };
+
   let ready = false;
   const appDeadline = Date.now() + 30000;
   while (!ready && Date.now() < appDeadline) {
@@ -92,6 +111,48 @@ try {
   }
   assert.equal(ready, true, "Studio Spazio deve esporre IndexedDB e il pulsante Cronologia");
   const smokeId = `history-smoke-${process.pid}`;
+
+  await evaluate(`(() => {
+    const input = document.querySelector(".studio-launch-screen input");
+    const button = [...document.querySelectorAll(".studio-launch-screen button")].find(item => item.textContent.includes("Crea il tuo spazio"));
+    if (!input || !button) throw new Error("La schermata di avvio non espone il flusso per creare uno spazio.");
+    input.value = "Spazio test";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    button.click();
+  })()`);
+  await waitUntil("document.querySelector('.studio-launch-screen')?.hidden === true", "La schermata di avvio non si è chiusa.");
+
+  await click('.content [data-action="note"]');
+  await waitUntil("document.querySelector('#entry-dialog')?.open && document.querySelector('#f-body')", "Il modulo per il nuovo appunto non si è aperto.");
+  await setValue("#f-title", `Appunto smoke ${process.pid}`);
+  await evaluate(`(() => { const editor = document.querySelector("#f-body"); editor.innerHTML = "<p>Contenuto di verifica locale.</p>"; editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "x" })); })()`);
+  await click('#entry-form button[type="submit"]');
+  await waitUntil(`!document.querySelector('#entry-dialog')?.open && document.body.innerText.includes(${JSON.stringify(`Appunto smoke ${process.pid}`)})`, "L’appunto non è stato salvato e mostrato nella home.");
+
+  await click('.content [data-action="task"]');
+  await waitUntil("document.querySelector('#entry-dialog')?.open && document.querySelector('#f-due')", "Il modulo per la nuova attività non si è aperto.");
+  await setValue("#f-title", `Attività smoke ${process.pid}`);
+  await click('#entry-form button[type="submit"]');
+  await waitUntil(`!document.querySelector('#entry-dialog')?.open && (await window.spazioLocal.all('tasks')).some(item => item.title === ${JSON.stringify(`Attività smoke ${process.pid}`)})`, "L’attività non è stata salvata.");
+
+  await click('.sidebar [data-view="calendario"]');
+  await waitUntil("Boolean(document.querySelector('.content [data-action=event]'))", "Il calendario non si è aperto.");
+  await click('.content [data-action="event"]');
+  await waitUntil("document.querySelector('#entry-dialog')?.open && document.querySelector('#f-start-date')", "Il modulo per il nuovo evento non si è aperto.");
+  await setValue("#f-title", `Evento smoke ${process.pid}`);
+  await click('#entry-form button[type="submit"]');
+  await waitUntil(`!document.querySelector('#entry-dialog')?.open && (await window.spazioLocal.all('events')).some(item => item.title === ${JSON.stringify(`Evento smoke ${process.pid}`)})`, "L’evento non è stato salvato.");
+
+  await send("Page.reload");
+  await waitUntil("Boolean(window.spazioLocal && document.querySelector('#history-button'))", "Studio Spazio non è ripartito dopo il ricaricamento.");
+  const persisted = await evaluate(`(async () => ({
+    note: (await window.spazioLocal.all("notes")).some(item => item.title === ${JSON.stringify(`Appunto smoke ${process.pid}`)}),
+    task: (await window.spazioLocal.all("tasks")).some(item => item.title === ${JSON.stringify(`Attività smoke ${process.pid}`)}),
+    event: (await window.spazioLocal.all("events")).some(item => item.title === ${JSON.stringify(`Evento smoke ${process.pid}`)}),
+    profile: localStorage.getItem("spazio-profile-name")
+  }))()`);
+  assert.deepEqual(persisted, { note: true, task: true, event: true, profile: "Spazio test" }, "Dati e profilo devono restare disponibili dopo il riavvio del renderer.");
+
   const result = await evaluate(`(async () => {
     const api = window.spazioLocal;
     const id = ${JSON.stringify(smokeId)};
@@ -128,7 +189,7 @@ try {
   assert.equal(result?.restoredTitle, "Versione A", "Il ripristino deve ripristinare il contenuto precedente.");
   assert.equal(result?.currentVersionKept, true, "Prima del ripristino va conservata la versione corrente.");
   assert.equal(result?.dialogClosed, true, "Il pannello deve chiudersi dopo il ripristino.");
-  console.log("Studio Spazio IndexedDB browser smoke: passed");
+  console.log("Studio Spazio UI smoke: avvio, appunti, attività, calendario, persistenza e cronologia superati.");
 } catch (error) {
   console.error(stderr);
   throw error;
