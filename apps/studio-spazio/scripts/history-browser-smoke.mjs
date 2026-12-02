@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const appRoot = join(repoRoot, "apps", "studio-spazio");
-const electron = join(appRoot, "node_modules", ".bin", "electron");
+const electron = process.env.ELECTRON_BINARY || join(appRoot, "node_modules", ".bin", "electron");
 const userData = await mkdtemp(join(tmpdir(), "studio-spazio-history-"));
 const portProbe = createServer();
 await new Promise((resolveListen, reject) => {
