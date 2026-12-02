@@ -42,7 +42,7 @@ Per ogni fixture salvare il file originale, l'export, il report di conversione e
 
 ## Verifica disponibile e gap
 
-I test automatizzati includono fixture sintetiche per riaprire XLSX con valori, formule e formattazione e PPTX con testo, forme, PNG e collegamenti esterni su forme e immagini; per DOCX verificano il passaggio base tra le librerie Mammoth e docx usate dai flussi di import/export. Il workflow `Studio Office interoperability checks` esegue questi test e le build dei tre editor sulle pull request e sugli aggiornamenti di `main`, senza caricare artifact. Questi smoke test non attraversano ancora l'interfaccia completa di Studio, non usano documenti Office campione autorizzati e non verificano il rendering in Word, Excel, PowerPoint o LibreOffice. Di conseguenza non si deve descrivere alcun formato come round-trip sicuro.
+I test automatizzati includono fixture sintetiche per riaprire XLSX con valori, formule e formattazione e PPTX con testo, forme, PNG e collegamenti esterni su forme e immagini. La fixture DOCX copre testo, grassetto, hyperlink esterni e una tabella con due celle; Mammoth verifica l'import HTML del file prodotto da `docx` prima e dopo la ricostruzione modificata. Il workflow `Studio Office interoperability checks` esegue questi test e le build dei tre editor sulle pull request e sugli aggiornamenti di `main`, senza caricare artifact. Questi smoke test non attraversano ancora l'interfaccia completa di Studio, non usano documenti Office campione autorizzati e non verificano il rendering in Word, Excel, PowerPoint o LibreOffice. Di conseguenza non si deve descrivere alcun formato come round-trip sicuro.
 
 ## Ordine di lavoro
 
