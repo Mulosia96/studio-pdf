@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "apps/studio-documenti/**"
+      - "apps/studio-documenti/scripts/docx-ui-roundtrip-smoke.mjs"
       - "apps/studio-fogli/**"
       - "apps/studio-presentazioni/**"
       - "packages/studio-core/**"
@@ -15,6 +16,7 @@ on:
     branches: [main]
     paths:
       - "apps/studio-documenti/**"
+      - "apps/studio-documenti/scripts/docx-ui-roundtrip-smoke.mjs"
       - "apps/studio-fogli/**"
       - "apps/studio-presentazioni/**"
       - "packages/studio-core/**"
@@ -42,5 +44,6 @@ jobs:
       - run: pnpm --filter studio-fogli test
       - run: pnpm --filter studio-presentazioni test
       - run: pnpm --filter studio-documenti build
+      - run: xvfb-run -a node apps/studio-documenti/scripts/docx-ui-roundtrip-smoke.mjs
       - run: pnpm --filter studio-fogli build
       - run: pnpm --filter studio-presentazioni build
