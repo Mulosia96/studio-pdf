@@ -16,12 +16,14 @@ const electron = process.env.ELECTRON_BINARY || join(appRoot, "node_modules", ".
 const rendererIndex = join(appRoot, "out", "renderer", "index.html");
 const originalMarker = "PPTX_ORIGINAL_MARKER";
 const editedMarker = "PPTX_EDITED_MARKER";
+const imageData = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const fixtureBlob = await exportPptx({
   name: "pptx-ui-fixture",
-  slides: [{ id: "slide-1", background: "#ffffff", notes: "", objects: [{
-    id: "text-1", type: "text", text: originalMarker, x: 10, y: 15, w: 65, h: 20,
-    fontSize: 32, color: "#172235", fill: "#ffffff", transparent: true, align: "left"
-  }] }]
+  slides: [{ id: "slide-1", background: "#ffffff", notes: "", objects: [
+    { id: "text-1", type: "text", text: originalMarker, x: 10, y: 15, w: 65, h: 20, fontSize: 32, color: "#172235", fill: "#ffffff", transparent: true, align: "left" },
+    { id: "shape-1", type: "shape", shape: "ellipse", x: 78, y: 30, w: 12, h: 22, fontSize: 24, color: "#3478f6", fill: "#dce8fa", transparent: false, align: "center" },
+    { id: "image-1", type: "image", data: imageData, alt: "Fixture PNG", x: 70, y: 65, w: 12, h: 15 }
+  ] }]
 });
 const fixture = Buffer.from(await fixtureBlob.arrayBuffer());
 const userData = await mkdtemp(join(tmpdir(), "studio-pptx-ui-smoke-"));
@@ -154,6 +156,8 @@ try {
     "  textInput.value = edited;",
     "  textInput.dispatchEvent(new Event('input', { bubbles: true }));",
     "  const afterEdit = stage.querySelector('.slide-object.text')?.innerText ?? '';",
+    "  const importedShapeCount = stage.querySelectorAll('.slide-object.shape').length;",
+    "  const importedImageCount = stage.querySelectorAll('.slide-object.image').length;",
     "  window.confirm = () => true;",
     "  const nativeClick = HTMLAnchorElement.prototype.click;",
     "  HTMLAnchorElement.prototype.click = function() {",
@@ -176,7 +180,7 @@ try {
     "  }",
     "  if (window.__pptxDownload?.error) throw new Error(window.__pptxDownload.error);",
     "  if (!window.__pptxDownload?.base64) throw new Error('Il pulsante Esporta PPTX non ha prodotto un file scaricabile.');",
-    "  return { importedText, afterEdit, fileName: window.__pptxDownload.name, pptxBase64: window.__pptxDownload.base64 };",
+    "  return { importedText, afterEdit, importedShapeCount, importedImageCount, fileName: window.__pptxDownload.name, pptxBase64: window.__pptxDownload.base64 };",
     "})()"
   ].join("\n");
 
@@ -191,6 +195,8 @@ try {
   if (result?.importTimedOut) throw new Error("Diagnostica import PPTX: " + JSON.stringify(result));
   assert.ok(result?.importedText.includes(originalMarker), "Il PPTX deve essere importato nella slide.");
   assert.ok(result?.afterEdit.includes(editedMarker), "Il testo della slide deve poter essere modificato dall’inspector.");
+  assert.equal(result?.importedShapeCount, 1, "La forma deve essere importata nella slide.");
+  assert.equal(result?.importedImageCount, 1, "L’immagine PNG deve essere importata nella slide.");
   assert.equal(result?.fileName, "pptx-ui-fixture.pptx", "L’export deve mantenere il nome del file.");
   const exported = Buffer.from(result.pptxBase64, "base64");
   const zip = await JSZip.loadAsync(exported);
@@ -199,6 +205,8 @@ try {
   const slide = new DOMParser().parseFromString(slideXml, "application/xml");
   const text = Array.from(slide.getElementsByTagNameNS("http://schemas.openxmlformats.org/drawingml/2006/main", "t")).map(node => node.textContent).join("\n");
   assert.ok(text.includes(editedMarker), "Il PPTX esportato deve contenere il testo modificato.");
+  assert.ok(slide.getElementsByTagNameNS("http://schemas.openxmlformats.org/presentationml/2006/main", "sp").length >= 2, "La forma e il testo devono essere esportati.");
+  assert.equal(slide.getElementsByTagNameNS("http://schemas.openxmlformats.org/presentationml/2006/main", "pic").length, 1, "L’immagine deve essere esportata nel PPTX.");
   assert.ok(!text.includes(originalMarker), "L’export non deve riportare la versione originale.");
   await evaluate("(() => { const field = document.querySelector('#objectText'); field.value = 'BEFORE_REIMPORT_MARKER'; field.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
   const exportedPath = join(userData, "pptx-ui-exported.pptx");
@@ -206,6 +214,10 @@ try {
   await reimportFile("#pptxInput", exportedPath);
   const reopenedText = await evaluate("(async () => { const marker = " + JSON.stringify(editedMarker) + "; for (let attempt = 0; attempt < 120; attempt++) { const text = document.querySelector('#slideStage .slide-object.text')?.innerText || ''; if (text.includes(marker)) return text; await new Promise(resolve => setTimeout(resolve, 100)); } return ''; })()");
   assert.ok(reopenedText.includes(editedMarker), "Il PPTX esportato deve riaprirsi in Studio con il testo modificato.");
+  const reopenedShapeCount = await evaluate("document.querySelectorAll(\'#slideStage .slide-object.shape\').length");
+  const reopenedImageCount = await evaluate("document.querySelectorAll(\'#slideStage .slide-object.image\').length");
+  assert.equal(reopenedShapeCount, 1, "La forma deve sopravvivere al round-trip UI.");
+  assert.equal(reopenedImageCount, 1, "L’immagine deve sopravvivere al round-trip UI.");
   console.log("Studio Presentazioni PPTX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);
