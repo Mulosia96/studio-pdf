@@ -30,7 +30,7 @@ test('rileva le parti PPTX semplificate o non importate', () => {
 
   assert.equal(warnings.length, 11);
   assert.match(warnings.join(' '), /note del relatore/);
-  assert.match(warnings.join(' '), /Grafici/);
+  assert.match(warnings.join(' '), /grafici/i);
   assert.match(warnings.join(' '), /Animazioni/);
   assert.match(warnings.join(' '), /Audio e video/);
   assert.match(warnings.join(' '), /collegamenti ipertestuali/);
@@ -50,6 +50,12 @@ test('avvisa sul formato non panoramico e permette di annullare una conversione'
 
 test('non inventa perdite specifiche in un file panoramico semplice', () => {
   assert.deepEqual(inspectPptxRoundTrip({ width: 16, height: 9, paths: [], xml: '<p:sld/>' }), []);
+});
+
+test('non segnala come perdita il blipFill di una normale immagine', () => {
+  assert.deepEqual(inspectPptxRoundTrip({ width: 16, height: 9, paths: [], xml: '<p:sld><p:pic><p:blipFill><a:blip r:embed="rId2"/></p:blipFill></p:pic></p:sld>' }), []);
+  const shapeWarnings = inspectPptxRoundTrip({ width: 16, height: 9, paths: [], xml: '<p:sld><p:sp><p:spPr><a:blipFill/></p:spPr></p:sp></p:sld>' });
+  assert.ok(shapeWarnings.some((warning) => /Riempimenti/.test(warning)));
 });
 
 test('importa ed esporta una fixture PPTX con testo, forma e immagine PNG', async () => {
@@ -118,13 +124,33 @@ test('importa un PPTX Strict con namespace OOXML non transitional', async () => 
   assert.equal(objects[2].type, 'image');
 });
 
-test('importa le diapositive del campione PPTX Strict e segnala i grafici non conservati', async () => {
+test('importa i grafici area del campione Strict come SVG statici esportabili', async () => {
   const bytes = await readFile(new URL('../../../test/fixtures/office-samples/openxml-2d-area-chart.pptx', import.meta.url));
   const imported = await importPptx(new File([bytes], '2D-Area-Strict.pptx'));
 
   assert.equal(imported.slides.length, 3);
-  assert.ok(imported.importWarnings.some((warning) => /Grafici/.test(warning)));
+  const charts = imported.slides.map((slide) => slide.objects.filter((object) => object.type === 'image'));
+  assert.deepEqual(charts.map((items) => items.length), [1, 1, 1]);
+  assert.ok(charts.every((items) => /^data:image\/svg\+xml;base64,/.test(items[0].data)));
+  assert.ok(charts.every((items) => items[0].alt.includes('Series 1') && items[0].alt.includes('Series 2')));
+  assert.ok(imported.importWarnings.some((warning) => /grafici sono importati come immagini statiche/.test(warning)));
+  assert.equal(imported.importWarnings.some((warning) => /grafici OOXML non hanno dati cache supportati/.test(warning)), false);
   assert.ok(imported.importWarnings.some((warning) => /16:9/.test(warning)));
+
+  const roundTrip = await exportPptx(imported);
+  const archive = await JSZip.loadAsync(new Uint8Array(await roundTrip.arrayBuffer()));
+  const svgMedia = Object.keys(archive.files).filter((path) => /^ppt\/media\/.*\.svg$/i.test(path));
+  const contentTypes = await archive.file('[Content_Types].xml').async('text');
+  assert.equal(svgMedia.length, 3, 'Ogni grafico deve diventare un’immagine SVG incorporata.');
+  assert.match(contentTypes, /Extension="svg" ContentType="image\/svg\+xml"/);
+  for (const path of svgMedia) {
+    const svg = await archive.file(path).async('text');
+    assert.match(svg, /Series 1/);
+    assert.match(svg, /Series 2/);
+  }
+  const reopened = await importPptx(new File([await roundTrip.arrayBuffer()], '2D-Area-static-roundtrip.pptx'));
+  assert.equal(reopened.slides.length, 3);
+  assert.deepEqual(reopened.slides.map((slide) => slide.objects.filter((object) => object.type === 'image').length), [1, 1, 1]);
 });
 
 test('mantiene ordine, sfondo e testo di più diapositive nel round-trip', async () => {

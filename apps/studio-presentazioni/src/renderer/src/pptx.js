@@ -94,6 +94,91 @@ function mediaMimeType(path) {
   })[extension] || 'application/octet-stream';
 }
 
+function cachedChartValues(container) {
+  if (!container) return { values: [], formatCode: '' };
+  const cache = first(container, 'strCache') || first(container, 'numCache') || first(container, 'strLit') || first(container, 'numLit');
+  if (!cache) return { values: [], formatCode: '' };
+  const values = descendants(cache, 'pt').map((point) => ({
+    index: Number(point.getAttribute('idx') || 0),
+    value: first(point, 'v')?.textContent || ''
+  })).sort((a, b) => a.index - b.index).map((point) => point.value);
+  return { values, formatCode: first(cache, 'formatCode')?.textContent || '' };
+}
+
+function chartCategoryLabel(value, formatCode) {
+  if (/d|m|y/i.test(formatCode)) {
+    const serial = Number(value);
+    if (Number.isFinite(serial)) {
+      const date = new Date(Date.UTC(1899, 11, 30) + serial * 86400000);
+      if (!Number.isNaN(date.getTime())) return date.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
+    }
+  }
+  return String(value ?? '');
+}
+
+function chartSvgDataUrl(svg) {
+  const bytes = new TextEncoder().encode(svg);
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  return 'data:image/svg+xml;base64,' + btoa(binary);
+}
+
+function renderAreaChart(chartDocument) {
+  const areaChart = first(chartDocument, 'areaChart');
+  if (!areaChart) return null;
+  const seriesNodes = descendants(areaChart, 'ser');
+  const series = seriesNodes.map((node, index) => {
+    const title = cachedChartValues(first(node, 'tx')).values[0] || `Serie ${index + 1}`;
+    const category = cachedChartValues(first(node, 'cat'));
+    const valueCache = cachedChartValues(first(node, 'val'));
+    return {
+      title,
+      values: valueCache.values.map(Number).filter(Number.isFinite),
+      categories: category.values,
+      categoryFormat: category.formatCode,
+      color: colorFrom(first(node, 'spPr'), ['#3478F6', '#E8795B', '#46A987', '#A78BFA'][index % 4])
+    };
+  }).filter((item) => item.values.length > 0);
+  if (!series.length) return null;
+  const categories = series[0].categories.length ? series[0].categories : series[0].values.map((_value, index) => String(index + 1));
+  const availablePoints = Math.min(categories.length, ...series.map((item) => item.values.length));
+  if (!availablePoints) return null;
+  const pointCount = Math.min(300, availablePoints);
+  const pointIndexes = Array.from({ length: pointCount }, (_item, index) => pointCount === availablePoints
+    ? index
+    : Math.round(index * (availablePoints - 1) / Math.max(1, pointCount - 1)));
+  const visibleSeries = series.map((item) => ({ ...item, values: pointIndexes.map((index) => item.values[index]) }));
+  const values = visibleSeries.flatMap((item) => item.values);
+  const maximum = values.reduce((current, value) => Math.max(current, value), -Infinity);
+  const minimum = values.reduce((current, value) => Math.min(current, value), 0);
+  const range = maximum - minimum || 1;
+  const width = 960, height = 540;
+  const plot = { left: 88, right: 928, top: 72, bottom: 420 };
+  const x = (index) => plot.left + (pointCount === 1 ? 0 : (plot.right - plot.left) * index / (pointCount - 1));
+  const y = (value) => plot.bottom - (value - minimum) / range * (plot.bottom - plot.top);
+  const grid = Array.from({ length: 5 }, (_item, index) => {
+    const value = minimum + range * index / 4;
+    const pos = y(value);
+    return `<line x1="${plot.left}" y1="${pos}" x2="${plot.right}" y2="${pos}" stroke="#E3E9F1"/><text x="${plot.left - 12}" y="${pos + 5}" text-anchor="end" font-size="13" fill="#66758A">${esc(Number(value.toFixed(2)).toString())}</text>`;
+  }).join('');
+  const areas = visibleSeries.map((item) => {
+    const points = item.values.slice(0, pointCount).map((value, index) => `${x(index).toFixed(1)},${y(value).toFixed(1)}`);
+    const path = `M ${plot.left},${plot.bottom} L ${points.join(' L ')} L ${x(pointCount - 1)},${plot.bottom} Z`;
+    const line = `M ${points.join(' L ')}`;
+    return `<path d="${path}" fill="${item.color}" fill-opacity="0.34"/><path d="${line}" fill="none" stroke="${item.color}" stroke-width="3"/>`;
+  }).join('');
+  const labels = pointIndexes.map((sourceIndex, index) => {
+    const skip = pointCount > 10 && index % Math.ceil(pointCount / 10) !== 0 && index !== pointCount - 1;
+    return skip ? '' : `<text x="${x(index)}" y="${plot.bottom + 27}" text-anchor="middle" font-size="12" fill="#66758A">${esc(chartCategoryLabel(categories[sourceIndex], series[0].categoryFormat))}</text>`;
+  }).join('');
+  const legend = visibleSeries.map((item, index) => {
+    const left = plot.left + index * 190;
+    return `<rect x="${left}" y="478" width="13" height="13" rx="3" fill="${item.color}"/><text x="${left + 21}" y="490" font-size="14" fill="#344256">${esc(item.title)}</text>`;
+  }).join('');
+  const title = descendants(first(chartDocument, 'title'), 't').map((node) => node.textContent || '').join(' ').trim() || 'Grafico ad area';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(title)}"><rect width="100%" height="100%" fill="#FFFFFF"/><text x="${width / 2}" y="38" text-anchor="middle" font-family="Arial,sans-serif" font-size="23" font-weight="600" fill="#172235">${esc(title)}</text>${grid}<line x1="${plot.left}" y1="${plot.top}" x2="${plot.left}" y2="${plot.bottom}" stroke="#AAB5C4"/><line x1="${plot.left}" y1="${plot.bottom}" x2="${plot.right}" y2="${plot.bottom}" stroke="#AAB5C4"/>${areas}${labels}${legend}</svg>`;
+}
+
 export async function importPptx(file) {
   const zip = await JSZip.loadAsync(file);
   const presFile = zip.file('ppt/presentation.xml');
@@ -109,6 +194,8 @@ export async function importPptx(file) {
   const slides = [];
   const importedXml = [presXml];
   let unsupportedHyperlinks = false;
+  let staticChartCount = 0;
+  let unsupportedChartCount = 0;
   for (let i = 0; i < slideIds.length; i++) {
     const relId = relationshipAttribute(slideIds[i], 'id');
     const slidePath = relativePath('ppt/presentation.xml', rels[relId] || 'slides/slide' + (i + 1) + '.xml');
@@ -182,6 +269,27 @@ export async function importPptx(file) {
       const xfrm = first(pic, 'xfrm');
       objects.push({ id: crypto.randomUUID(), type: 'image', data, ...shapeGeometry(xfrm || pic, width, height), alt: first(pic, 'cNvPr', NS.p)?.getAttribute('descr') || 'Immagine', ...(hyperlink ? { hyperlink } : {}) });
     }
+    for (const frame of descendants(tree, 'graphicFrame', NS.p)) {
+      const chartNode = first(frame, 'chart', NS.a);
+      if (!chartNode) continue;
+      const chartRelationId = relationshipAttribute(chartNode, 'id');
+      const chartTarget = slideRels[chartRelationId];
+      if (!chartTarget) { unsupportedChartCount += 1; continue; }
+      const chartPath = relativePath(slidePath, chartTarget);
+      const chartFile = zip.file(chartPath);
+      if (!chartFile) { unsupportedChartCount += 1; continue; }
+      const chartDocument = xmlDoc(await chartFile.async('text'));
+      const svg = renderAreaChart(chartDocument);
+      if (!svg) { unsupportedChartCount += 1; continue; }
+      const seriesNames = descendants(chartDocument, 'ser').map((series, index) => cachedChartValues(first(series, 'tx')).values[0] || `Serie ${index + 1}`);
+      const xfrm = first(frame, 'xfrm');
+      objects.push({
+        id: crypto.randomUUID(), type: 'image', data: chartSvgDataUrl(svg),
+        ...shapeGeometry(xfrm || frame, width, height),
+        alt: 'Grafico importato come immagine statica: ' + seriesNames.join(', ')
+      });
+      staticChartCount += 1;
+    }
     if (descendants(slideDoc, 'hlinkHover', NS.a).length) unsupportedHyperlinks = true;
     if (descendants(slideDoc, 'hlinkClick', NS.a).some((link) => !supportedHyperlinks.has(link))) unsupportedHyperlinks = true;
     if (slideRelXml) {
@@ -194,7 +302,7 @@ export async function importPptx(file) {
   }
   if (!slides.length) throw new Error('Non ho trovato diapositive leggibili nel file.');
   const relationshipXml = await Promise.all(Object.values(zip.files).filter((entry) => !entry.dir && /\.rels$/i.test(entry.name)).map((entry) => entry.async('text')));
-  const importWarnings = inspectPptxRoundTrip({ paths: Object.keys(zip.files), xml: [...importedXml, ...relationshipXml].join('\n'), width, height, preservedHyperlinks: !unsupportedHyperlinks });
+  const importWarnings = inspectPptxRoundTrip({ paths: Object.keys(zip.files), xml: [...importedXml, ...relationshipXml].join('\n'), width, height, preservedHyperlinks: !unsupportedHyperlinks, staticChartCount, unsupportedChartCount });
   return { name: file.name.replace(/\.pptx$/i, '') || 'Presentazione importata', slides, sourceFormat: 'pptx', importWarnings };
 }
 
@@ -245,7 +353,7 @@ function simpleXmlPackage() {
 export async function exportPptx(presentation) {
   const zip = new JSZip();
   const ids = presentation.slides.map((_, i) => 'rId' + (i + 2));
-  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="webp" ContentType="image/webp"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' + presentation.slides.map((_, i) => '<Override PartName="/ppt/slides/slide' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>').join('') + '</Types>');
+  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="webp" ContentType="image/webp"/><Default Extension="svg" ContentType="image/svg+xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' + presentation.slides.map((_, i) => '<Override PartName="/ppt/slides/slide' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>').join('') + '</Types>');
   zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>');
   zip.file('ppt/presentation.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:presentation xmlns:a="' + NS.a + '" xmlns:r="' + NS.r + '" xmlns:p="' + NS.p + '"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>' + ids.map((id, i) => '<p:sldId id="' + (256 + i) + '" r:id="' + id + '"/>').join('') + '</p:sldIdLst><p:sldSz cx="12192000" cy="6858000" type="screen16x9"/><p:notesSz cx="6858000" cy="9144000"/><p:defaultTextStyle><a:defPPr><a:defRPr lang="it-IT"/></a:defPPr></p:defaultTextStyle></p:presentation>');
   zip.file('ppt/_rels/presentation.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>' + ids.map((id, i) => '<Relationship Id="' + id + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide' + (i + 1) + '.xml"/>').join('') + '</Relationships>');
@@ -261,10 +369,10 @@ export async function exportPptx(presentation) {
     let nextRelationship = 2;
     for (const [j, obj] of slide.objects.entries()) {
       if (obj.type === 'image') {
-        const match = /^data:(image\/(?:png|jpeg|jpg|webp));base64,(.*)$/i.exec(obj.data || '');
+        const match = /^data:(image\/(?:png|jpeg|jpg|webp|svg\+xml));base64,(.*)$/i.exec(obj.data || '');
         if (match) {
           const mime = match[1].toLowerCase();
-          const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+          const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : mime.includes('svg+xml') ? 'svg' : 'jpg';
           const rel = 'rId' + nextRelationship++;
           const path = 'ppt/media/image' + (i + 1) + '-' + (j + 1) + '.' + ext;
           zip.file(path, match[2], { base64: true });

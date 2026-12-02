@@ -243,10 +243,19 @@ try {
   await reimportFile("#pptxInput", join(repoRoot, "test", "fixtures", "office-samples", "openxml-2d-area-chart.pptx"));
   const officeSample = await evaluate("(async () => { for (let attempt = 0; attempt < 120; attempt++) { const slides = document.querySelectorAll('#slideList .slide-card').length; if (slides === 3 && window.__officePptxToast) return { slides, toast: window.__officePptxToast }; await new Promise(resolve => setTimeout(resolve, 100)); } return { slides: document.querySelectorAll('#slideList .slide-card').length, toast: window.__officePptxToast || '' }; })()");
   assert.equal(officeSample.slides, 3, "Il campione PPTX Strict deve aprirsi nell’interfaccia con tutte e tre le slide.");
-  assert.match(officeSample.toast, /Grafici|16:9/, "L’interfaccia deve avvisare dei grafici e del formato non panoramico del campione Strict.");
+  assert.match(officeSample.toast, /grafici sono importati come immagini statiche|16:9/i, "L’interfaccia deve indicare che i grafici vengono importati come immagini o che il formato sarà convertito.");
+  const chartView = await evaluate("(() => { const images = Array.from(document.querySelectorAll('#slideStage .slide-object.image img')); return { count: images.length, src: images[0]?.getAttribute('src') || '', alt: images[0]?.alt || '' }; })()");
+  assert.equal(chartView.count, 1, "La prima slide del campione deve mostrare il grafico importato.");
+  assert.match(chartView.src, /^data:image\/svg\+xml;base64,/);
+  assert.match(chartView.alt, /Series 1.*Series 2/);
   if (process.env.STUDIO_OFFICE_ROUNDTRIP_DIR) {
     const sampleExport = await evaluate("(async () => { window.__pptxDownload = null; window.confirm = () => true; document.querySelector('#exportButton').click(); for (let attempt = 0; attempt < 120; attempt++) { if (window.__pptxDownload?.base64 || window.__pptxDownload?.error) break; await new Promise(resolve => setTimeout(resolve, 100)); } return window.__pptxDownload || null; })()");
     if (!sampleExport?.base64) throw new Error("Export del campione PPTX non riuscito: " + JSON.stringify(sampleExport));
+    const sampleArchive = await JSZip.loadAsync(Buffer.from(sampleExport.base64, "base64"));
+    const svgImages = Object.keys(sampleArchive.files).filter(path => /^ppt\/media\/.*\.svg$/i.test(path));
+    assert.equal(svgImages.length, 3, "L’export UI deve includere il grafico SVG di ogni diapositiva.");
+    const contentTypes = await sampleArchive.file("[Content_Types].xml")?.async("text");
+    assert.match(contentTypes || "", /Extension="svg" ContentType="image\/svg\+xml"/);
     await mkdir(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, { recursive: true });
     await writeFile(join(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, "studio-roundtrip.pptx"), Buffer.from(sampleExport.base64, "base64"));
   }
