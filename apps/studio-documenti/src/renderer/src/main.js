@@ -1,6 +1,7 @@
 import './style.css';
 import '../../../../../packages/studio-core/src/studio-ui.css';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
+import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js';
 import mammoth from 'mammoth';
 import { renderAsync as renderDocxPreview } from 'docx-preview';
 import { docxExportWarning, inspectDocxRoundTrip } from './docx-roundtrip.js';
@@ -10,6 +11,7 @@ import { createLocalDraftStore } from '../../../../../packages/studio-core/src/l
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js';
 
 const $ = (selector) => document.querySelector(selector);
+installProofreading();
 const ui = {
   editor: $('#editor'), paper: $('#paper'), paperScroll: $('#paperScroll'), title: $('#docTitle'), savedState: $('#savedState'), savedDot: $('#savedDot'), status: $('#statusMessage'), toast: $('#toast'),
   documentInput: $('#documentInput'), imageInput: $('#imageInput'), outline: $('#outlineList'), wordCount: $('#wordCount'), charCount: $('#charCount'), statusWords: $('#statusWords'),

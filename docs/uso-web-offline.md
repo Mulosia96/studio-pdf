@@ -10,6 +10,8 @@ Il browser permette il service worker solo su HTTPS o su un indirizzo locale di 
 
 ## Dati e limiti
 
+- Nei campi di scrittura il controllo ortografico viene richiesto al browser o al sistema operativo con lingua italiana. Le parole segnalate e i suggerimenti dipendono dal dizionario installato e dalle impostazioni del dispositivo; il controllo non riscrive automaticamente il testo.
+
 - Documenti e bozze restano nel profilo del browser che li ha creati. Non vengono sincronizzati tra dispositivi o browser.
 - La cache contiene la pagina e le risorse statiche della stessa app. I file dell’utente e le esportazioni restano sotto il controllo dell’app e non vengono aggiunti alla cache web.
 - Dopo un aggiornamento, apri il prodotto online una volta per scaricare le nuove risorse. Se la rete manca, il browser userà la versione già memorizzata.

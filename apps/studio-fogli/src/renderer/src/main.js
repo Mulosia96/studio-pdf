@@ -6,8 +6,10 @@ import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 import { buildPivotCells } from './pivot.js';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
+import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js';
 
 const $ = (selector) => document.querySelector(selector);
+installProofreading();
 const ROWS = 40;
 const COLS = 18;
 const FORMULA_FUNCTIONS_EN = [

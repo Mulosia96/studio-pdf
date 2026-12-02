@@ -3,11 +3,13 @@ import '../../../../../packages/studio-core/src/studio-ui.css'
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js'
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js'
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js'
+import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js'
 import { escapeCsvCell, escapeIcsText, parseCsv } from './social-data.js'
 import { installTutorial } from '../../../../../apps/studio-fogli/src/renderer/src/tutorial.js'
 
 const $ = (selector, root = document) => root.querySelector(selector)
-const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
+const $ = (selector, root = document) => [...root.querySelectorAll(selector)]
+installProofreading()
 const CHANNELS = [
   { id: 'instagram', name: 'Instagram', short: 'IG', limit: 2200, best: '18:30', url: 'https://www.instagram.com/' },
   { id: 'facebook', name: 'Facebook', short: 'f', limit: 63206, best: '13:00', url: 'https://www.facebook.com/' },

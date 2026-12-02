@@ -4,9 +4,11 @@ import { cropBounds, normalizePayload, sanitizeSvg, sniffMime } from './image-ut
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js'
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js'
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js'
+import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js'
 import { installTutorial } from './tutorial.js'
 
 const $ = (selector) => document.querySelector(selector)
+installProofreading()
 const draftStore = createLocalDraftStore({ product: 'immagini' })
 const els = {
   documentName: $('#documentName'), statusText: $('#statusText'), emptyState: $('#emptyState'),

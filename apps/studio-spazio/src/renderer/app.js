@@ -1,6 +1,8 @@
 import { installLaunchScreen } from "../../../../packages/studio-core/src/launch-screen.js";
+import { installProofreading } from "../../../../packages/studio-core/src/proofreading.js";
 import { HISTORY_TOTAL_BYTES, HISTORY_VERSION_BYTES, HISTORY_VERSION_LIMIT, estimateHistoryBytes, historyFingerprint, planHistoryRetention } from "./history-utils.js";
 
+installProofreading();
 const DB_NAME = "spazio-agenda-v1";
 const STORES = ["notes", "tasks", "events", "recordings"];
 const DATA_STORES = [...STORES, "meta", "attachments"];

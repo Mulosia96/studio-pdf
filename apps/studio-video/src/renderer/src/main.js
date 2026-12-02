@@ -9,8 +9,10 @@ import { installTutorial } from './tutorial.js';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js';
+import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js';
 
 const $ = (selector) => document.querySelector(selector);
+installProofreading();
 const ui = {
   projectLabel: $('#projectLabel'), mediaCount: $('#mediaCount'), mediaList: $('#mediaList'), dropZone: $('#dropZone'),
   videoInput: $('#videoInput'), imageInput: $('#imageInput'), audioInput: $('#audioInput'), canvas: $('#previewCanvas'), stage: $('#previewStage'), emptyPreview: $('#emptyPreview'),
