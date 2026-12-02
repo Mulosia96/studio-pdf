@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun } from "docx";
+import { Document, HeadingLevel, ImageRun, Packer, Paragraph, Table, TableCell, TableRow, TextRun } from "docx";
 import mammoth from "mammoth";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -15,10 +15,16 @@ const electron = process.env.ELECTRON_BINARY || join(appRoot, "node_modules", ".
 const rendererIndex = join(appRoot, "out", "renderer", "index.html");
 const originalMarker = "DOCX_ORIGINAL_MARKER";
 const editedMarker = "DOCX_EDITED_MARKER";
+const headingMarker = "DOCX_HEADING_MARKER";
+const listMarker = "DOCX_LIST_ITEM_MARKER";
 const tableMarker = "DOCX_TABLE_CELL_MARKER";
+const fixtureImage = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lpgAAAAASUVORK5CYII=", "base64");
 const fixture = await Packer.toBuffer(new Document({
   sections: [{ children: [
+    new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun(headingMarker)] }),
     new Paragraph({ children: [new TextRun(originalMarker)] }),
+    new Paragraph({ text: listMarker, bullet: { level: 0 } }),
+    new Paragraph({ children: [new ImageRun({ type: "png", data: fixtureImage, transformation: { width: 24, height: 24 } })] }),
     new Table({ rows: [new TableRow({ children: [new TableCell({ children: [new Paragraph({ children: [new TextRun(tableMarker)] })] })] })] })
   ] }]
 }));
@@ -136,6 +142,8 @@ try {
     "(async () => {",
     "  const original = " + JSON.stringify(originalMarker) + ";",
     "  const edited = " + JSON.stringify(editedMarker) + ";",
+    "  const heading = " + JSON.stringify(headingMarker) + ";",
+    "  const listItem = " + JSON.stringify(listMarker) + ";",
     "  const tableMarker = " + JSON.stringify(tableMarker) + ";",
     "  const launch = document.querySelector('.studio-launch-screen');",
     "  if (launch) launch.hidden = true;",
@@ -144,11 +152,11 @@ try {
     "  const editor = document.querySelector('#editor');",
     "  let imported = false;",
     "  for (let attempt = 0; attempt < 120; attempt++) {",
-    "    imported = editor.innerText.includes(original) && editor.innerText.includes(tableMarker);",
+    "    imported = editor.innerText.includes(heading) && editor.innerText.includes(original) && editor.innerText.includes(listItem) && editor.innerText.includes(tableMarker) && editor.querySelector('img');",
     "    if (imported) break;",
     "    await new Promise(resolve => setTimeout(resolve, 100));",
     "  }",
-    "  if (!imported) return { importTimedOut: true, readyState: document.readyState, editorText: editor.innerText, status: document.querySelector('#statusMessage')?.textContent, toast: document.querySelector('#toast')?.textContent, fileCount: input.files?.length };",
+    "  if (!imported) return { importTimedOut: true, readyState: document.readyState, editorText: editor.innerText, imageCount: editor.querySelectorAll('img').length, status: document.querySelector('#statusMessage')?.textContent, toast: document.querySelector('#toast')?.textContent, fileCount: input.files?.length };",
     "  const beforeEdit = editor.innerText;",
     "  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);",
     "  let changed = false;",
@@ -192,12 +200,20 @@ try {
   const result = await evaluate(expression);
   if (result?.importTimedOut) throw new Error("Diagnostica import DOCX: " + JSON.stringify(result));
   assert.ok(result?.importedText.includes(originalMarker), "Il DOCX deve essere importato nell’editor.");
+  assert.ok(result?.importedText.includes(headingMarker), "Il titolo DOCX deve essere importato nell’editor.");
+  assert.ok(result?.importedText.includes(listMarker), "L’elenco DOCX deve essere importato nell’editor.");
   assert.ok(result?.importedText.includes(tableMarker), "La tabella DOCX deve essere importata nell’editor.");
   assert.ok(result?.afterEdit.includes(editedMarker), "Il testo importato deve poter essere modificato nell’interfaccia.");
   assert.equal(result?.fileName, "docx-ui-fixture.docx", "Il pulsante Salva deve avviare l’export DOCX.");
   const exported = Buffer.from(result.docxBase64, "base64");
+  const exportedHtml = await mammoth.convertToHtml({ buffer: exported }, { externalFileAccess: false });
   const extracted = await mammoth.extractRawText({ buffer: exported });
   assert.ok(extracted.value.includes(editedMarker), "Il DOCX esportato deve contenere il testo modificato.");
+  assert.ok(exportedHtml.value.includes(headingMarker), "Il titolo deve sopravvivere al round-trip DOCX.");
+  assert.match(exportedHtml.value, /<h1[^>]*>[^<]*DOCX_HEADING_MARKER/, "Il titolo deve mantenere la struttura di intestazione.");
+  assert.ok(exportedHtml.value.includes(listMarker), "L’elemento dell’elenco deve sopravvivere al round-trip DOCX.");
+  assert.match(exportedHtml.value, /<ul>[\s\S]*DOCX_LIST_ITEM_MARKER[\s\S]*<\/ul>/, "L’elenco puntato deve restare un elenco DOCX.");
+  assert.match(exportedHtml.value, /<img\b/, "L’immagine DOCX deve sopravvivere all’esportazione.");
   assert.ok(extracted.value.includes(tableMarker), "La tabella DOCX deve sopravvivere all’export.");
   assert.ok(!extracted.value.includes(originalMarker), "L’export non deve riportare la versione originale.");
   await evaluate("(() => { const editor = document.querySelector('#editor'); editor.textContent = 'BEFORE_REIMPORT_MARKER'; editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'BEFORE_REIMPORT_MARKER' })); return true; })()");
@@ -206,6 +222,8 @@ try {
   await reimportFile("#documentInput", exportedPath);
   const reopened = await evaluate("(async () => { const marker = " + JSON.stringify(editedMarker) + "; for (let attempt = 0; attempt < 120; attempt++) { const text = document.querySelector('#editor')?.innerText || ''; if (text.includes(marker)) return text; await new Promise(resolve => setTimeout(resolve, 100)); } return ''; })()");
   assert.ok(reopened.includes(editedMarker), "Il DOCX esportato deve riaprirsi in Studio con la modifica salvata.");
+  assert.ok(reopened.includes(headingMarker), "Il titolo DOCX esportato deve riaprirsi in Studio.");
+  assert.ok(reopened.includes(listMarker), "L’elenco DOCX esportato deve riaprirsi in Studio.");
   assert.ok(reopened.includes(tableMarker), "La tabella DOCX deve riaprirsi in Studio.");
   console.log("Studio Documenti DOCX UI round-trip: passed");
 } catch (error) {
@@ -226,3 +244,4 @@ try {
   await delay(250);
   await rm(userData, { recursive: true, force: true });
 }
+
