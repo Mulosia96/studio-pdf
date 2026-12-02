@@ -9,6 +9,7 @@ on:
       - "apps/studio-fogli/**"
       - "apps/studio-fogli/scripts/xlsx-ui-roundtrip-smoke.mjs"
       - "apps/studio-presentazioni/**"
+      - "apps/studio-presentazioni/scripts/pptx-ui-roundtrip-smoke.mjs"
       - "packages/studio-core/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -21,6 +22,7 @@ on:
       - "apps/studio-fogli/**"
       - "apps/studio-fogli/scripts/xlsx-ui-roundtrip-smoke.mjs"
       - "apps/studio-presentazioni/**"
+      - "apps/studio-presentazioni/scripts/pptx-ui-roundtrip-smoke.mjs"
       - "packages/studio-core/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -50,3 +52,4 @@ jobs:
       - run: pnpm --filter studio-fogli build
       - run: xvfb-run -a node apps/studio-fogli/scripts/xlsx-ui-roundtrip-smoke.mjs
       - run: pnpm --filter studio-presentazioni build
+      - run: xvfb-run -a node apps/studio-presentazioni/scripts/pptx-ui-roundtrip-smoke.mjs
