@@ -98,6 +98,46 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
       if (peek()?.value === value) { cursor++; return true; }
       return false;
     };
+    const eatSeparator = () => eat(',') || eat(';');
+    const atArgumentEnd = () => [',', ';', ')'].includes(peek()?.value);
+    const skipArgument = () => {
+      let depth = 0;
+      while (cursor < tokens.length) {
+        const value = peek()?.value;
+        if (depth === 0 && [',', ';', ')'].includes(value)) return;
+        if (value === '(') depth++;
+        else if (value === ')') depth--;
+        cursor++;
+      }
+    };
+    const parseIf = () => {
+      if (eat(')')) return '#VALUE!';
+      const condition = atArgumentEnd() ? null : comparison();
+      if (!eatSeparator()) return '#VALUE!';
+      const conditionError = typeof condition === 'string' && condition.startsWith('#');
+      if (conditionError) {
+        skipArgument();
+        if (eatSeparator()) skipArgument();
+        if (!eat(')')) return '#VALUE!';
+        return condition;
+      }
+      if (condition) {
+        const whenTrue = atArgumentEnd() ? null : comparison();
+        if (eatSeparator()) {
+          skipArgument();
+          if (!eat(')')) return '#VALUE!';
+        } else if (!eat(')')) return '#VALUE!';
+        return whenTrue ?? true;
+      }
+      skipArgument();
+      if (eatSeparator()) {
+        const whenFalse = atArgumentEnd() ? null : comparison();
+        if (!eat(')')) return '#VALUE!';
+        return whenFalse ?? false;
+      }
+      if (!eat(')')) return '#VALUE!';
+      return false;
+    };
     const expand = (start, end) => {
       const a = parseAddress(start), b = parseAddress(end);
       if (!a || !b) return '#REF!';
@@ -147,6 +187,7 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
           return token.value === 'TRUE' || token.value === 'VERO';
         }
         if (!eat('(')) throw new Error('#NAME?');
+        if (canonicalFunctionName(token.value) === 'IF') return parseIf();
         const args = [];
         if (!eat(')')) {
           while (true) {
@@ -224,7 +265,10 @@ function callFunction(name, args) {
   const criterionMatches = (value, criterion) => {
     const expression = String(criterion ?? '');
     const match = /^(>=|<=|<>|>|<|=)(.*)$/.exec(expression);
-    if (!match) return String(value ?? '').toLocaleLowerCase() === expression.toLocaleLowerCase();
+    if (!match) {
+      if (/[*?~]/.test(expression)) return wildcardMatch(value, expression);
+      return String(value ?? '').toLocaleLowerCase() === expression.toLocaleLowerCase();
+    }
     const right = numberValue(match[2]);
     const left = numberValue(value);
     if (!Number.isFinite(left) || !Number.isFinite(right)) return ({ '=': String(value) === match[2], '<>': String(value) !== match[2] })[match[1]] || false;
@@ -349,16 +393,39 @@ function callFunction(name, args) {
     case 'COUNTIF': return flatten([args[0]]).filter((value) => criterionMatches(value, args[1])).length;
     case 'SUMIF': return flatten([args[0]]).reduce((sum, value, index) => criterionMatches(value, args[1]) ? sum + numberValue(flatten([args[2] ?? args[0]])[index]) : sum, 0);
     case 'VLOOKUP': {
-      if (!matrix) return '#VALUE!';
-      const row = matrix.find((entry) => criterionMatches(entry[0], args[1]));
-      const index = Math.max(1, numeric(2, 1)) - 1;
-      return row?.[index] ?? (args[3] === false ? '#N/A' : '');
+      const table = isRange(args[1]) ? args[1].values : Array.isArray(args[1]) ? args[1] : null;
+      const column = numeric(2, NaN);
+      if (!table?.length || !Number.isInteger(column) || column < 1) return '#VALUE!';
+      if (column > Math.max(...table.map((row) => row.length))) return '#REF!';
+      const approximate = args[3] == null || !(args[3] === false || args[3] === 0);
+      let rowIndex = -1;
+      for (let index = 0; index < table.length; index += 1) {
+        const order = lookupCompare(table[index]?.[0], args[0]);
+        const matches = typeof args[0] === 'string' && /[*?~]/.test(args[0])
+          ? wildcardMatch(table[index]?.[0], args[0])
+          : order === 0;
+        if (matches) { rowIndex = index; break; }
+        if (approximate && order < 0 && (rowIndex < 0 || lookupCompare(table[index]?.[0], table[rowIndex]?.[0]) > 0)) rowIndex = index;
+      }
+      return rowIndex < 0 ? '#N/A' : table[rowIndex]?.[column - 1] ?? '#N/A';
     }
     case 'HLOOKUP': {
-      if (!matrix) return '#VALUE!';
-      const col = matrix[0]?.findIndex((value) => criterionMatches(value, args[1])) ?? -1;
-      const index = Math.max(1, numeric(2, 1)) - 1;
-      return col < 0 ? (args[3] === false ? '#N/A' : '') : matrix[index]?.[col] ?? '#REF!';
+      const table = isRange(args[1]) ? args[1].values : Array.isArray(args[1]) ? args[1] : null;
+      const row = numeric(2, NaN);
+      if (!table?.length || !Number.isInteger(row) || row < 1) return '#VALUE!';
+      if (row > table.length) return '#REF!';
+      const header = table[0] || [];
+      const approximate = args[3] == null || !(args[3] === false || args[3] === 0);
+      let column = -1;
+      for (let index = 0; index < header.length; index += 1) {
+        const order = lookupCompare(header[index], args[0]);
+        const matches = typeof args[0] === 'string' && /[*?~]/.test(args[0])
+          ? wildcardMatch(header[index], args[0])
+          : order === 0;
+        if (matches) { column = index; break; }
+        if (approximate && order < 0 && (column < 0 || lookupCompare(header[index], header[column]) > 0)) column = index;
+      }
+      return column < 0 ? '#N/A' : table[row - 1]?.[column] ?? '#N/A';
     }
     case 'XLOOKUP': {
       const lookup = lookupValues(args[1]), returned = lookupValues(args[2]);
