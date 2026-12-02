@@ -86,3 +86,4 @@ jobs:
       - run: pnpm --filter studio-immagini build
       - run: xvfb-run -a node apps/studio-immagini/scripts/image-ui-smoke.mjs
       - run: pnpm --filter studio-social build
+      - run: xvfb-run -a node apps/studio-social/scripts/social-post-ui-smoke.mjs
