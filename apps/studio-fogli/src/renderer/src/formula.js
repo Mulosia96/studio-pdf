@@ -97,20 +97,22 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
   try {
     const tokens = tokenize(raw.slice(1));
     let cursor = 0;
+    let functionArgumentDepth = 0;
     const peek = () => tokens[cursor];
     const eat = (value) => {
-      if (peek()?.value === value) { cursor++; return true; }
+      if (peek()?.type === 'op' && peek()?.value === value) { cursor++; return true; }
       return false;
     };
     const eatSeparator = () => eat(',') || eat(';');
-    const atArgumentEnd = () => [',', ';', ')'].includes(peek()?.value);
+    const atArgumentEnd = () => peek()?.type === 'op' && [',', ';', ')'].includes(peek()?.value);
     const skipArgument = () => {
       let depth = 0;
       while (cursor < tokens.length) {
-        const value = peek()?.value;
-        if (depth === 0 && [',', ';', ')'].includes(value)) return;
-        if (value === '(') depth++;
-        else if (value === ')') depth--;
+        const token = peek();
+        const value = token?.value;
+        if (token?.type === 'op' && depth === 0 && [',', ';', ')'].includes(value)) return;
+        if (token?.type === 'op' && value === '(') depth++;
+        else if (token?.type === 'op' && value === ')') depth--;
         cursor++;
       }
     };
@@ -166,17 +168,17 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
       const values = [];
       for (let row = top; row <= bottom; row++) {
         const current = [];
-        for (let column = left; column <= right; column++) current.push(resolve(columnName(column) + row));
+        for (let column = left; column <= right; column++) current.push(resolve(columnName(column) + row, true));
         values.push(current);
       }
       return { __studioRange: true, values, rows: bottom - top + 1, cols: right - left + 1 };
     };
-    const resolve = (address) => {
+    const resolve = (address, preserveBlank = false) => {
       if (stack.has(address)) return '#CYCLE!';
       const cell = sheet.cells?.[address];
-      if (!cell) return 0;
+      if (!cell) return preserveBlank ? '' : 0;
       const value = cell.raw ?? '';
-      if (!String(value).startsWith('=')) return value === '' ? 0 : value;
+      if (!String(value).startsWith('=')) return value === '' ? (preserveBlank ? '' : 0) : value;
       const next = new Set(stack);
       next.add(address);
       return evaluateFormula(value, sheet, next);
@@ -198,7 +200,7 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
           cursor++;
           return expand(token.value, end.value);
         }
-        return resolve(token.value);
+        return resolve(token.value, functionArgumentDepth > 0);
       }
       if (token.type === 'name') {
         if (['TRUE', 'FALSE', 'VERO', 'FALSO'].includes(token.value)) {
@@ -207,19 +209,24 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
         }
         if (!eat('(')) throw new Error('#NAME?');
         const functionName = canonicalFunctionName(token.value);
-        if (functionName === 'IF') return parseIf();
-        if (functionName === 'IFERROR' || functionName === 'IFNA') return parseIfError(functionName);
-        const args = [];
-        if (!eat(')')) {
-          while (true) {
-            if (peek()?.value === ',' || peek()?.value === ';') args.push(null);
-            else args.push(comparison());
-            if (eat(')')) break;
-            if (!eat(',') && !eat(';')) throw new Error('#VALUE!');
-            if (eat(')')) { args.push(null); break; }
+        functionArgumentDepth += 1;
+        try {
+          if (functionName === 'IF') return parseIf();
+          if (functionName === 'IFERROR' || functionName === 'IFNA') return parseIfError(functionName);
+          const args = [];
+          if (!eat(')')) {
+            while (true) {
+              if (peek()?.type === 'op' && [',', ';'].includes(peek()?.value)) args.push(null);
+              else args.push(comparison());
+              if (eat(')')) break;
+              if (!eat(',') && !eat(';')) throw new Error('#VALUE!');
+              if (eat(')')) { args.push(null); break; }
+            }
           }
+          return callFunction(token.value, args);
+        } finally {
+          functionArgumentDepth -= 1;
         }
-        return callFunction(token.value, args);
       }
       throw new Error('#VALUE!');
     };
@@ -235,7 +242,7 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
     };
     const multiply = () => {
       let value = power();
-      while (peek()?.value === '*' || peek()?.value === '/') {
+      while (peek()?.type === 'op' && (peek()?.value === '*' || peek()?.value === '/')) {
         const operator = tokens[cursor++].value;
         const right = numberValue(power());
         const left = numberValue(value);
@@ -245,7 +252,7 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
     };
     const add = () => {
       let value = multiply();
-      while (peek()?.value === '+' || peek()?.value === '-') {
+      while (peek()?.type === 'op' && (peek()?.value === '+' || peek()?.value === '-')) {
         const operator = tokens[cursor++].value;
         const right = numberValue(multiply()), left = numberValue(value);
         value = operator === '+' ? left + right : left - right;
@@ -259,7 +266,7 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
     };
     const comparison = () => {
       let value = concat();
-      while (['=', '<>', '<', '>', '<=', '>='].includes(peek()?.value)) {
+      while (peek()?.type === 'op' && ['=', '<>', '<', '>', '<=', '>='].includes(peek()?.value)) {
         const operator = tokens[cursor++].value;
         value = compare(value, concat(), operator);
       }
@@ -280,7 +287,7 @@ function callFunction(name, args) {
   const error = values.find((value) => typeof value === 'string' && value.startsWith('#'));
   const errorAwareFunctions = new Set(['IFERROR', 'IFNA', 'ISERROR', 'ISERR', 'ISNA', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL', 'ISNONTEXT', 'ISEVEN', 'ISODD']);
   if (error && !errorAwareFunctions.has(name)) return error;
-  const numbers = values.map(numberValue).filter(Number.isFinite);
+  const numbers = values.filter((value) => value !== '' && value != null).map(numberValue).filter(Number.isFinite);
   const range = args[0];
   const matrix = isRange(range) ? range.values : Array.isArray(range) ? range : null;
   const criterionMatches = (value, criterion) => {
@@ -560,21 +567,70 @@ function callFunction(name, args) {
       return matrix[Math.max(1, numeric(1, 1)) - 1]?.[Math.max(1, numeric(2, 1)) - 1] ?? '#REF!';
     }
     case 'MATCH': return flatten([args[1]]).findIndex((value) => criterionMatches(value, args[0])) + 1 || '#N/A';
-    case 'LEN': return String(args[0] ?? '').length;
-    case 'LEFT': return String(args[0] ?? '').slice(0, Math.max(0, numeric(1, 1)));
-    case 'RIGHT': return String(args[0] ?? '').slice(-Math.max(0, numeric(1, 1)));
-    case 'MID': return String(args[0] ?? '').slice(Math.max(0, numeric(1, 1) - 1), Math.max(0, numeric(1, 1) - 1) + Math.max(0, numeric(2)));
+    case 'LEN': return Array.from(String(args[0] ?? '')).length;
+    case 'LEFT': {
+      const count = numeric(1, 1);
+      if (!Number.isFinite(count) || count < 0) return '#VALUE!';
+      return Array.from(String(args[0] ?? '')).slice(0, Math.trunc(count)).join('');
+    }
+    case 'RIGHT': {
+      const count = numeric(1, 1);
+      if (!Number.isFinite(count) || count < 0) return '#VALUE!';
+      const text = Array.from(String(args[0] ?? ''));
+      const length = Math.trunc(count);
+      return text.slice(length === 0 ? text.length : -length).join('');
+    }
+    case 'MID': {
+      const text = Array.from(String(args[0] ?? ''));
+      const start = numeric(1, NaN), count = numeric(2, NaN);
+      if (!Number.isFinite(start) || !Number.isFinite(count) || start < 1 || count < 0) return '#VALUE!';
+      return text.slice(Math.trunc(start) - 1, Math.trunc(start) - 1 + Math.trunc(count)).join('');
+    }
     case 'LOWER': return String(args[0] ?? '').toLocaleLowerCase();
     case 'UPPER': return String(args[0] ?? '').toLocaleUpperCase();
     case 'PROPER': return String(args[0] ?? '').toLocaleLowerCase().replace(/(^|\s)(\p{L})/gu, (_all, space, letter) => space + letter.toLocaleUpperCase());
-    case 'TRIM': return String(args[0] ?? '').trim().replace(/\s+/g, ' ');
-    case 'CONCATENATE': return flatten(args).join('');
-    case 'SUBSTITUTE': return String(args[0] ?? '').split(String(args[1] ?? '')).join(String(args[2] ?? ''));
-    case 'REPLACE': { const text = String(args[0] ?? ''); const start = Math.max(0, numeric(1, 1) - 1); return text.slice(0, start) + String(args[3] ?? '').slice(0, Math.max(0, numeric(2))) + text.slice(start + Math.max(0, numeric(2))); }
-    case 'FIND': case 'SEARCH': { const haystack = String(args[1] ?? ''), needle = String(args[0] ?? ''); const source = name === 'SEARCH' ? haystack.toLocaleLowerCase() : haystack; const query = name === 'SEARCH' ? needle.toLocaleLowerCase() : needle; const index = source.indexOf(query, Math.max(0, numeric(2, 1) - 1)); return index < 0 ? '#VALUE!' : index + 1; }
+    case 'TRIM': return String(args[0] ?? '').replace(/ +/g, ' ').replace(/^ | $/g, '');
+    case 'SUBSTITUTE': {
+      const text = String(args[0] ?? ''), oldText = String(args[1] ?? ''), newText = String(args[2] ?? '');
+      if (!oldText) return text;
+      if (args[3] == null) return text.split(oldText).join(newText);
+      const occurrence = numeric(3, NaN);
+      if (!Number.isFinite(occurrence) || occurrence < 1) return '#VALUE!';
+      const targetOccurrence = Math.trunc(occurrence);
+      if (targetOccurrence < 1) return '#VALUE!';
+      let from = 0;
+      for (let current = 1; current <= targetOccurrence; current++) {
+        const index = text.indexOf(oldText, from);
+        if (index < 0) return text;
+        if (current === targetOccurrence) return text.slice(0, index) + newText + text.slice(index + oldText.length);
+        from = index + oldText.length;
+      }
+      return text;
+    }
+    case 'REPLACE': {
+      const text = Array.from(String(args[0] ?? ''));
+      const start = numeric(1, NaN), count = numeric(2, NaN);
+      if (!Number.isFinite(start) || !Number.isFinite(count) || start < 1 || count < 0) return '#VALUE!';
+      const position = Math.trunc(start) - 1;
+      return text.slice(0, position).join('') + Array.from(String(args[3] ?? '')).join('') + text.slice(position + Math.trunc(count)).join('');
+    }
+    case 'FIND': case 'SEARCH': {
+      const haystack = String(args[1] ?? ''), needle = String(args[0] ?? ''), start = numeric(2, 1);
+      if (!Number.isFinite(start) || start < 1) return '#VALUE!';
+      const source = name === 'SEARCH' ? haystack.toLocaleLowerCase() : haystack;
+      const query = name === 'SEARCH' ? needle.toLocaleLowerCase() : needle;
+      const index = source.indexOf(query, Math.trunc(start) - 1);
+      return index < 0 ? '#VALUE!' : index + 1;
+    }
     case 'EXACT': return String(args[0] ?? '') === String(args[1] ?? '');
     case 'VALUE': { const parsed = Number(String(args[0] ?? '').replace(',', '.')); return Number.isFinite(parsed) ? parsed : '#VALUE!'; }
-    case 'TEXTJOIN': { const delimiter = String(args[0] ?? ''); const ignoreEmpty = Boolean(args[1]); const joined = flatten(args.slice(2)).filter((value) => !ignoreEmpty || value !== '').map((value) => String(value ?? '')); return joined.join(delimiter); }
+    case 'TEXTJOIN': {
+      if (args.length < 3) return '#VALUE!';
+      const delimiter = String(args[0] ?? ''), ignoreEmpty = Boolean(args[1]);
+      const joined = flatten(args.slice(2)).filter((value) => !ignoreEmpty || value !== '' && value != null).map((value) => String(value ?? ''));
+      const result = joined.join(delimiter);
+      return Array.from(result).length > 32767 ? '#VALUE!' : result;
+    }
     case 'TODAY': return Math.floor(dateSerial(new Date()));
     case 'NOW': return dateSerial(new Date());
     case 'DATE': return dateSerial(new Date(Date.UTC(numeric(0), numeric(1) - 1, numeric(2))));
@@ -586,7 +642,10 @@ function callFunction(name, args) {
     case 'TIME': return (numeric(0) * 3600 + numeric(1) * 60 + numeric(2)) / 86400;
     case 'TIMEVALUE': { const match = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(args[0] ?? '')); return match ? (Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3] || 0)) / 86400 : '#VALUE!'; }
     case 'IF': return args[0] ? args[1] ?? true : args[2] ?? false;
-    case 'CONCAT': return values.join('');
+    case 'CONCAT': case 'CONCATENATE': {
+      const result = values.map((value) => String(value ?? '')).join('');
+      return Array.from(result).length > 32767 ? '#VALUE!' : result;
+    }
     default: return '#NAME?';
   }
 }
@@ -603,4 +662,3 @@ export function displayValue(cell, sheet) {
   }
   return value == null ? '' : String(value);
 }
-

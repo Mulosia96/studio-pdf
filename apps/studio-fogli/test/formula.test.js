@@ -141,6 +141,43 @@ test('le nuove funzioni conservano i nomi italiani nei calcoli e nei file XLSX',
   const financial = fromOfficeFormula('PMT(A1,A2,A3,0,1)+PV(A1,A2,A3)+FV(A1,A2,A3)+NPER(A1,A2,A3)');
   assert.equal(financial, 'RATA(A1;A2;A3;0;1)+VA(A1;A2;A3)+VAL.FUT(A1;A2;A3)+NUM.RATE(A1;A2;A3)');
   assert.equal(toOfficeFormula(financial), 'PMT(A1,A2,A3,0,1)+PV(A1,A2,A3)+FV(A1,A2,A3)+NPER(A1,A2,A3)');
+
+  const text = fromOfficeFormula('LEFT(A1,2)&RIGHT(B1,1)&MID(C1,2,3)&LEN(D1)&TRIM(E1)&SUBSTITUTE(F1,"a","b",2)&TEXTJOIN(",",TRUE,A1:A3)');
+  assert.equal(text, 'SINISTRA(A1;2)&DESTRA(B1;1)&STRINGA.ESTRAI(C1;2;3)&LUNGHEZZA(D1)&ANNULLA.SPAZI(E1)&SOSTITUISCI(F1;"a";"b";2)&TESTO.UNISCI(",";VERO;A1:A3)');
+  assert.equal(toOfficeFormula(text), 'LEFT(A1,2)&RIGHT(B1,1)&MID(C1,2,3)&LEN(D1)&TRIM(E1)&SUBSTITUTE(F1,"a","b",2)&TEXTJOIN(",",TRUE,A1:A3)');
 });
 
+test('allinea testo, celle vuote e limiti di caratteri a Excel', () => {
+  assert.equal(evaluateFormula('=SINISTRA("Studio")'), 'S');
+  assert.equal(evaluateFormula('=DESTRA("Studio")'), 'o');
+  assert.equal(evaluateFormula('=SINISTRA("Studio";0)'), '');
+  assert.equal(evaluateFormula('=DESTRA("Studio";0)'), '');
+  assert.equal(evaluateFormula('=SINISTRA("Studio";20)'), 'Studio');
+  assert.equal(evaluateFormula('=DESTRA("Studio";20)'), 'Studio');
+  assert.equal(evaluateFormula('=SINISTRA("Studio";-1)'), '#VALUE!');
+  assert.equal(evaluateFormula('=DESTRA("Studio";-1)'), '#VALUE!');
+  assert.equal(evaluateFormula('=STRINGA.ESTRAI("Studio";3;2)'), 'ud');
+  assert.equal(evaluateFormula('=STRINGA.ESTRAI("Studio";20;2)'), '');
+  assert.equal(evaluateFormula('=STRINGA.ESTRAI("Studio";0;2)'), '#VALUE!');
+  assert.equal(evaluateFormula('=STRINGA.ESTRAI("Studio";2;-1)'), '#VALUE!');
+  assert.equal(evaluateFormula('=LUNGHEZZA("A😀B")'), 3);
+  assert.equal(evaluateFormula('=SINISTRA("A😀B";2)'), 'A😀');
+  assert.equal(evaluateFormula('=DESTRA("A😀B";2)'), '😀B');
+  assert.equal(evaluateFormula('=STRINGA.ESTRAI("A😀B";2;1)'), '😀');
+  assert.equal(evaluateFormula('=SOSTITUISCI("111";"1";"2";2)'), '121');
+  assert.equal(evaluateFormula('=RIMPIAZZA("A😀B";2;1;"X")'), 'AXB');
+  assert.equal(evaluateFormula('=RIMPIAZZA("Studio";0;1;"X")'), '#VALUE!');
+
+  const blanks = { cells: { A2: { raw: '2' } } };
+  assert.equal(evaluateFormula('=A1', blanks), 0);
+  assert.equal(evaluateFormula('=CONTA.VUOTE(A1:A3)', blanks), 2);
+  assert.equal(evaluateFormula('=MEDIA(A1:A3)', blanks), 2);
+  assert.equal(evaluateFormula('=TESTO.UNISCI(",";FALSO;A1:A3)', blanks), ',2,');
+  assert.equal(evaluateFormula('=TESTO.UNISCI(",";VERO;A1:A3)', blanks), '2');
+  assert.equal(evaluateFormula('=CONCAT(A1:A3)', blanks), '2');
+  assert.equal(evaluateFormula('=CONCAT(")";";";"*";"=")'), ');*=');
+  assert.equal(evaluateFormula('=ANNULLA.SPAZI("  Studio   Suite  ")'), 'Studio Suite');
+  assert.equal(evaluateFormula(`=CONCAT("${'x'.repeat(32768)}")`), '#VALUE!');
+  assert.equal(evaluateFormula(`=TESTO.UNISCI("";VERO;"${'x'.repeat(32768)}")`), '#VALUE!');
+});
 
