@@ -2,6 +2,7 @@ import './style.css'
 import '../../../../../packages/studio-core/src/studio-ui.css'
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js'
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js'
+import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js'
 import { installTutorial } from '../../../../../apps/studio-fogli/src/renderer/src/tutorial.js'
 
 const $ = (selector, root = document) => root.querySelector(selector)
@@ -620,7 +621,7 @@ function start() {
     ],
     onResume: ({ name }) => { if (name) { state.workspaceName = name.trim(); saveSoon(); renderView() } }
   })
-  draftStore.loadActive(emptySocialState()).then((loaded)=>{state=loaded;state.posts||=[];state.campaigns||=[];state.assets||=[];state.profiles||=Object.fromEntries(CHANNELS.map((channel)=>[channel.id,{handle:'',active:true}]));state.workspaceName||='Il mio spazio';initialize();installWelcome()}).catch(()=>{state=emptySocialState();initialize();installWelcome()})
+  draftStore.loadActive(emptySocialState()).then((loaded)=>{state=loaded;state.posts||=[];state.campaigns||=[];state.assets||=[];state.profiles||=Object.fromEntries(CHANNELS.map((channel)=>[channel.id,{handle:'',active:true}]));state.workspaceName||='Il mio spazio';initialize();installDraftHistoryUI({store:draftStore,productLabel:'Social',getDocumentId:()=>state.documentId,getTitle:()=>state.workspaceName,onRestore:(snapshot)=>{state=snapshot;state.posts||=[];state.campaigns||=[];state.assets||=[];state.profiles||=Object.fromEntries(CHANNELS.map((channel)=>[channel.id,{handle:'',active:true}]));state.workspaceName||='Il mio spazio';renderView()},setStatus:(message)=>{const label=$('#saveState');if(label)label.textContent=message}});installWelcome()}).catch(()=>{state=emptySocialState();initialize();installWelcome()})
 }
 
 function closeOtherDialog(dialogId) { const dialog=$('#'+dialogId);if(dialog.open)dialog.close() }

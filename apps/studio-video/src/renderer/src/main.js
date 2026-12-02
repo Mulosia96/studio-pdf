@@ -7,6 +7,7 @@ import ffmpegWasmURL from './vendor/ffmpeg-core.wasm?url';
 import { installTutorial } from './tutorial.js';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
+import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js';
 
 const $ = (selector) => document.querySelector(selector);
 const ui = {
@@ -1013,7 +1014,7 @@ async function saveProject() {
   }
 }
 
-async function restoreProject(fileOrData, label = '') {
+async function restoreProject(fileOrData, label = '', { confirmReplace = true } = {}) {
   let stagedAssets = [];
   try {
     const savedManifest = fileOrData && typeof fileOrData === 'object' && fileOrData.format === 'studio-video-project' ? fileOrData : null;
@@ -1022,7 +1023,7 @@ async function restoreProject(fileOrData, label = '') {
     if (manifest.format !== 'studio-video-project' || manifest.version !== 1 || !Array.isArray(manifest.assets) || !Array.isArray(manifest.items)) {
       throw new Error('Il file non è un progetto Studio Video valido.');
     }
-    if (state.items.length && !window.confirm('Sostituire il progetto aperto? Le modifiche correnti andranno perse.')) return false;
+    if (confirmReplace && state.items.length && !window.confirm('Sostituire il progetto aperto? Le modifiche correnti andranno perse.')) return false;
     setStatus('Ripristino dei media dal progetto…');
     for (const saved of manifest.assets) {
       if (!saved.file && typeof saved.data !== 'string') throw new Error('Un file multimediale è assente dal progetto.');
@@ -1244,6 +1245,14 @@ if (savedVideoDraft?.manifest?.format === 'studio-video-project') {
     setStatus('Bozza video locale ripristinata');
   }
 }
+installDraftHistoryUI({
+  store: draftStore,
+  productLabel: 'Video',
+  getDocumentId: () => state.documentId,
+  getTitle: () => state.projectName,
+  onRestore: async (snapshot) => (await restoreProject(snapshot.manifest, snapshot.manifest?.name || 'Versione precedente', { confirmReplace: false })) === true,
+  setStatus
+});
 installTutorial('Studio Video', [
   'Importa video, immagini e audio con i pulsanti in alto o trascina i file nel progetto. Le immagini diventano clip statiche di cinque secondi.',
   'Trascina le clip nella timeline; aggiungi titoli e forme sovrapposte dal monitor. Le forme e i titoli sono riposizionabili nell’anteprima.',

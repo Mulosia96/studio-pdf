@@ -7,6 +7,7 @@ import { docxExportWarning, inspectDocxRoundTrip } from './docx-roundtrip.js';
 import { AlignmentType, Bookmark, Document, ExternalHyperlink, Footer, Header, HeadingLevel, ImageRun, InternalHyperlink, PageBreak, PageNumber, PageOrientation, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
+import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js';
 
 const $ = (selector) => document.querySelector(selector);
 const ui = {
@@ -164,6 +165,27 @@ async function persistDraft() {
   } catch (error) {
     ui.savedState.textContent = error.message || 'Salvataggio locale non riuscito. Esporta una copia.';
   }
+}
+
+function applyHistoryDocumentDraft(draft) {
+  activeDocumentId = draft.documentId || activeDocumentId;
+  activeFileName = '';
+  isImportedDocx = Boolean(draft.docxSource);
+  docxImportWarnings = Array.isArray(draft.docxWarnings) ? draft.docxWarnings : [];
+  ui.title.value = draft.title || 'Documento senza titolo';
+  ui.editor.innerHTML = sanitizeHTML(draft.html || '<p><br></p>');
+  ui.pageSize.value = draft.pageSize || 'A4';
+  ui.orientation.value = draft.orientation || 'portrait';
+  ui.pageMargins.value = draft.margins || 'normal';
+  ui.lineSpacing.value = draft.lineSpacing || '1.15';
+  ui.headerText.value = draft.header || '';
+  ui.footerText.value = draft.footer || '';
+  ui.pageNumbers.checked = Boolean(draft.pageNumbers);
+  syncPrintDecorations();
+  updatePage();
+  applyZoom();
+  countWords();
+  refreshOutline();
 }
 
 function editorChanged() {
@@ -867,6 +889,14 @@ if (draft?.html) {
   ui.footerText.value = draft.footer || '';
   ui.pageNumbers.checked = Boolean(draft.pageNumbers);
 }
+installDraftHistoryUI({
+  store: draftStore,
+  productLabel: 'Documenti',
+  getDocumentId: () => activeDocumentId,
+  getTitle: () => ui.title.value,
+  onRestore: applyHistoryDocumentDraft,
+  setStatus
+});
 syncPrintDecorations();
 document.execCommand('styleWithCSS', false, true);
 updatePage();
