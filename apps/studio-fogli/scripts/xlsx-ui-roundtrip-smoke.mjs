@@ -18,11 +18,14 @@ const originalMarker = "DOCX_ORIGINAL_MARKER";
 const editedMarker = "DOCX_EDITED_MARKER";
 const fixture = Buffer.from(await writeXlsx({
   name: "xlsx-ui-fixture", active: 0, conversionWarnings: [],
-  sheets: [{ name: "Dati", rows: 3, cols: 3, cells: {
-    A1: { raw: originalMarker, style: {} },
-    A2: { raw: "2", style: {} }, B2: { raw: "3", style: {} },
-    C2: { raw: "=SOMMA(A2:B2)", style: {} }
-  } }]
+  sheets: [
+    { name: "Dati", rows: 3, cols: 3, cells: {
+      A1: { raw: originalMarker, style: { bold: true, fontFamily: "Arial", fontSize: 14 } },
+      A2: { raw: "2", style: {} }, B2: { raw: "3", style: {} },
+      C2: { raw: "=SOMMA(A2:B2)", style: {} }
+    } },
+    { name: "Note", rows: 2, cols: 2, cells: { A1: { raw: "XLSX_SECOND_SHEET", style: {} } } }
+  ]
 }));
 const fixtureBase64 = fixture.toString("base64");
 const userData = await mkdtemp(join(tmpdir(), "studio-xlsx-ui-smoke-"));
@@ -153,6 +156,8 @@ try {
     "  formula.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));",
     "  await new Promise(resolve => setTimeout(resolve, 150));",
     "  const afterEdit = grid.querySelector('[data-address=\"A1\"]')?.value ?? '';",
+    "  const boldImported = grid.querySelector('[data-address=A1]')?.closest('td')?.classList.contains('bold-cell') || false;",
+    "  const importedSheetCount = document.querySelector('#sheetList')?.children.length || 0;",
     "  window.confirm = () => true;",
     "  const nativeClick = HTMLAnchorElement.prototype.click;",
     "  HTMLAnchorElement.prototype.click = function() {",
@@ -175,7 +180,7 @@ try {
     "  }",
     "  if (window.__xlsxDownload?.error) throw new Error(window.__xlsxDownload.error);",
     "  if (!window.__xlsxDownload?.base64) throw new Error('Il pulsante Esporta XLSX non ha prodotto un file scaricabile.');",
-    "  return { importedValue, afterEdit, fileName: window.__xlsxDownload.name, xlsxBase64: window.__xlsxDownload.base64 };",
+    "  return { importedValue, afterEdit, boldImported, importedSheetCount, fileName: window.__xlsxDownload.name, xlsxBase64: window.__xlsxDownload.base64 };",
     "})()"
   ].join("\n");
 
@@ -190,12 +195,20 @@ try {
   if (result?.importTimedOut) throw new Error("Diagnostica import XLSX: " + JSON.stringify(result));
   assert.equal(result?.importedValue, originalMarker, "Il file XLSX deve essere importato nella griglia.");
   assert.equal(result?.afterEdit, editedMarker, "Il valore deve poter essere modificato nella barra della formula.");
+  assert.equal(result?.boldImported, true, "Il grassetto deve essere visibile dopo l’import.");
+  assert.equal(result?.importedSheetCount, 2, "Il file deve importare entrambi i fogli.");
   assert.equal(result?.fileName, "xlsx-ui-fixture.xlsx", "Il pulsante Esporta XLSX deve produrre il file corretto.");
   const exported = Buffer.from(result.xlsxBase64, "base64");
   const zip = await JSZip.loadAsync(exported);
   const worksheetXml = await zip.file("xl/worksheets/sheet1.xml")?.async("text");
   assert.ok(worksheetXml, "L’export deve contenere il primo foglio XLSX.");
   const worksheet = new DOMParser().parseFromString(worksheetXml, "application/xml");
+  const workbookXml = await zip.file("xl/workbook.xml")?.async("text");
+  const workbook = new DOMParser().parseFromString(workbookXml, "application/xml");
+  assert.equal(workbook.getElementsByTagName("sheet").length, 2, "L’export deve contenere entrambi i fogli.");
+  const stylesXml = await zip.file("xl/styles.xml")?.async("text");
+  const styles = new DOMParser().parseFromString(stylesXml, "application/xml");
+  assert.ok(styles.getElementsByTagName("b").length > 0, "L’export deve conservare il grassetto.");
   const cell = address => Array.from(worksheet.getElementsByTagName("c")).find(item => item.getAttribute("r") === address);
   assert.equal(cell("A1")?.getElementsByTagName("t")[0]?.textContent, editedMarker, "L’XLSX esportato deve contenere il valore modificato dopo la riapertura del pacchetto.");
   assert.equal(cell("C2")?.getElementsByTagName("f")[0]?.textContent, "SUM(A2:B2)", "L’export deve mantenere la formula nel formato OOXML.");
@@ -206,6 +219,10 @@ try {
   await reimportFile("#fileInput", exportedPath);
   const reopenedValue = await evaluate("(async () => { const marker = " + JSON.stringify(editedMarker) + "; for (let attempt = 0; attempt < 120; attempt++) { const value = document.querySelector('#gridHost [data-address=\\\"A1\\\"]')?.value || ''; if (value === marker) return value; await new Promise(resolve => setTimeout(resolve, 100)); } return ''; })()");
   assert.equal(reopenedValue, editedMarker, "L’XLSX esportato deve riaprirsi in Studio con il valore modificato.");
+  const reopenedBold = await evaluate("document.querySelector(\'#gridHost [data-address=A1]\')?.closest(\'td\')?.classList.contains(\'bold-cell\') || false");
+  const reopenedSheetCount = await evaluate("document.querySelector(\'#sheetList\')?.children.length || 0");
+  assert.equal(reopenedBold, true, "Il grassetto deve sopravvivere al round-trip UI.");
+  assert.equal(reopenedSheetCount, 2, "Entrambi i fogli devono riaprirsi in Studio.");
   console.log("Studio Fogli XLSX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);
