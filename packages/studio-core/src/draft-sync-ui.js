@@ -244,7 +244,11 @@ export function installDraftSyncUI({
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
       if (!engine) return;
-      try { showResult(await engine.syncDocument(record.documentId)); }
+      try {
+        const latest = await store.getDraftRecord(record.documentId);
+        if (latest?.sync?.status !== 'pending') return;
+        showResult(await engine.syncDocument(record.documentId));
+      }
       catch (error) { showState(error.message || 'Sincronizzazione non riuscita.', 'error'); }
     }, 900);
   }
