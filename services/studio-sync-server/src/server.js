@@ -1,5 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,11 +68,15 @@ export function createSyncServer({
   dataDir,
   allowedOrigins = [],
   maxBodyBytes = 25 * 1024 * 1024,
+  maxDraftsPerAccount = 200,
+  maxAccountBytes = 512 * 1024 * 1024,
   now = () => new Date().toISOString()
 } = {}) {
   const tokenMap = normalizeTokens(tokens);
   if (typeof dataDir !== 'string' || !dataDir.trim()) throw new Error('La cartella dati del servizio è obbligatoria.');
   if (!Number.isSafeInteger(maxBodyBytes) || maxBodyBytes < 1024) throw new Error('Il limite del corpo deve essere almeno 1024 byte.');
+  if (!Number.isSafeInteger(maxDraftsPerAccount) || maxDraftsPerAccount < 1) throw new Error('Il limite bozze per account deve essere positivo.');
+  if (!Number.isSafeInteger(maxAccountBytes) || maxAccountBytes < 1024) throw new Error('Il limite dati per account deve essere almeno 1024 byte.');
   const root = path.resolve(dataDir);
   const originAllowlist = new Set(allowedOrigins.filter((origin) => typeof origin === 'string' && origin));
   const locks = new Map();
@@ -94,7 +98,7 @@ export function createSyncServer({
     if (!originAllowlist.has(origin)) throw new HttpError(403, 'origin_not_allowed', 'Origine browser non autorizzata.');
     response.setHeader('Access-Control-Allow-Origin', origin);
     response.setHeader('Vary', 'Origin');
-    response.setHeader('Access-Control-Allow-Methods', 'GET, PUT, OPTIONS');
+    response.setHeader('Access-Control-Allow-Methods', 'GET, PUT, DELETE, OPTIONS');
     response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, If-Match, If-None-Match');
     response.setHeader('Access-Control-Max-Age', '600');
   }
@@ -144,6 +148,26 @@ export function createSyncServer({
     return records.sort((left, right) => String(right.updatedAt).localeCompare(String(left.updatedAt))).slice(0, MAX_LIST_ITEMS);
   }
 
+  async function accountUsage(accountId) {
+    const accountFolder = path.join(root, hashed(accountId));
+    let products;
+    try { products = await readdir(accountFolder, { withFileTypes: true }); }
+    catch (error) { if (error.code === 'ENOENT') return { drafts: 0, bytes: 0 }; throw error; }
+    let drafts = 0, bytes = 0;
+    for (const product of products.filter((entry) => entry.isDirectory())) {
+      const folder = path.join(accountFolder, product.name);
+      let files;
+      try { files = await readdir(folder, { withFileTypes: true }); }
+      catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+      for (const file of files.filter((entry) => entry.isFile() && entry.name.endsWith('.json'))) {
+        const info = await stat(path.join(folder, file.name));
+        drafts += 1;
+        bytes += info.size;
+      }
+    }
+    return { drafts, bytes };
+  }
+
   const server = createServer(async (request, response) => {
     try {
       applyCors(request, response);
@@ -182,6 +206,20 @@ export function createSyncServer({
         responseJson(response, 200, record, { ETag: etag(record.version) });
         return;
       }
+      if (request.method === 'DELETE') {
+        const expectedMatch = request.headers['if-match'];
+        if (!expectedMatch) throw new HttpError(428, 'precondition_required', 'Usa If-Match con la versione remota da cancellare.');
+        const file = recordPath(accountId, product, documentId);
+        await serializeFile(`account:${hashed(accountId)}`, async () => {
+          const current = await readRecord(accountId, product, documentId);
+          if (!current) throw new HttpError(404, 'not_found');
+          if (etag(current.version) !== expectedMatch) throw new HttpError(409, 'version_conflict', 'La bozza remota è stata aggiornata.');
+          await unlink(file);
+        });
+        response.writeHead(204, { 'Cache-Control': 'no-store' });
+        response.end();
+        return;
+      }
       if (request.method !== 'PUT') throw new HttpError(405, 'method_not_allowed');
 
       const body = await readJsonBody(request, maxBodyBytes);
@@ -195,7 +233,7 @@ export function createSyncServer({
       if (expectedCreate && expectedMatch) throw new HttpError(400, 'invalid_precondition', 'Non combinare If-Match e If-None-Match.');
 
       const file = recordPath(accountId, product, documentId);
-      const result = await serializeFile(file, async () => {
+      const result = await serializeFile(`account:${hashed(accountId)}`, async () => {
         const current = await readRecord(accountId, product, documentId);
         const matches = expectedCreate ? !current : Boolean(current && etag(current.version) === expectedMatch);
         if (!matches) throw new HttpError(409, 'version_conflict', 'La bozza remota è stata aggiornata.');
@@ -208,6 +246,13 @@ export function createSyncServer({
           version: String((Number(current?.version) || 0) + 1),
           updatedAt: now()
         };
+        const usage = await accountUsage(accountId);
+        const currentBytes = current ? (await stat(file)).size : 0;
+        const nextCount = usage.drafts + (current ? 0 : 1);
+        const nextBytes = usage.bytes - currentBytes + Buffer.byteLength(JSON.stringify(record));
+        if (nextCount > maxDraftsPerAccount || nextBytes > maxAccountBytes) {
+          throw new HttpError(413, 'account_quota_exceeded', 'L’account ha raggiunto il limite di bozze o di spazio del servizio.');
+        }
         await writeRecord(accountId, record);
         return record;
       });
@@ -229,6 +274,10 @@ function parseTokenConfiguration(value) {
   catch { throw new Error('STUDIO_SYNC_TOKENS deve contenere JSON valido.'); }
 }
 
+function parseOptionalInteger(value) {
+  return value == null || value === '' ? undefined : Number(value);
+}
+
 const thisFile = fileURLToPath(import.meta.url);
 if (process.argv[1] && path.resolve(process.argv[1]) === thisFile) {
   try {
@@ -237,7 +286,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === thisFile) {
     const dataDir = process.env.STUDIO_SYNC_DATA_DIR || path.resolve(path.dirname(thisFile), '..', 'data');
     const host = process.env.STUDIO_SYNC_HOST || '127.0.0.1';
     const port = Number(process.env.PORT || process.env.STUDIO_SYNC_PORT || 8787);
-    const server = createSyncServer({ tokens, dataDir, allowedOrigins });
+    const server = createSyncServer({
+      tokens,
+      dataDir,
+      allowedOrigins,
+      maxBodyBytes: parseOptionalInteger(process.env.STUDIO_SYNC_MAX_BODY_BYTES),
+      maxDraftsPerAccount: parseOptionalInteger(process.env.STUDIO_SYNC_MAX_DRAFTS_PER_ACCOUNT),
+      maxAccountBytes: parseOptionalInteger(process.env.STUDIO_SYNC_MAX_ACCOUNT_BYTES)
+    });
     server.listen(port, host, () => console.log(`Studio Sync Server in ascolto su http://${host}:${port}`));
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.close(() => process.exit(0)));
   } catch (error) {
