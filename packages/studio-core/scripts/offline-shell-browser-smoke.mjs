@@ -196,5 +196,5 @@ try {
     }
   }
   await new Promise(resolveClose => server.close(resolveClose));
-  await rm(userData, { recursive: true, force: true });
+  await rm(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
 }
