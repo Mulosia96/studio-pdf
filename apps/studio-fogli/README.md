@@ -5,7 +5,7 @@ Editor locale per fogli di calcolo, realizzato con Electron e Vite.
 ## Disponibile nella beta
 
 - Celle modificabili, più fogli, rinomina, inserimento di righe e colonne.
-- Formule locali con nomi italiani: funzioni matematiche, statistiche, logiche, testo, date e ricerca. CERCA.VERT e CERCA.ORIZZ usano l'ordine degli argomenti Excel, supportano la ricerca esatta o approssimata e si traducono nei nomi standard durante import/export XLSX; sono disponibili anche CERCA.X, CONFRONTA.X, INDICE, CONFRONTA, SOMMA.PIÙ.SE, CONTA.PIÙ.SE, SOMMA.Q, DEV.ST.C/P, VAR.C/P, RANGO.UG, INC.PERCENTILE/QUARTILE e MODA.SNGL.
+- Formule locali con nomi italiani: funzioni matematiche, statistiche, logiche, testo, date, ricerca e rendite finanziarie. CERCA.VERT e CERCA.ORIZZ usano l'ordine degli argomenti Excel, supportano la ricerca esatta o approssimata e si traducono nei nomi standard durante import/export XLSX; sono disponibili anche CERCA.X, CONFRONTA.X, INDICE, CONFRONTA, SOMMA.PIÙ.SE, CONTA.PIÙ.SE, SOMMA.Q, DEV.ST.C/P, VAR.C/P, RANGO.UG, INC.PERCENTILE/QUARTILE, MODA.SNGL, RATA, VA, VAL.FUT e NUM.RATE.
 - Formattazione: font, dimensioni, grassetto/corsivo, colori, allineamento, formato numero e copia formato.
 - Filtri per colonna, ricerca, note, collegamenti, rimozione duplicati, regole condizionali e oggetti visuali locali.
 - Grafici a colonne, barre, linee, torta e anello, oltre a riepiloghi per categoria.
@@ -28,3 +28,4 @@ Per generare gli installer:
 ## Compatibilità
 
 La beta non implementa ancora il motore completo di Excel: le formule non incluse restituiscono `#NAME?`. I test controllano le funzioni coperte, ma non garantiscono equivalenza per tutte le formule o per gli edge case di Excel. Il riepilogo per categoria è statico e non una tabella pivot interattiva; grafici e oggetti visuali, note e collegamenti non sono ancora esportati tutti in XLSX. Macro, query esterne, convalida e celle unite non sono preservate. Le bozze vengono salvate sul dispositivo; la sincronizzazione cloud non è ancora attiva nelle app.
+
