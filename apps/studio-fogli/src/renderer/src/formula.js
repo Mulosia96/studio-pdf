@@ -31,6 +31,7 @@ export const FUNCTION_NAMES_IT = Object.freeze({
   MIN: 'MIN', MAX: 'MAX', MEDIAN: 'MEDIANA', LARGE: 'GRANDE', SMALL: 'PICCOLO', SUMSQ: 'SOMMA.Q', AVERAGEA: 'MEDIA.VALORI',
   'STDEV.S': 'DEV.ST.C', 'STDEV.P': 'DEV.ST.P', 'VAR.S': 'VAR.C', 'VAR.P': 'VAR.P', 'RANK.EQ': 'RANGO.UG',
   'PERCENTILE.INC': 'INC.PERCENTILE', 'QUARTILE.INC': 'INC.QUARTILE', 'MODE.SNGL': 'MODA.SNGL',
+  PMT: 'RATA', PV: 'VA', FV: 'VAL.FUT', NPER: 'NUM.RATE',
   COUNTIF: 'CONTA.SE', COUNTIFS: 'CONTA.PIÙ.SE',
   SUMIF: 'SOMMA.SE', SUMIFS: 'SOMMA.PIÙ.SE', AVERAGEIF: 'MEDIA.SE', MAXIFS: 'MAX.PIÙ.SE', MINIFS: 'MIN.PIÙ.SE', SUMPRODUCT: 'MATR.SOMMA.PRODOTTO',
   IF: 'SE', IFERROR: 'SE.ERRORE', IFNA: 'SE.ND', AND: 'E', OR: 'O', NOT: 'NON', TRUE: 'VERO', FALSE: 'FALSO',
@@ -324,6 +325,11 @@ function callFunction(name, args) {
     const lower = Math.floor(position), upper = Math.ceil(position);
     return sorted[lower] + (sorted[upper] - sorted[lower]) * (position - lower);
   };
+  const annuity = () => {
+    const rate = numeric(0, NaN), periods = numeric(1, NaN), type = numeric(4, 0);
+    if (!Number.isFinite(rate) || !Number.isFinite(periods) || periods <= 0 || rate <= -1 || ![0, 1].includes(type)) return null;
+    return { rate, periods, type, growth: (1 + rate) ** periods, paymentFactor: 1 + rate * type };
+  };
   const dateSerial = (date) => (date.getTime() - Date.UTC(1899, 11, 30)) / 86400000;
   const numeric = (index, fallback = 0) => numberValue(args[index] ?? fallback);
   switch (name) {
@@ -374,6 +380,35 @@ function callFunction(name, args) {
         if (count > maxCount) { mode = value; maxCount = count; }
       }
       return mode ?? '#N/A';
+    }
+    case 'PMT': {
+      const terms = annuity(), present = numeric(2, NaN), future = numeric(3, 0);
+      if (!terms || !Number.isFinite(present) || !Number.isFinite(future)) return '#NUM!';
+      if (terms.rate === 0) return -(present + future) / terms.periods;
+      const denominator = terms.paymentFactor * (terms.growth - 1);
+      return denominator === 0 ? '#NUM!' : -(present * terms.growth + future) * terms.rate / denominator;
+    }
+    case 'PV': {
+      const terms = annuity(), payment = numeric(2, NaN), future = numeric(3, 0);
+      if (!terms || !Number.isFinite(payment) || !Number.isFinite(future)) return '#NUM!';
+      if (terms.rate === 0) return -(payment * terms.periods + future);
+      return -(payment * terms.paymentFactor * (terms.growth - 1) / terms.rate + future) / terms.growth;
+    }
+    case 'FV': {
+      const terms = annuity(), payment = numeric(2, NaN), present = numeric(3, 0);
+      if (!terms || !Number.isFinite(payment) || !Number.isFinite(present)) return '#NUM!';
+      if (terms.rate === 0) return -(present + payment * terms.periods);
+      return -(present * terms.growth + payment * terms.paymentFactor * (terms.growth - 1) / terms.rate);
+    }
+    case 'NPER': {
+      const rate = numeric(0, NaN), payment = numeric(1, NaN), present = numeric(2, NaN), future = numeric(3, 0), type = numeric(4, 0);
+      if (![rate, payment, present, future].every(Number.isFinite) || rate <= -1 || ![0, 1].includes(type)) return '#NUM!';
+      if (rate === 0) return payment === 0 ? '#NUM!' : -(present + future) / payment;
+      const paymentFactor = 1 + rate * type;
+      const numerator = payment * paymentFactor - future * rate;
+      const denominator = present * rate + payment * paymentFactor;
+      const ratio = numerator / denominator;
+      return Number.isFinite(ratio) && ratio > 0 ? Math.log(ratio) / Math.log(1 + rate) : '#NUM!';
     }
     case 'AVERAGEIF': { const criteria = flatten([args[0]]), matched = criteria.map((value, index) => criterionMatches(value, args[1]) ? numberValue(flatten([args[2] ?? args[0]])[index]) : NaN).filter(Number.isFinite); return matched.length ? matched.reduce((sum, value) => sum + value, 0) / matched.length : '#DIV/0!'; }
     case 'SUMIFS': case 'COUNTIFS': {
@@ -537,3 +572,4 @@ export function displayValue(cell, sheet) {
   }
   return value == null ? '' : String(value);
 }
+
