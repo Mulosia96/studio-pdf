@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { Document, HeadingLevel, ImageRun, PageOrientation, Packer, Paragraph, Table, TableCell, TableRow, TextRun } from "docx";
 import mammoth from "mammoth";
+import JSZip from "jszip";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const appRoot = join(repoRoot, "apps", "studio-documenti");
@@ -251,13 +252,23 @@ try {
   assert.ok(officeSample.headings > 0, "Le intestazioni del campione Office devono restare riconoscibili.");
   assert.ok(officeSample.images > 0, "Le immagini del campione Office devono essere importate.");
   assert.ok(officeSample.tables > 0, "Le tabelle del campione Office devono essere importate.");
+  const photoMetrics = await evaluate("(() => { const image = document.querySelector('#editor img'); if (!image) return null; const rect = image.getBoundingClientRect(); const style = getComputedStyle(image); return { style: image.getAttribute('style'), widthAttribute: image.getAttribute('width'), heightAttribute: image.getAttribute('height'), naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight, renderedWidth: rect.width, renderedHeight: rect.height, computedWidth: style.width, computedHeight: style.height }; })()");
+  assert.ok(photoMetrics?.computedWidth && photoMetrics?.computedHeight, "La foto deve avere dimensioni di impaginazione misurabili.");
   const conversionCheck = await evaluate("(async () => { window.__docxConversionWarning = ''; window.confirm = (message) => { window.__docxConversionWarning = message; return false; }; document.querySelector('#saveButton').click(); for (let attempt = 0; attempt < 100; attempt++) { if (window.__docxConversionWarning) break; await new Promise(resolve => setTimeout(resolve, 50)); } return { warning: window.__docxConversionWarning, status: document.querySelector('#statusMessage')?.textContent, editorClass: document.querySelector('#editor')?.className }; })()");
   assert.match(conversionCheck.warning, /grafici|diagrammi|oggetti incorporati/i, "Prima di esportare il campione Office deve avvisare degli oggetti complessi non conservati. Diagnostica: " + JSON.stringify(conversionCheck));
+  const sampleExport = await evaluate("(async () => { window.__docxDownload = null; window.confirm = () => true; document.querySelector('#saveButton').click(); for (let attempt = 0; attempt < 120; attempt++) { if (window.__docxDownload?.base64 || window.__docxDownload?.error) break; await new Promise(resolve => setTimeout(resolve, 100)); } return window.__docxDownload || null; })()");
+  if (!sampleExport?.base64) throw new Error("Export del campione DOCX non riuscito: " + JSON.stringify(sampleExport));
+  const sampleArchive = await JSZip.loadAsync(Buffer.from(sampleExport.base64, "base64"));
+  const sampleDocumentXml = await sampleArchive.file("word/document.xml")?.async("text");
+  const exportedPhoto = /<wp:extent\b[^>]*cx="(\d+)"[^>]*cy="(\d+)"/.exec(sampleDocumentXml || "");
+  assert.ok(exportedPhoto, "La foto deve sopravvivere all’export DOCX.");
+  const expectedWidth = Math.round((Number.parseFloat(photoMetrics.computedWidth) || photoMetrics.renderedWidth) * 9525);
+  const expectedHeight = Math.round((Number.parseFloat(photoMetrics.computedHeight) || photoMetrics.renderedHeight) * 9525);
+  assert.ok(Math.abs(Number(exportedPhoto[1]) - expectedWidth) <= 9525, "L’export deve conservare la larghezza di impaginazione della foto sorgente.");
+  assert.ok(Math.abs(Number(exportedPhoto[2]) - expectedHeight) <= 9525, "L’export deve conservare l’altezza di impaginazione della foto sorgente.");
   if (process.env.STUDIO_OFFICE_ROUNDTRIP_DIR) {
-    const sampleExport = await evaluate("(async () => { window.__docxDownload = null; window.confirm = () => true; document.querySelector('#saveButton').click(); for (let attempt = 0; attempt < 120; attempt++) { if (window.__docxDownload?.base64 || window.__docxDownload?.error) break; await new Promise(resolve => setTimeout(resolve, 100)); } return window.__docxDownload || null; })()");
-    if (!sampleExport?.base64) throw new Error("Export del campione DOCX non riuscito: " + JSON.stringify(sampleExport));
     await mkdir(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, { recursive: true });
-    await writeFile(join(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, "studio-roundtrip.docx"), Buffer.from(sampleExport.base64, "base64"));
+    await writeFile(join(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, "microsoft-sample-rich-content-studio.docx"), Buffer.from(sampleExport.base64, "base64"));
   }
   console.log("Studio Documenti DOCX UI round-trip: passed");
 } catch (error) {

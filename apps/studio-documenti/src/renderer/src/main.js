@@ -448,7 +448,11 @@ async function imageRun(img) {
   canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   const png = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!png) return null;
-  return new ImageRun({ type: 'png', data: new Uint8Array(await png.arrayBuffer()), transformation: { width: canvas.width, height: canvas.height } });
+  const imageStyle = getComputedStyle(img);
+  const bounds = img.getBoundingClientRect();
+  const displayWidth = Number.parseFloat(imageStyle.width) || bounds.width || canvas.width;
+  const displayHeight = Number.parseFloat(imageStyle.height) || bounds.height || canvas.height;
+  return new ImageRun({ type: 'png', data: new Uint8Array(await png.arrayBuffer()), transformation: { width: Math.max(1, Math.round(displayWidth)), height: Math.max(1, Math.round(displayHeight)) } });
 }
 
 async function inlineChildren(node, inherited = {}) {

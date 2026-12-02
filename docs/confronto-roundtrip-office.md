@@ -10,11 +10,15 @@ Per rigenerare gli export con gli smoke UI, impostare `STUDIO_OFFICE_ROUNDTRIP_D
 
 | Formato | Originale in Office | Export Studio in Office | Differenze osservate |
 |---|---|---|---|
-| DOCX | 2 pagine Letter | 3 pagine Letter | Il testo, la fotografia e le due tabelle sono visibili. WordArt diventa testo semplice; la grafica SmartArt e il grafico non vengono ricostruiti integralmente. La paginazione cambia e la fotografia si sposta su una pagina dedicata. |
+| DOCX | 2 pagine Letter | 2 pagine Letter | La fotografia mantiene le dimensioni di impaginazione e resta nella prima pagina; testo e due tabelle sono leggibili. La pagina e la composizione visiva differiscono: il ritaglio circolare e le disposizioni di forme non sono mantenuti, WordArt diventa testo semplice, SmartArt e grafico non vengono ricostruiti integralmente. |
 | XLSX | 2 pagine A4 | 2 pagine A4 | L'export contiene i tre fogli `Template`, `Output` e `Sheet1` e i relativi valori. La tabella mantiene intestazione e righe alternate; la scala colore mantiene i colori osservati nei dati. Questi risultati sono statici: filtri, aggiornamento dinamico delle regole, bordi e icona del grafico non sono mantenuti. |
 | PPTX Strict | 3 diapositive 4:3 con grafici ad area | 3 diapositive 4:3 con grafici visibili | I grafici con cache dati ad area sono renderizzati in SVG e PowerPoint li mostra. Restano immagini statiche: serie e dati non sono modificabili nel foglio dati del grafico. Il round-trip conserva il formato 4:3; altri tipi di grafico senza renderer supportato possono essere omessi. |
 
 I risultati sono coerenti con gli avvisi di conversione e mostrano che i tre formati non sono ancora round-trip sicuri. Gli export di confronto sono affiancati ai campioni originali e descritti con i rispettivi hash in `test/fixtures/office-samples/README.md`. La verifica riguarda solo le versioni Microsoft 365 installate su Windows; LibreOffice, macOS, altri browser e ulteriori campioni restano da verificare.
+
+## Miglioramento DOCX verificato
+
+L'export DOCX ricostruiva la dimensione fisica delle immagini dai pixel del bitmap, ignorando larghezza e altezza assegnate nell'impaginazione. La fotografia del campione diventava così molto più grande e il documento passava da due a tre pagine. Studio Documenti ora usa le dimensioni CSS effettivamente rese nell'editor per impostare la trasformazione dell'immagine nel nuovo file. Lo smoke UI confronta tali misure con l'estensione `wp:extent` del DOCX esportato, con una tolleranza di un pixel. Word riapre il file aggiornato su due pagine Letter; la fotografia resta nella prima pagina con la dimensione attesa. Il ritaglio circolare, il testo avvolto attorno alle forme e gli oggetti SmartArt/grafico restano semplificati o non ricostruiti.
 
 ## Correzione PPTX verificata
 

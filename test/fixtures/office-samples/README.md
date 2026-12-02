@@ -24,7 +24,7 @@ SHA-256:
 
 | Export | Dimensione | SHA-256 |
 |---|---:|---|
-| `studio-roundtrip/microsoft-sample-rich-content-studio.docx` | 668,972 byte | `885E8628CE43FE12FDDDDCC2451FFF37CF00EED1A721722D70540ABDBEE1C4F4` |
+| `studio-roundtrip/microsoft-sample-rich-content-studio.docx` | 668,970 byte | `8AFDA864044C34E1B22D6A870F7D821A457EF0914CE891F0CC6F1F61F258DB4D` |
 | `studio-roundtrip/microsoft-sales-template-studio.xlsx` | 4,501 byte | `1C3FA45426D93A6ABA831FB653C60B1ACEA94A2CEE8B0A70C3F7C765A37099D8` |
 | `studio-roundtrip/openxml-2d-area-chart-studio.pptx` | 9,770 byte | `13364AA81F72DB7F3B1622C9195BD306B6C9978407FF270B95962FB3BA627E45` |
 
