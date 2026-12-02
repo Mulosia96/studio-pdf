@@ -45,4 +45,4 @@ Ogni MVP deve aprire un file reale, eseguire il flusso principale, permettere di
 - **Studio Spazio:** app desktop integrata nella suite, con archivio locale specifico.
 - **Studio PDF:** beta esistente; lasciata invariata in questa sequenza.
 
-I comandi di packaging Windows/macOS sono riusciti per tutti i prodotti desktop. I workflow caricano solo gli installer e ne limitano la conservazione a 7 giorni, ma l'upload è fallito per la quota GitHub Actions già esaurita: al momento non ci sono artifact scaricabili da questi run. La verifica e distribuzione dei file richiederà uno spazio Actions disponibile.
+I comandi di packaging Windows/macOS sono riusciti per tutti i prodotti desktop. Lo storage Actions è esaurito e i run non offrono artifact scaricabili; un workflow manuale consente ora di caricare gli installer in una release GitHub già esistente, senza eliminare o sovrascrivere asset.
