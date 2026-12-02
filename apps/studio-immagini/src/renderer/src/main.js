@@ -2,6 +2,7 @@ import './style.css'
 import '../../../../../packages/studio-core/src/draft-sync-ui.css'
 import '../../../../../packages/studio-core/src/studio-ui.css'
 import { cropBounds, normalizePayload, sanitizeSvg, sniffMime } from './image-utils.js'
+import { canvasSamplePoint, shapeSvg } from './vector-utils.js'
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js'
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js'
 import { installDraftSyncUI } from '../../../../../packages/studio-core/src/draft-sync-ui.js'
@@ -1073,8 +1074,7 @@ function addDraftPoint(collection, point) {
 function sampleColor(point) {
   // Use the actual backing-store/document ratio. It stays correct when the canvas
   // is capped for very large documents or the device pixel ratio changes.
-  const pixelX = Math.max(0, Math.min(els.canvas.width - 1, Math.floor(point.x * els.canvas.width / state.doc.width)))
-  const pixelY = Math.max(0, Math.min(els.canvas.height - 1, Math.floor(point.y * els.canvas.height / state.doc.height)))
+  const { x: pixelX, y: pixelY } = canvasSamplePoint(point, els.canvas.width, els.canvas.height, state.doc.width, state.doc.height)
   let sample
   try { sample = els.canvas.getContext('2d', { willReadFrequently: true }).getImageData(pixelX, pixelY, 1, 1).data }
   catch (error) { console.error('Lettura del colore non riuscita', error); notify('Non riesco a leggere il colore in questo punto. Riprova sul livello visibile.'); return }
@@ -1472,35 +1472,6 @@ function renderDocumentCanvas(flatten = false) {
 
 function xmlEscape(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character])
-}
-
-function shapeSvg(layer) {
-  const x = layer.x, y = layer.y, w = layer.width, h = layer.height
-  const kind = shapeKind(layer)
-  const fill = kind !== 'line' && layer.fillEnabled !== false ? xmlEscape(layer.color || '#4c91a9') : 'none'
-  const strokeWidth = Math.max(0, Number(layer.strokeWidth) || 0)
-  const stroke = kind === 'line' || strokeWidth > 0 ? xmlEscape(layer.strokeColor || layer.color || '#204b60') : 'none'
-  const strokeAttrs = `stroke="${stroke}" stroke-width="${kind === 'line' && !strokeWidth ? 5 : strokeWidth}" stroke-linecap="round" stroke-linejoin="round"`
-  if (kind === 'rect' || kind === 'square') return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" ${strokeAttrs}/>`
-  if (kind === 'ellipse' || kind === 'circle') return `<ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${w / 2}" ry="${h / 2}" fill="${fill}" ${strokeAttrs}/>`
-  const points = {
-    triangle: [[x + w / 2, y], [x + w, y + h], [x, y + h]],
-    arrow: [[x, y + h * .34], [x + w * .62, y + h * .34], [x + w * .62, y], [x + w, y + h / 2], [x + w * .62, y + h], [x + w * .62, y + h * .66], [x, y + h * .66]],
-    diamond: [[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]],
-    hexagon: [[x + w * .25, y], [x + w * .75, y], [x + w, y + h / 2], [x + w * .75, y + h], [x + w * .25, y + h], [x, y + h / 2]]
-  }
-  if (kind === 'star') {
-    const cx = x + w / 2, cy = y + h / 2, outer = Math.min(w, h) / 2, inner = outer * .42
-    points.star = Array.from({ length: 10 }, (_, i) => {
-      const radius = i % 2 === 0 ? outer : inner, angle = -Math.PI / 2 + i * Math.PI / 5
-      return [cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius]
-    })
-  }
-  if (kind === 'line') return `<path d="M ${x} ${y + h / 2} L ${x + w} ${y + h / 2}" fill="none" ${strokeAttrs}/>`
-  const vertices = points[kind]
-  if (!vertices) return ''
-  const data = vertices.map(([px, py]) => `${px},${py}`).join(' ')
-  return `<polygon points="${data}" fill="${fill}" ${strokeAttrs}/>`
 }
 
 async function makeSvgBlob() {
