@@ -11,7 +11,7 @@ Il browser permette il service worker solo su HTTPS o su un indirizzo locale di 
 ## Dati e limiti
 
 - Nei campi di scrittura il controllo ortografico viene richiesto al browser o al sistema operativo con lingua italiana. Le parole segnalate e i suggerimenti dipendono dal dizionario installato e dalle impostazioni del dispositivo; il controllo non riscrive automaticamente il testo.
-
+- Nelle app desktop Electron, macOS usa il correttore nativo; Windows e Linux selezionano i dizionari italiani disponibili e mostrano i suggerimenti nel menu contestuale. Se manca il dizionario Hunspell locale, Electron può scaricarlo dal CDN Chromium: il testo digitato non viene inviato, ma il download iniziale richiede la rete. Se il dispositivo resta offline prima che il dizionario sia disponibile, i suggerimenti possono non comparire.
 - Documenti e bozze restano nel profilo del browser che li ha creati. Non vengono sincronizzati tra dispositivi o browser.
 - La cache contiene la pagina e le risorse statiche della stessa app. I file dell’utente e le esportazioni restano sotto il controllo dell’app e non vengono aggiunti alla cache web.
 - Dopo un aggiornamento, apri il prodotto online una volta per scaricare le nuove risorse. Se la rete manca, il browser userà la versione già memorizzata.
@@ -19,3 +19,4 @@ Il browser permette il service worker solo su HTTPS o su un indirizzo locale di 
 - Accessi, sincronizzazione remota, pubblicazione sui social e collaborazione non fanno parte di questa cache locale.
 
 La cache offline e i dati salvati sono separati per prodotto e per ambito del sito. Cancellare i dati del sito dal browser rimuove sia la cache sia le bozze locali.
+

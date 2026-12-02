@@ -1,7 +1,8 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, MenuItem, session } from 'electron'
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { attachItalianSpellcheckerMenu, configureItalianSpellchecker } from '../../../../packages/studio-core/src/electron-spellchecker.js'
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url))
 let mainWindow
@@ -71,9 +72,10 @@ function createWindow() {
     webPreferences: {
       preload: path.join(currentDir, '../preload/index.cjs'),
       contextIsolation: true, nodeIntegration: false, sandbox: true,
-      webSecurity: true, allowRunningInsecureContent: false, webviewTag: false
+      webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, spellcheck: true
     }
   })
+  attachItalianSpellcheckerMenu(mainWindow.webContents, { Menu, MenuItem, session: mainWindow.webContents.session, window: mainWindow })
   mainWindow.once('ready-to-show', () => mainWindow.show())
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
@@ -92,8 +94,10 @@ function createWindow() {
 
 app.whenReady().then(() => {
   app.setAppUserModelId('com.studio.immagini.desktop')
+  configureItalianSpellchecker(session.defaultSession, process.platform)
   registerImageHandlers()
   createWindow()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+
