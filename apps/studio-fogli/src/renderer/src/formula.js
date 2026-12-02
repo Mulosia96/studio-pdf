@@ -36,7 +36,7 @@ export const FUNCTION_NAMES_IT = Object.freeze({
   SUMIF: 'SOMMA.SE', SUMIFS: 'SOMMA.PIÙ.SE', AVERAGEIF: 'MEDIA.SE', MAXIFS: 'MAX.PIÙ.SE', MINIFS: 'MIN.PIÙ.SE', SUMPRODUCT: 'MATR.SOMMA.PRODOTTO',
   IF: 'SE', IFERROR: 'SE.ERRORE', IFNA: 'SE.ND', AND: 'E', OR: 'O', NOT: 'NON', TRUE: 'VERO', FALSE: 'FALSO',
   ISERROR: 'VAL.ERRORE', ISERR: 'VAL.ERR', ISNA: 'VAL.NON.DISP', ISNUMBER: 'VAL.NUMERO', ISTEXT: 'VAL.TESTO', ISLOGICAL: 'VAL.LOGICO', ISNONTEXT: 'VAL.NON.TESTO', ISEVEN: 'VAL.PARI', ISODD: 'VAL.DISPARI', NA: 'NON.DISP',
-  VLOOKUP: 'CERCA.VERT', HLOOKUP: 'CERCA.ORIZZ', XLOOKUP: 'CERCA.X', XMATCH: 'CONFRONTA.X', INDEX: 'INDICE', MATCH: 'CONFRONTA',
+  LOOKUP: 'CERCA', VLOOKUP: 'CERCA.VERT', HLOOKUP: 'CERCA.ORIZZ', XLOOKUP: 'CERCA.X', XMATCH: 'CONFRONTA.X', INDEX: 'INDICE', MATCH: 'CONFRONTA',
   LEN: 'LUNGHEZZA', LEFT: 'SINISTRA', RIGHT: 'DESTRA', MID: 'STRINGA.ESTRAI', LOWER: 'MINUSC', UPPER: 'MAIUSC', PROPER: 'MAIUSC.INIZ',
   TRIM: 'ANNULLA.SPAZI', CONCAT: 'CONCAT', CONCATENATE: 'CONCATENA', TEXTJOIN: 'TESTO.UNISCI', SUBSTITUTE: 'SOSTITUISCI', REPLACE: 'RIMPIAZZA', FIND: 'TROVA', SEARCH: 'RICERCA', EXACT: 'IDENTICO', VALUE: 'VALORE',
   ABS: 'ASS', ROUND: 'ARROTONDA', ROUNDUP: 'ARROTONDA.PER.ECC', ROUNDDOWN: 'ARROTONDA.PER.DIF', TRUNC: 'TRONCA', MOD: 'RESTO', INT: 'INT', SIGN: 'SEGNO',
@@ -598,6 +598,20 @@ function callFunction(name, args) {
         }
       }
       return index < 0 ? '#N/A' : index + 1;
+    }
+    case 'LOOKUP': {
+      const sourceRange = args[1];
+      const resultRange = args[2];
+      if (isRange(sourceRange) && sourceRange.rows > 1 && sourceRange.cols > 1) return '#VALUE!';
+      if (isRange(resultRange) && resultRange.rows > 1 && resultRange.cols > 1) return '#VALUE!';
+      const lookup = lookupValues(sourceRange);
+      const result = resultRange == null ? lookup : lookupValues(resultRange);
+      if (!lookup.length || result.length !== lookup.length) return '#N/A';
+      let index = -1;
+      for (let current = 0; current < lookup.length; current += 1) {
+        if (lookupCompare(lookup[current], args[0]) <= 0) index = current;
+      }
+      return index < 0 ? '#N/A' : result[index] ?? '#N/A';
     }
     case 'LEN': return Array.from(String(args[0] ?? '')).length;
     case 'LEFT': {

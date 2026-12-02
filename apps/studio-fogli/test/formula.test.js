@@ -60,6 +60,16 @@ test('CONFRONTA supporta corrispondenza approssimata predefinita, esatta, invers
   assert.equal(evaluateFormula('=CONFRONTA("Beta";A1:A4;2)', sheet), '#VALUE!');
 });
 
+test('CERCA vettoriale trova il valore più grande minore o uguale e usa il vettore dei risultati', () => {
+  assert.equal(evaluateFormula('=CERCA(25;C1:C3;D1:D3)', sheet), 200);
+  assert.equal(evaluateFormula('=CERCA(30;C1:C3;D1:D3)', sheet), 300);
+  assert.equal(evaluateFormula('=CERCA(25;C1:C3)', sheet), 20);
+  assert.equal(evaluateFormula('=CERCA(5;C1:C3;D1:D3)', sheet), '#N/A');
+  assert.equal(evaluateFormula('=CERCA(99;C1:C3;D1:D3)', sheet), 300);
+  assert.equal(evaluateFormula('=CERCA(25;C1:D3)', sheet), '#VALUE!');
+  assert.equal(evaluateFormula('=CERCA(25;C1:C3;D1:D2)', sheet), '#N/A');
+});
+
 test('INDICE valida gli indici senza clamping e accetta righe o colonne bidimensionali', () => {
   assert.equal(evaluateFormula('=INDICE(A1:B4;2;2)', sheet), 200);
   assert.equal(evaluateFormula('=INDICE(A1:A4;3)', sheet), 'Beta');
@@ -168,6 +178,10 @@ test('le nuove funzioni conservano i nomi italiani nei calcoli e nei file XLSX',
   const legacyLookups = fromOfficeFormula('VLOOKUP(A1,A1:B4,2,FALSE)+HLOOKUP(100,C1:D3,2,TRUE)');
   assert.equal(legacyLookups, 'CERCA.VERT(A1;A1:B4;2;FALSO)+CERCA.ORIZZ(100;C1:D3;2;VERO)');
   assert.equal(toOfficeFormula(legacyLookups), 'VLOOKUP(A1,A1:B4,2,FALSE)+HLOOKUP(100,C1:D3,2,TRUE)');
+
+  const lookup = fromOfficeFormula('LOOKUP(25,C1:C3,D1:D3)');
+  assert.equal(lookup, 'CERCA(25;C1:C3;D1:D3)');
+  assert.equal(toOfficeFormula(lookup), 'LOOKUP(25,C1:C3,D1:D3)');
 
   const indexMatch = fromOfficeFormula('INDEX(A1:B4,2,2)+MATCH(25,C1:C3,1)');
   assert.equal(indexMatch, 'INDICE(A1:B4;2;2)+CONFRONTA(25;C1:C3;1)');
