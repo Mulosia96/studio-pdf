@@ -235,6 +235,74 @@ function safePreviewStyles(styleRoot) {
     .join('\n');
 }
 
+function applyDocxSemanticStructure(renderedBody, semanticHtml) {
+  const parsed = new DOMParser().parseFromString(`<div>${semanticHtml}</div>`, 'text/html');
+  const semanticRoot = parsed.body.firstElementChild;
+  const records = [];
+  let nextListId = 0;
+  const collect = (parent) => {
+    for (const node of parent.children) {
+      if (/^H[1-6]$/.test(node.tagName)) records.push({ text: normalizeDocxText(node), tag: node.tagName });
+      else if (node.tagName === 'UL' || node.tagName === 'OL') {
+        const listId = ++nextListId;
+        for (const item of node.children) {
+          if (item.tagName !== 'LI') continue;
+          records.push({ text: normalizeDocxText(item), tag: node.tagName, listId });
+        }
+        collect(node);
+      } else {
+        collect(node);
+      }
+    }
+  };
+  collect(semanticRoot);
+  const recordsByText = new Map();
+  for (const record of records) {
+    if (!record.text) continue;
+    const matches = recordsByText.get(record.text) || [];
+    matches.push(record);
+    recordsByText.set(record.text, matches);
+  }
+
+  let activeList = null;
+  for (const paragraph of renderedBody.querySelectorAll('p')) {
+    if (paragraph.closest('[class*="header"], [class*="footer"]')) continue;
+    const key = normalizeDocxText(paragraph);
+    const record = recordsByText.get(key)?.shift();
+    if (!record) { activeList = null; continue; }
+    if (/^H[1-6]$/.test(record.tag)) {
+      const heading = document.createElement(record.tag.toLowerCase());
+      for (const attribute of paragraph.attributes) heading.setAttribute(attribute.name, attribute.value);
+      heading.innerHTML = paragraph.innerHTML;
+      paragraph.replaceWith(heading);
+      activeList = null;
+      continue;
+    }
+
+    const item = document.createElement('li');
+    for (const attribute of paragraph.attributes) item.setAttribute(attribute.name, attribute.value);
+    item.innerHTML = paragraph.innerHTML;
+    const contiguous = activeList
+      && activeList.tag === record.tag
+      && activeList.listId === record.listId
+      && activeList.parent === paragraph.parentElement
+      && paragraph.previousElementSibling === activeList.element;
+    if (contiguous) {
+      activeList.element.append(item);
+      paragraph.remove();
+    } else {
+      const list = document.createElement(record.tag.toLowerCase());
+      paragraph.replaceWith(list);
+      list.append(item);
+      activeList = { tag: record.tag, listId: record.listId, parent: list.parentElement, element: list };
+    }
+  }
+}
+
+function normalizeDocxText(node) {
+  return (node.innerText || node.textContent || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 function htmlFromText(text) {
   return text.split(/\r?\n/).map((line) => `<p>${line ? line.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') : '<br>'}</p>`).join('');
 }
@@ -273,10 +341,16 @@ async function openBrowserFile(file) {
       if (pageSettings.orientation) ui.orientation.value = pageSettings.orientation;
       if (pageSettings.margins) ui.pageMargins.value = pageSettings.margins;
       $('#docxImportStyle').textContent = safePreviewStyles(renderedStyles);
+      const semanticDocx = await mammoth.convertToHtml({ arrayBuffer: bytes }, { externalFileAccess: false, includeEmbeddedStyleMap: false });
+      if (!semanticDocx.value.trim()) throw new Error('Il documento DOCX non contiene testo convertibile.');
+      applyDocxSemanticStructure(renderedBody, semanticDocx.value);
       ui.paper.classList.add('docx-imported');
       ui.editor.classList.add('docx-imported');
       ui.editor.innerHTML = sanitizeHTML(renderedBody.innerHTML);
-      docxImportWarnings = await inspectDocxRoundTrip(parsedDocx);
+      docxImportWarnings = [...new Set([
+        ...(await inspectDocxRoundTrip(parsedDocx)),
+        ...semanticDocx.messages.map((entry) => entry.message).filter(Boolean)
+      ])];
       syncPrintDecorations();
       ui.editor.focus();
       editorChanged();

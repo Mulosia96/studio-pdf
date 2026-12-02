@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -17,8 +17,9 @@ const originalMarker = "DOCX_ORIGINAL_MARKER";
 const editedMarker = "DOCX_EDITED_MARKER";
 const headingMarker = "DOCX_HEADING_MARKER";
 const listMarker = "DOCX_LIST_ITEM_MARKER";
+const secondListMarker = "DOCX_SECOND_LIST_ITEM_MARKER";
 const tableMarker = "DOCX_TABLE_CELL_MARKER";
-const fixtureImage = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lpgAAAAASUVORK5CYII=", "base64");
+const fixtureImage = await readFile(join(repoRoot, "examples", "Logo_demo.png"));
 const fixture = await Packer.toBuffer(new Document({
   sections: [{ properties: { page: {
     size: { width: 11906, height: 16838, orientation: PageOrientation.LANDSCAPE },
@@ -27,6 +28,7 @@ const fixture = await Packer.toBuffer(new Document({
     new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun(headingMarker)] }),
     new Paragraph({ children: [new TextRun(originalMarker)] }),
     new Paragraph({ text: listMarker, bullet: { level: 0 } }),
+    new Paragraph({ text: secondListMarker, bullet: { level: 0 } }),
     new Paragraph({ children: [new ImageRun({ type: "png", data: fixtureImage, transformation: { width: 24, height: 24 } })] }),
     new Table({ rows: [new TableRow({ children: [new TableCell({ children: [new Paragraph({ children: [new TextRun(tableMarker)] })] })] })] })
   ] }]
@@ -147,6 +149,7 @@ try {
     "  const edited = " + JSON.stringify(editedMarker) + ";",
     "  const heading = " + JSON.stringify(headingMarker) + ";",
     "  const listItem = " + JSON.stringify(listMarker) + ";",
+    "  const secondListItem = " + JSON.stringify(secondListMarker) + ";",
     "  const tableMarker = " + JSON.stringify(tableMarker) + ";",
     "  const launch = document.querySelector('.studio-launch-screen');",
     "  if (launch) launch.hidden = true;",
@@ -155,7 +158,7 @@ try {
     "  const editor = document.querySelector('#editor');",
     "  let imported = false;",
     "  for (let attempt = 0; attempt < 120; attempt++) {",
-    "    imported = editor.innerText.includes(heading) && editor.innerText.includes(original) && editor.innerText.includes(listItem) && editor.innerText.includes(tableMarker) && editor.querySelector('img');",
+    "    imported = editor.innerText.includes(heading) && editor.innerText.includes(original) && editor.innerText.includes(listItem) && editor.innerText.includes(secondListItem) && editor.innerText.includes(tableMarker) && editor.querySelector('img');",
     "    if (imported) break;",
     "    await new Promise(resolve => setTimeout(resolve, 100));",
     "  }",
@@ -173,7 +176,8 @@ try {
     "  if (!changed) throw new Error('Il testo importato non è modificabile nel renderer.');",
     "  editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: edited }));",
     "  const afterEdit = editor.innerText;",
-    "  window.confirm = () => true;",
+    "  window.__docxConfirmCalls = 0;",
+    "  window.confirm = () => { window.__docxConfirmCalls += 1; return true; };",
     "  const nativeClick = HTMLAnchorElement.prototype.click;",
     "  HTMLAnchorElement.prototype.click = function() {",
     "    if (this.download && this.download.toLowerCase().endsWith('.docx')) {",
@@ -194,8 +198,8 @@ try {
     "    await new Promise(resolve => setTimeout(resolve, 100));",
     "  }",
     "  if (window.__docxDownload?.error) throw new Error(window.__docxDownload.error);",
-    "  if (!window.__docxDownload?.base64) throw new Error('Il pulsante Salva DOCX non ha prodotto un file scaricabile.');",
-    "  return { importedText: beforeEdit, afterEdit, pageSize: document.querySelector('#pageSize').value, orientation: document.querySelector('#orientation').value, margins: document.querySelector('#pageMargins').value, fileName: window.__docxDownload.name, docxBase64: window.__docxDownload.base64 };",
+    "  if (!window.__docxDownload?.base64) throw new Error('Il pulsante Salva DOCX non ha prodotto un file scaricabile: ' + JSON.stringify({ download: window.__docxDownload || null, confirmations: window.__docxConfirmCalls, status: document.querySelector('#statusMessage')?.textContent, toast: document.querySelector('#toast')?.textContent, editorText: document.querySelector('#editor')?.innerText.slice(0, 180) }));",
+    "  return { importedText: beforeEdit, afterEdit, confirmationCalls: window.__docxConfirmCalls, pageSize: document.querySelector('#pageSize').value, orientation: document.querySelector('#orientation').value, margins: document.querySelector('#pageMargins').value, fileName: window.__docxDownload.name, docxBase64: window.__docxDownload.base64 };",
     "})()"
   ].join("\n");
 
@@ -205,20 +209,22 @@ try {
   assert.ok(result?.importedText.includes(originalMarker), "Il DOCX deve essere importato nell’editor.");
   assert.ok(result?.importedText.includes(headingMarker), "Il titolo DOCX deve essere importato nell’editor.");
   assert.ok(result?.importedText.includes(listMarker), "L’elenco DOCX deve essere importato nell’editor.");
+  assert.ok(result?.importedText.includes(secondListMarker), "Il secondo elemento DOCX deve essere importato nell’editor.");
   assert.ok(result?.importedText.includes(tableMarker), "La tabella DOCX deve essere importata nell’editor.");
   assert.equal(result?.pageSize, "A4", "Il formato A4 deve essere riconosciuto dal DOCX.");
   assert.equal(result?.orientation, "landscape", "L’orientamento orizzontale deve essere riconosciuto dal DOCX.");
   assert.equal(result?.margins, "narrow", "I margini stretti devono essere riconosciuti dal DOCX.");
   assert.ok(result?.afterEdit.includes(editedMarker), "Il testo importato deve poter essere modificato nell’interfaccia.");
+  assert.equal(result?.confirmationCalls, 1, "L’esportazione DOCX importata deve mostrare l’avviso di conversione.");
   assert.equal(result?.fileName, "docx-ui-fixture.docx", "Il pulsante Salva deve avviare l’export DOCX.");
   const exported = Buffer.from(result.docxBase64, "base64");
   const exportedHtml = await mammoth.convertToHtml({ buffer: exported }, { externalFileAccess: false });
   const extracted = await mammoth.extractRawText({ buffer: exported });
   assert.ok(extracted.value.includes(editedMarker), "Il DOCX esportato deve contenere il testo modificato.");
   assert.ok(exportedHtml.value.includes(headingMarker), "Il titolo deve sopravvivere al round-trip DOCX.");
-  assert.match(exportedHtml.value, /<h1[^>]*>[^<]*DOCX_HEADING_MARKER/, "Il titolo deve mantenere la struttura di intestazione.");
+  assert.ok(/<h1\b[^>]*>[\s\S]*?DOCX_HEADING_MARKER[\s\S]*?<\/h1>/.test(exportedHtml.value), "Il titolo deve mantenere la struttura di intestazione.");
   assert.ok(exportedHtml.value.includes(listMarker), "L’elemento dell’elenco deve sopravvivere al round-trip DOCX.");
-  assert.match(exportedHtml.value, /<ul>[\s\S]*DOCX_LIST_ITEM_MARKER[\s\S]*<\/ul>/, "L’elenco puntato deve restare un elenco DOCX.");
+  assert.ok(/<ul>[\s\S]*DOCX_LIST_ITEM_MARKER[\s\S]*DOCX_SECOND_LIST_ITEM_MARKER[\s\S]*<\/ul>/.test(exportedHtml.value), "Gli elementi puntati adiacenti devono restare nello stesso elenco DOCX.");
   assert.match(exportedHtml.value, /<img\b/, "L’immagine DOCX deve sopravvivere all’esportazione.");
   assert.ok(extracted.value.includes(tableMarker), "La tabella DOCX deve sopravvivere all’export.");
   assert.ok(!extracted.value.includes(originalMarker), "L’export non deve riportare la versione originale.");
@@ -230,6 +236,7 @@ try {
   assert.ok(reopened.text.includes(editedMarker), "Il DOCX esportato deve riaprirsi in Studio con la modifica salvata.");
   assert.ok(reopened.text.includes(headingMarker), "Il titolo DOCX esportato deve riaprirsi in Studio.");
   assert.ok(reopened.text.includes(listMarker), "L’elenco DOCX esportato deve riaprirsi in Studio.");
+  assert.ok(reopened.text.includes(secondListMarker), "Il secondo elemento DOCX esportato deve riaprirsi in Studio.");
   assert.ok(reopened.text.includes(tableMarker), "La tabella DOCX deve riaprirsi in Studio.");
   assert.equal(reopened.pageSize, "A4", "Il formato pagina deve sopravvivere al round-trip UI.");
   assert.equal(reopened.orientation, "landscape", "L’orientamento deve sopravvivere al round-trip UI.");
