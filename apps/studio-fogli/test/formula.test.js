@@ -36,6 +36,26 @@ test('CONFRONTA.X restituisce la posizione e supporta ricerca inversa e approssi
   assert.equal(evaluateFormula('=CONFRONTA.X("Delta";A1:A4)', sheet), '#N/A');
 });
 
+test('CERCA.VERT e CERCA.ORIZZ usano l’ordine degli argomenti Excel e le due modalità di ricerca', () => {
+  assert.equal(evaluateFormula('=CERCA.VERT("Alpha";A1:B4;2;FALSO)', sheet), 200);
+  assert.equal(evaluateFormula('=CERCA.VERT("Gamma";A1:B4;2;FALSO)', sheet), 400);
+  assert.equal(evaluateFormula('=CERCA.VERT("Delta";A1:B4;2;FALSO)', sheet), '#N/A');
+  assert.equal(evaluateFormula('=CERCA.VERT("Delta";A1:B4;2;VERO)', sheet), 100);
+  assert.equal(evaluateFormula('=CERCA.ORIZZ(25;C1:D3;2;FALSO)', sheet), '#N/A');
+  assert.equal(evaluateFormula('=CERCA.ORIZZ(100;C1:D3;2;FALSO)', sheet), 200);
+  assert.equal(evaluateFormula('=CERCA.ORIZZ(25;C1:D3;2;VERO)', sheet), 20);
+  assert.equal(evaluateFormula('=CERCA.VERT("Alpha";A1:B4;3;FALSO)', sheet), '#REF!');
+});
+
+test('SE non valuta il ramo non scelto e le funzioni condizionali supportano caratteri jolly', () => {
+  assert.equal(evaluateFormula('=SE(VERO;7;1/0)', sheet), 7);
+  assert.equal(evaluateFormula('=IF(FALSO;1/0;"ok")', sheet), 'ok');
+  assert.equal(evaluateFormula('=SE(VERO;SE(FALSO;1/0;2);3)', sheet), 2);
+  assert.equal(evaluateFormula('=SE(1/0;2;3)', sheet), '#DIV/0!');
+  assert.equal(evaluateFormula('=CONTA.SE(A1:A4;"B*")', sheet), 2);
+  assert.equal(evaluateFormula('=SOMMA.SE(A1:A4;"B*";B1:B4)', sheet), 400);
+});
+
 test('IFNA e funzioni VAL gestiscono correttamente i valori di errore', () => {
   assert.equal(evaluateFormula('=SE.ND(NON.DISP();"mancante")', sheet), 'mancante');
   assert.equal(evaluateFormula('=VAL.ERRORE(NON.DISP())', sheet), true);
@@ -55,5 +75,9 @@ test('le nuove funzioni conservano i nomi italiani nei calcoli e nei file XLSX',
   const imported = fromOfficeFormula('XLOOKUP(A1,A1:A4,B1:B4,"missing",0,1)+IFNA(NA(),"n/a")');
   assert.equal(imported, 'CERCA.X(A1;A1:A4;B1:B4;"missing";0;1)+SE.ND(NON.DISP();"n/a")');
   assert.equal(toOfficeFormula(imported), 'XLOOKUP(A1,A1:A4,B1:B4,"missing",0,1)+IFNA(NA(),"n/a")');
+
+  const legacyLookups = fromOfficeFormula('VLOOKUP(A1,A1:B4,2,FALSE)+HLOOKUP(100,C1:D3,2,TRUE)');
+  assert.equal(legacyLookups, 'CERCA.VERT(A1;A1:B4;2;FALSO)+CERCA.ORIZZ(100;C1:D3;2;VERO)');
+  assert.equal(toOfficeFormula(legacyLookups), 'VLOOKUP(A1,A1:B4,2,FALSE)+HLOOKUP(100,C1:D3,2,TRUE)');
 });
 
