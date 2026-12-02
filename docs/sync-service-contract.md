@@ -60,6 +60,29 @@ Tutte le chiamate, tranne `GET /healthz`, richiedono `Authorization: Bearer <tok
 
 Le credenziali emesse hanno una durata futura obbligatoria, fino a 366 giorni. `permissions` accetta `drafts:read`, `drafts:write` e `drafts:delete`; `products`, se fornito, limita gli identificativi prodotto. Un permesso mancante o un prodotto fuori allowlist restituisce HTTP 403; token scaduti o revocati restituiscono HTTP 401. L’amministratore crea il token una sola volta e deve consegnarlo all’utente con un canale protetto. Il file `credentials.json` nel data directory contiene hash dei token e metadati, non i token in chiaro. Le credenziali persistono ai riavvii. Le revoche e le nuove credenziali sono applicate senza riavviare il processo. La chiave amministrativa resta statica nell'ambiente del processo: ruotarla richiede la modifica del secret e il riavvio.
 
+Esempio PowerShell per creare un token con accesso di lettura e scrittura a Fogli e Documenti, valido 30 giorni. L’endpoint remoto deve essere servito dietro HTTPS; `http://127.0.0.1:8787` è utile solo nello sviluppo locale.
+
+```powershell
+$serviceUrl = 'http://127.0.0.1:8787'
+$expiry = [DateTimeOffset]::UtcNow.AddDays(30).ToString('o')
+$payload = @{
+  accountId = 'utente-01'
+  permissions = @('drafts:read', 'drafts:write')
+  products = @('fogli', 'documenti')
+  expiresAt = $expiry
+} | ConvertTo-Json -Compress
+$issued = Invoke-RestMethod -Uri "$serviceUrl/v1/admin/credentials" -Method Post `
+  -Headers @{ Authorization = "Bearer $env:STUDIO_SYNC_ADMIN_TOKEN" } `
+  -ContentType 'application/json' -Body $payload
+$issued.credential
+# Copia il valore una sola volta e consegnalo all’utente tramite un canale protetto.
+$issued.token
+
+# Per revocarlo immediatamente:
+Invoke-RestMethod -Uri "$serviceUrl/v1/admin/credentials/$($issued.credential.id)" -Method Delete `
+  -Headers @{ Authorization = "Bearer $env:STUDIO_SYNC_ADMIN_TOKEN" }
+```
+
 I default sono 25 MiB per richiesta, 200 bozze e 512 MiB complessivi per account, oltre a 600 richieste al minuto per account. I limiti sono configurabili con `STUDIO_SYNC_MAX_BODY_BYTES`, `STUDIO_SYNC_MAX_DRAFTS_PER_ACCOUNT`, `STUDIO_SYNC_MAX_ACCOUNT_BYTES` e `STUDIO_SYNC_MAX_REQUESTS_PER_MINUTE`; ogni valore deve essere intero e rispettare i minimi verificati all'avvio, altrimenti il server non parte. I limiti di richiesta o account restituiscono HTTP 413. Il rate limit restituisce HTTP 429 con `Retry-After` e header `X-RateLimit-*`; `/healthz` non consuma la quota. Il server applica CORS solo alle origini allowlist, limita gli identificativi e usa nomi file derivati da hash. I conflitti restituiscono HTTP 409; `PUT` e `DELETE` senza precondizione restituiscono HTTP 428. Quote, rate limit e lock sono per processo; non coordinano istanze multiple.
 
 La cancellazione è immediata e non usa un cestino. Eventuali copie nei backup restano presenti fino alla scadenza della retention del backup.
