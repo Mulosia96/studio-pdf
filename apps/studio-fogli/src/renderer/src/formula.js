@@ -142,6 +142,21 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
       if (!eat(')')) return '#VALUE!';
       return false;
     };
+    const parseIfError = (functionName) => {
+      if (eat(')')) return '#VALUE!';
+      const value = atArgumentEnd() ? null : comparison();
+      if (!eatSeparator()) return '#VALUE!';
+      const shouldCatch = typeof value === 'string' && value.startsWith('#')
+        && (functionName === 'IFERROR' || value === '#N/A');
+      if (shouldCatch) {
+        const fallback = atArgumentEnd() ? null : comparison();
+        if (!eat(')')) return '#VALUE!';
+        return fallback ?? '';
+      }
+      skipArgument();
+      if (!eat(')')) return '#VALUE!';
+      return value ?? '';
+    };
     const expand = (start, end) => {
       const a = parseAddress(start), b = parseAddress(end);
       if (!a || !b) return '#REF!';
@@ -191,7 +206,9 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
           return token.value === 'TRUE' || token.value === 'VERO';
         }
         if (!eat('(')) throw new Error('#NAME?');
-        if (canonicalFunctionName(token.value) === 'IF') return parseIf();
+        const functionName = canonicalFunctionName(token.value);
+        if (functionName === 'IF') return parseIf();
+        if (functionName === 'IFERROR' || functionName === 'IFNA') return parseIfError(functionName);
         const args = [];
         if (!eat(')')) {
           while (true) {
