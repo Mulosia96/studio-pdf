@@ -72,6 +72,71 @@ test('protegge le bozze per account e richiede precondizioni sulle scritture', a
   assert.deepEqual((await listed.json()).items.map((item) => [item.documentId, item.version]), [['draft-1', '2']]);
 });
 
+test('cancella una bozza solo con la versione corrente e isola la cancellazione per account', async (t) => {
+  const { baseUrl } = await withServer(t);
+  const created = await fetch(`${baseUrl}/v1/drafts/fogli/draft-delete`, {
+    method: 'PUT', headers: { ...auth(), 'If-None-Match': '*', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Da cancellare', content: { cells: [['X']] } })
+  });
+  assert.equal(created.status, 200);
+
+  const missingVersion = await fetch(`${baseUrl}/v1/drafts/fogli/draft-delete`, { method: 'DELETE', headers: auth() });
+  assert.equal(missingVersion.status, 428);
+  const staleVersion = await fetch(`${baseUrl}/v1/drafts/fogli/draft-delete`, {
+    method: 'DELETE', headers: { ...auth(), 'If-Match': '"0"' }
+  });
+  assert.equal(staleVersion.status, 409);
+
+  const removed = await fetch(`${baseUrl}/v1/drafts/fogli/draft-delete`, {
+    method: 'DELETE', headers: { ...auth(), 'If-Match': '"1"' }
+  });
+  assert.equal(removed.status, 204);
+  assert.equal(await removed.text(), '');
+
+  const gone = await fetch(`${baseUrl}/v1/drafts/fogli/draft-delete`, { headers: auth() });
+  assert.equal(gone.status, 404);
+  const hidden = await fetch(`${baseUrl}/v1/drafts/fogli/draft-delete`, {
+    headers: auth('bravo-secret-token-6543210987654321')
+  });
+  assert.equal(hidden.status, 404);
+});
+
+test('applica limiti per account a numero di bozze e byte senza perdere la versione precedente', async (t) => {
+  const countLimited = await withServer(t, { maxDraftsPerAccount: 1 });
+  const first = await fetch(`${countLimited.baseUrl}/v1/drafts/fogli/first`, {
+    method: 'PUT', headers: { ...auth(), 'If-None-Match': '*', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Prima', content: { cells: [['A']] } })
+  });
+  assert.equal(first.status, 200);
+  const second = await fetch(`${countLimited.baseUrl}/v1/drafts/fogli/second`, {
+    method: 'PUT', headers: { ...auth(), 'If-None-Match': '*', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Seconda', content: { cells: [['B']] } })
+  });
+  assert.equal(second.status, 413);
+  assert.equal((await second.json()).error, 'account_quota_exceeded');
+  const allowedUpdate = await fetch(`${countLimited.baseUrl}/v1/drafts/fogli/first`, {
+    method: 'PUT', headers: { ...auth(), 'If-Match': '"1"', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Prima aggiornata', content: { cells: [['C']] } })
+  });
+  assert.equal(allowedUpdate.status, 200);
+
+  const byteLimited = await withServer(t, { maxAccountBytes: 1200 });
+  const stored = await fetch(`${byteLimited.baseUrl}/v1/drafts/video/large`, {
+    method: 'PUT', headers: { ...auth(), 'If-None-Match': '*', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Video', content: { payload: 'x'.repeat(800) } })
+  });
+  assert.equal(stored.status, 200);
+  const tooLarge = await fetch(`${byteLimited.baseUrl}/v1/drafts/video/large`, {
+    method: 'PUT', headers: { ...auth(), 'If-Match': '"1"', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Video aggiornato', content: { payload: 'y'.repeat(1600) } })
+  });
+  assert.equal(tooLarge.status, 413);
+  assert.equal((await tooLarge.json()).error, 'account_quota_exceeded');
+  const unchanged = await fetch(`${byteLimited.baseUrl}/v1/drafts/video/large`, { headers: auth() });
+  assert.equal(unchanged.status, 200);
+  assert.equal((await unchanged.json()).version, '1');
+});
+
 test('applica CORS alle origini configurate e rifiuta quelle non autorizzate', async (t) => {
   const { baseUrl } = await withServer(t);
   const allowed = await fetch(`${baseUrl}/v1/drafts/fogli/draft-1`, {
@@ -79,6 +144,7 @@ test('applica CORS alle origini configurate e rifiuta quelle non autorizzate', a
   });
   assert.equal(allowed.status, 204);
   assert.equal(allowed.headers.get('access-control-allow-origin'), 'https://studio.example.test');
+  assert.match(allowed.headers.get('access-control-allow-methods') || '', /DELETE/);
 
   const rejected = await fetch(`${baseUrl}/v1/drafts/fogli/draft-1`, {
     headers: { Origin: 'https://other.example.test', ...auth() }
