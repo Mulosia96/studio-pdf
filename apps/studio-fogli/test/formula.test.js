@@ -93,6 +93,13 @@ test('MATR.SOMMA.PRODOTTO controlla la forma degli intervalli e ignora le voci n
   assert.equal(evaluateFormula('=MATR.SOMMA.PRODOTTO()', data), '#VALUE!');
 });
 
+test('CONTA.NUMERI ignora gli errori, CONTA.VALORI li conta e CONTA.VUOTE continua a contare i vuoti', () => {
+  const data = { cells: { A1: { raw: '=NON.DISP()' }, A3: { raw: 'testo' } } };
+  assert.equal(evaluateFormula('=CONTA.NUMERI(A1:A3)', data), 0);
+  assert.equal(evaluateFormula('=CONTA.VALORI(A1:A3)', data), 2);
+  assert.equal(evaluateFormula('=CONTA.VUOTE(A1:A3)', data), 1);
+});
+
 test('INDICE valida gli indici senza clamping e accetta righe o colonne bidimensionali', () => {
   assert.equal(evaluateFormula('=INDICE(A1:B4;2;2)', sheet), 200);
   assert.equal(evaluateFormula('=INDICE(A1:A4;3)', sheet), 'Beta');

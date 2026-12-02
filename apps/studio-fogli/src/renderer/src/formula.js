@@ -285,7 +285,7 @@ function callFunction(name, args) {
   name = canonicalFunctionName(name);
   const values = flatten(args);
   const error = values.find((value) => typeof value === 'string' && value.startsWith('#'));
-  const errorAwareFunctions = new Set(['IFERROR', 'IFNA', 'ISERROR', 'ISERR', 'ISNA', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL', 'ISNONTEXT']);
+  const errorAwareFunctions = new Set(['IFERROR', 'IFNA', 'ISERROR', 'ISERR', 'ISNA', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL', 'ISNONTEXT', 'COUNT', 'COUNTA', 'COUNTBLANK']);
   if (error && !errorAwareFunctions.has(name)) return error;
   const numbers = values.filter((value) => value !== '' && value != null).map(numberValue).filter(Number.isFinite);
   const range = args[0];
