@@ -9,6 +9,7 @@ import { AlignmentType, Bookmark, Document, ExternalHyperlink, Footer, Header, H
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js';
+import { installDraftSyncUI } from '../../../../../packages/studio-core/src/draft-sync-ui.js';
 
 const $ = (selector) => document.querySelector(selector);
 installProofreading();
@@ -29,6 +30,7 @@ let docxImportWarnings = [];
 let savedRange = null;
 let saveTimer = null;
 let toastTimer = null;
+let draftSyncUI = null;
 
 function notify(message, tone = 'normal') {
   ui.toast.textContent = message;
@@ -164,6 +166,8 @@ async function persistDraft() {
     const record = await draftStore.save(draft, { title: draft.title });
     ui.savedState.textContent = `Salvato sul dispositivo · salvataggio ${record.revision}`;
     ui.savedDot.classList.remove('dirty');
+    draftSyncUI?.notifyLocalSave(record);
+    return record;
   } catch (error) {
     ui.savedState.textContent = error.message || 'Salvataggio locale non riuscito. Esporta una copia.';
   }
@@ -1015,6 +1019,14 @@ installDraftHistoryUI({
   getTitle: () => ui.title.value,
   onRestore: applyHistoryDocumentDraft,
   setStatus
+});
+draftSyncUI = installDraftSyncUI({
+  store: draftStore,
+  product: 'documenti',
+  getDocumentId: () => activeDocumentId,
+  flushLocalSave: async () => { clearTimeout(saveTimer); return persistDraft(); },
+  onDocumentLoaded: applyHistoryDocumentDraft,
+  onStatus: (message) => setStatus(message)
 });
 syncPrintDecorations();
 document.execCommand('styleWithCSS', false, true);
