@@ -1,0 +1,46 @@
+name: Studio Office interoperability checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/studio-documenti/**"
+      - "apps/studio-fogli/**"
+      - "apps/studio-presentazioni/**"
+      - "packages/studio-core/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/studio-office-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/studio-documenti/**"
+      - "apps/studio-fogli/**"
+      - "apps/studio-presentazioni/**"
+      - "packages/studio-core/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/studio-office-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  office-interop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter studio-documenti test
+      - run: pnpm --filter studio-fogli test
+      - run: pnpm --filter studio-presentazioni test
+      - run: pnpm --filter studio-documenti build
+      - run: pnpm --filter studio-fogli build
+      - run: pnpm --filter studio-presentazioni build
