@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -10,7 +11,13 @@ import { fileURLToPath } from 'node:url';
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const appRoot = join(repositoryRoot, 'apps', 'studio-fogli');
 const rendererRoot = resolve(process.env.STUDIO_FOGLI_RENDERER_ROOT || join(appRoot, 'out', 'renderer'));
-const electron = process.env.ELECTRON_BINARY || join(appRoot, 'node_modules', '.bin', 'electron');
+const electronExecutable = process.platform === 'win32' ? 'electron.exe' : 'electron';
+const electronCandidates = [
+  join(appRoot, 'node_modules', 'electron', 'dist', electronExecutable),
+  join(repositoryRoot, 'node_modules', 'electron', 'dist', electronExecutable)
+];
+const electron = process.env.ELECTRON_BINARY || electronCandidates.find(candidate => existsSync(candidate));
+if (!electron) throw new Error(`Electron non trovato. Percorsi controllati: ${electronCandidates.join(', ')}`);
 const smokeTempRoot = resolve(process.env.STUDIO_SMOKE_TMP || tmpdir());
 await mkdir(smokeTempRoot, { recursive: true });
 const userData = await mkdtemp(join(smokeTempRoot, 'studio-offline-shell-smoke-'));
@@ -198,3 +205,4 @@ try {
   await new Promise(resolveClose => server.close(resolveClose));
   await rm(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
 }
+
