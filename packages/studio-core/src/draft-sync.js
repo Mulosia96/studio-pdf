@@ -156,6 +156,7 @@ export function createHttpDraftSyncAdapter({ baseUrl, getAccessToken, fetchImpl 
       ...(body === undefined ? {} : { body: JSON.stringify(body) })
     });
     if (response.status === 404) return null;
+    if (response.status === 204) return { version: responseVersion(response, null) };
     const result = await response.json().catch(() => null);
     if (response.status === 409 || response.status === 412) {
       throw new DraftSyncConflictError('La versione remota è cambiata durante la sincronizzazione.', result?.current || null);
@@ -184,6 +185,18 @@ export function createHttpDraftSyncAdapter({ baseUrl, getAccessToken, fetchImpl 
       });
       if (!result?.version) throw new DraftSyncHttpError(200, 'Il servizio non ha restituito una versione remota.');
       return result;
+    },
+    async delete({ product, documentId, expectedVersion }) {
+      if (expectedVersion == null || !normalizeVersion(expectedVersion)) {
+        throw new Error('La cancellazione remota richiede una versione del contenuto. Aggiorna l’elenco online e riprova.');
+      }
+      const result = await request(`/v1/drafts/${encodeURIComponent(product)}/${encodeURIComponent(documentId)}`, {
+        method: 'DELETE',
+        expectedVersion
+      });
+      return result === null
+        ? { deleted: false, alreadyMissing: true }
+        : { deleted: true, alreadyMissing: false };
     }
   };
 }
@@ -434,5 +447,49 @@ export function createDraftSyncEngine({
     });
   }
 
-  return { enableSync, syncDocument, syncAll, resumePendingRetries, stopRetryScheduler, listRemote, downloadRemote, resolveConflict };
+  async function deleteRemote(documentId, expectedVersion) {
+    if (!documentId) throw new Error('La bozza remota da cancellare è obbligatoria.');
+    const version = normalizeVersion(expectedVersion);
+    if (!version) throw new Error('La cancellazione remota richiede una versione del contenuto. Aggiorna l’elenco online e riprova.');
+    if (typeof remote.delete !== 'function') throw new Error('Il servizio remoto non supporta la cancellazione condizionale.');
+    clearRetry(documentId, { resetAttempt: true });
+    return serialize(documentId, async () => {
+      const local = await store.getDraftRecord(documentId);
+      try {
+        const result = await remote.delete({ product, documentId, expectedVersion: version });
+        if (local) {
+          await store.updateSyncState(documentId, {
+            status: 'local-only',
+            remoteId: null,
+            remoteVersion: null,
+            lastSyncedAt: null,
+            syncedLocalRevision: null,
+            lastError: null,
+            conflict: null
+          });
+        }
+        clearRetry(documentId, { resetAttempt: true });
+        return {
+          status: result?.alreadyMissing ? 'already-missing' : 'deleted',
+          documentId,
+          localPreserved: Boolean(local)
+        };
+      } catch (error) {
+        if (error instanceof DraftSyncConflictError || error?.code === 'DRAFT_SYNC_CONFLICT') {
+          const latest = error.currentRecord || await remote.get({ product, documentId }).catch(() => null);
+          if (local) return markConflict(local, 'remote-changed-during-delete', latest);
+          return {
+            status: 'conflict',
+            documentId,
+            reason: 'remote-changed-during-delete',
+            remoteVersion: normalizeVersion(latest?.version),
+            detectedAt: now()
+          };
+        }
+        throw error;
+      }
+    });
+  }
+
+  return { enableSync, syncDocument, syncAll, resumePendingRetries, stopRetryScheduler, listRemote, downloadRemote, resolveConflict, deleteRemote };
 }

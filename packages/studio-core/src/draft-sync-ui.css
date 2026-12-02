@@ -22,7 +22,11 @@
 .draft-sync-entry div { display: grid; gap: 4px; min-width: 0; }
 .draft-sync-entry strong { overflow: hidden; color: #3c4658; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .draft-sync-entry small { color: #8b95a5; font-size: 9px; }
+.draft-sync-entry .draft-sync-entry-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .draft-sync-entry .button { flex: 0 0 auto; }
+.draft-sync-entry .draft-sync-delete { color: #a33434; }
+.draft-sync-entry .draft-sync-delete:hover:not(:disabled) { background: #fff1f1; }
+.draft-sync-entry .draft-sync-delete:disabled { cursor: not-allowed; opacity: .48; }
 .draft-sync-empty { padding: 9px 2px; color: #8993a3; font-size: 10px; }
 .draft-sync-conflict { border: 1px solid #efd9ae; border-radius: 8px; background: #fffaf0; padding: 12px; }
 .draft-sync-conflict p { margin: 0 0 10px; color: #725923; font-size: 10px; line-height: 1.5; }
@@ -32,4 +36,6 @@
   .draft-sync-dialog { max-height: 92vh; }
   .draft-sync-panel { padding: 18px; }
   .draft-sync-actions .button { flex: 1 1 140px; }
+  .draft-sync-entry { align-items: flex-start; flex-direction: column; }
+  .draft-sync-entry .draft-sync-entry-actions { width: 100%; justify-content: flex-start; }
 }

@@ -198,7 +198,17 @@ export function installDraftSyncUI({
         download.className = 'button quiet';
         download.textContent = 'Scarica e apri';
         download.addEventListener('click', () => downloadRemote(String(item.documentId)));
-        row.append(details, download);
+        const actions = document.createElement('div');
+        actions.className = 'draft-sync-entry-actions';
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'button quiet draft-sync-delete';
+        remove.textContent = 'Elimina online';
+        remove.disabled = item.version == null || String(item.version).trim() === '';
+        remove.setAttribute('aria-label', `Elimina online ${item.title || 'bozza senza titolo'}`);
+        remove.addEventListener('click', () => deleteRemote(String(item.documentId)));
+        actions.append(download, remove);
+        row.append(details, actions);
         remoteList.append(row);
       }
     } catch (error) {
@@ -220,6 +230,30 @@ export function installDraftSyncUI({
       }
     } catch (error) {
       showState(error.message || 'Download non riuscito.', 'error');
+    }
+  }
+
+  async function deleteRemote(documentId) {
+    const item = remoteItems.get(documentId);
+    if (!engine || !item || item.version == null || String(item.version).trim() === '') return;
+    const title = item.title || 'Senza titolo';
+    if (!window.confirm(`Eliminare definitivamente la copia online “${title}”? La copia locale sul dispositivo resterà intatta.`)) return;
+    try {
+      showState('Eliminazione della copia online…');
+      const result = await engine.deleteRemote(documentId, item.version);
+      if (result.status === 'conflict') {
+        showResult(result);
+        await refreshRemoteDrafts();
+        return;
+      }
+      showState(result.status === 'already-missing'
+        ? 'La copia online era già assente. La copia locale resta sul dispositivo.'
+        : result.localPreserved
+          ? 'Copia online eliminata. La copia locale resta sul dispositivo.'
+          : 'Copia online eliminata.', 'success');
+      await refreshRemoteDrafts();
+    } catch (error) {
+      showState(error.message || 'Impossibile eliminare la copia online.', 'error');
     }
   }
 

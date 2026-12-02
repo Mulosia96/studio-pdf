@@ -74,6 +74,17 @@ function makeRemote() {
       };
       records.set(key, record);
       return copy({ remoteId: record.remoteId, documentId: record.documentId, version, updatedAt: record.updatedAt });
+    },
+    async delete(input) {
+      calls.push({ method: 'delete', ...input });
+      const key = keyOf(input);
+      const current = records.get(key);
+      if (!current) return { deleted: false, alreadyMissing: true };
+      if (current.version !== String(input.expectedVersion)) {
+        throw new DraftSyncConflictError('Versione remota cambiata.', copy(current));
+      }
+      records.delete(key);
+      return { deleted: true, alreadyMissing: false };
     }
   };
 }
@@ -251,6 +262,63 @@ test('l’API HTTP usa bearer token e versioni ETag condizionali', async () => {
   assert.throws(() => createHttpDraftSyncAdapter({ baseUrl: 'http://sync.example.test', getAccessToken: async () => 'x' }), /HTTPS/);
 });
 
+test('l’API HTTP elimina con If-Match, accetta 204 e considera 404 già eliminato', async () => {
+  const calls = [];
+  const responses = [new Response(null, { status: 204 }), new Response(JSON.stringify({ error: 'not_found' }), { status: 404 })];
+  const adapter = createHttpDraftSyncAdapter({
+    baseUrl: 'https://sync.example.test',
+    getAccessToken: async () => 'token-delete',
+    fetchImpl: async (url, options) => { calls.push({ url: String(url), options }); return responses.shift(); }
+  });
+
+  assert.deepEqual(await adapter.delete({ product: 'fogli', documentId: 'draft-delete', expectedVersion: '7' }), { deleted: true, alreadyMissing: false });
+  assert.equal(calls[0].options.method, 'DELETE');
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer token-delete');
+  assert.equal(calls[0].options.headers['If-Match'], '"7"');
+  assert.deepEqual(await adapter.delete({ product: 'fogli', documentId: 'draft-delete', expectedVersion: '7' }), { deleted: false, alreadyMissing: true });
+  await assert.rejects(() => adapter.delete({ product: 'fogli', documentId: 'draft-delete' }), /versione del contenuto/);
+});
+
+test('cancella la copia remota mantenendo la bozza locale e senza riattivare l’upload', async () => {
+  const store = createLocalDraftStore({ product: 'fogli' });
+  const remote = makeRemote();
+  const retryClock = makeRetryClock();
+  const engine = createDraftSyncEngine({ product: 'fogli', store, remote, retry: { setTimeout: retryClock.setTimeout, clearTimeout: retryClock.clearTimeout } });
+  await store.save({ documentId: 'draft-delete', cells: [['Totale', 125]] }, { title: 'Bilancio' });
+  await engine.enableSync('draft-delete');
+  assert.equal((await engine.syncDocument('draft-delete')).status, 'synced');
+
+  const deleted = await engine.deleteRemote('draft-delete', '1');
+  assert.deepEqual(deleted, { status: 'deleted', documentId: 'draft-delete', localPreserved: true });
+  assert.deepEqual((await store.load('draft-delete')).cells, [['Totale', 125]]);
+  const local = await store.getDraftRecord('draft-delete');
+  assert.equal(local.sync.status, 'local-only');
+  assert.equal(local.sync.remoteVersion, null);
+  assert.equal(local.sync.remoteId, null);
+  assert.equal((await engine.syncAll()).length, 0);
+
+  assert.deepEqual(await engine.deleteRemote('draft-delete', '1'), { status: 'already-missing', documentId: 'draft-delete', localPreserved: true });
+  await assert.rejects(() => engine.deleteRemote('draft-delete'), /versione del contenuto/);
+  engine.stopRetryScheduler();
+});
+
+test('una modifica remota concorrente impedisce la cancellazione e viene segnalata come conflitto', async () => {
+  const store = createLocalDraftStore({ product: 'documenti' });
+  const remote = makeRemote();
+  const engine = createDraftSyncEngine({ product: 'documenti', store, remote });
+  await store.save({ documentId: 'draft-delete-conflict', body: 'Locale' });
+  await engine.enableSync('draft-delete-conflict');
+  await engine.syncDocument('draft-delete-conflict');
+  await remote.put({ product: 'documenti', documentId: 'draft-delete-conflict', title: 'Aggiornata', content: { body: 'Remota' }, expectedVersion: '1' });
+
+  const result = await engine.deleteRemote('draft-delete-conflict', '1');
+  assert.equal(result.status, 'conflict');
+  assert.equal(result.reason, 'remote-changed-during-delete');
+  assert.equal(result.remoteVersion, '2');
+  assert.equal((await store.getDraftRecord('draft-delete-conflict')).sync.status, 'conflict');
+  assert.equal((await remote.get({ product: 'documenti', documentId: 'draft-delete-conflict' })).version, '2');
+});
+
 test('mantiene in coda gli errori temporanei e ferma quelli permanenti finché i dati cambiano', async () => {
   const store = createLocalDraftStore({ product: 'documenti' });
   const remote = makeRemote();
@@ -352,6 +420,12 @@ test('sincronizza via HTTP reale con il server self-hosted e scarica su un altro
   const secondStore = createLocalDraftStore({ product: 'fogli' });
   const secondEngine = createDraftSyncEngine({ product: 'fogli', store: secondStore, remote });
   assert.equal((await secondEngine.downloadRemote('cross-device')).status, 'downloaded');
+  assert.deepEqual((await secondStore.load('cross-device')).cells, [['Totale', 125]]);
+
+  assert.deepEqual(await firstEngine.deleteRemote('cross-device', '1'), { status: 'deleted', documentId: 'cross-device', localPreserved: true });
+  assert.equal(await remote.get({ product: 'fogli', documentId: 'cross-device' }), null);
+  assert.equal((await remote.list({ product: 'fogli' })).length, 0);
+  assert.deepEqual((await firstStore.load('cross-device')).cells, [['Totale', 125]]);
   assert.deepEqual((await secondStore.load('cross-device')).cells, [['Totale', 125]]);
 });
 
