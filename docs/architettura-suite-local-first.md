@@ -15,11 +15,12 @@ Studio deve offrire strumenti desktop per Windows e macOS e una modalità web pe
 - API per riprendere la bozza attiva ed elencare quelle recenti.
 - registrazione del service worker nel browser web e cache locale della shell, manifest e risorse statiche della singola app; l'helper evita Electron e contesti non sicuri.
 - correzione ortografica per i campi di scrittura tramite il dizionario italiano del browser o del sistema operativo;
+- nei renderer Electron abilita il correttore locale, configura i dizionari italiani disponibili su Windows/Linux e fornisce i suggerimenti dal menu contestuale;
 - componente condiviso per tutorial accessibili, con passaggi inseriti come testo semplice.
 
 Il servizio condiviso è integrato in Studio Documenti, Fogli, Immagini, Presentazioni, Social e Video. Studio Spazio mantiene un archivio IndexedDB proprio, con struttura specifica per note, attività e calendario. Studio PDF non è stato modificato in questa fase, come richiesto. I file sorgente continuano a essere aperti e esportati dagli adattatori dei singoli prodotti.
 
-Il controllo ortografico condiviso copre Documenti, Fogli, Immagini, Presentazioni, Social, Video e Spazio; la barra delle formule di Fogli è esclusa. Le app hanno tutorial specifici e Spazio ha ora una guida rapida dedicata. Il dizionario e i suggerimenti dipendono dalle impostazioni locali del browser o del sistema operativo e non correggono il testo automaticamente.
+Il controllo ortografico condiviso copre Documenti, Fogli, Immagini, Presentazioni, Social, Video e Spazio; la barra delle formule di Fogli è esclusa. Le app hanno tutorial specifici e Spazio ha ora una guida rapida dedicata. Il dizionario e i suggerimenti dipendono dalle impostazioni locali del browser o del sistema operativo e non correggono il testo automaticamente. macOS usa il correttore nativo; su Windows/Linux Electron può scaricare un dizionario Hunspell dal CDN Chromium se non è già presente. I dati digitati restano locali.
 
 Per file binari di grandi dimensioni, IndexedDB è la strada preferita. Il ripiego localStorage ha limiti di capacità: il prodotto deve mostrare un errore di salvataggio e mantenere disponibile l'esportazione manuale del progetto. Ogni prodotto conserva le proprie bozze: non c'è ancora un elenco unico di file tra le applicazioni o tra dispositivi.
 

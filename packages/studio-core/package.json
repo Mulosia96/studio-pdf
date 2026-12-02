@@ -9,6 +9,8 @@
   "exports": {
     "./local-drafts": "./src/local-draft-store.js",
     "./proofreading": "./src/proofreading.js",
-    "./tutorial": "./src/tutorial.js"
+    "./tutorial": "./src/tutorial.js",
+    "./electron-spellchecker": "./src/electron-spellchecker.js"
   }
 }
+
