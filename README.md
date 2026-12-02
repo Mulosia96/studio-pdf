@@ -32,6 +32,8 @@ Prototipo desktop locale, in italiano, per Windows e macOS. La prima release val
 - Modifica del testo già presente: la scansione automatica rende le righe selezionabili anche quando il PDF usa una struttura non comune o contiene pagine scansionate.
 - Inserimento di PNG, JPEG, GIF, WebP, BMP, SVG, AVIF, TIFF e HEIC/HEIF, convertiti localmente in un formato compatibile con PDF.
 - Esportazione con finestra di dialogo del sistema operativo e nome di copia proposto.
+- Salvataggio automatico locale della bozza, riapertura dell'ultimo PDF e cronologia delle versioni sul dispositivo.
+- Sincronizzazione remota facoltativa tramite un server Studio Sync configurato dall’utente; il PDF completo viene caricato solo dopo opt-in esplicito.
 - Elaborazione dei documenti in locale; OCR e modelli italiano/inglese sono inclusi nell’app e non richiedono un servizio cloud.
 
 ## Avvio in sviluppo
@@ -65,6 +67,7 @@ La specifica di prodotto iniziale è disponibile in [`docs/Specifiche_prodotto_E
 - Se si sceglie manualmente il percorso di un file esistente, il sistema operativo può chiedere conferma prima di sostituirlo; i PDF aperti dal selettore file vengono inoltre bloccati come destinazione di esportazione.
 - Il motore di annotazione usa i font PDF standard: caratteri fuori dal set Latin occidentale possono non essere esportabili.
 - I pacchetti per Windows e macOS devono ancora essere provati su macchine native e firmati prima di una distribuzione agli utenti.
+- La sincronizzazione remota è un prototipo self-hosted: usa un token amministrativo temporaneo e non offre account gestiti o cifratura applicativa. Non collegare server non fidati e non sincronizzare dati riservati.
 
 ## Prossime tappe raccomandate
 

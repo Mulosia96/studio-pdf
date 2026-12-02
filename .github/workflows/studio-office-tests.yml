@@ -1,1 +1,94 @@
-.github/workflows/studio-office-tests.yml
+name: Studio Office interoperability checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "test/**"
+      - "examples/**"
+      - "package.json"
+      - "electron.vite.config.mjs"
+      - "scripts/prepare-ocr-assets.mjs"
+      - "scripts/prepare-offline-shell.mjs"
+      - "apps/studio-documenti/**"
+      - "apps/studio-documenti/scripts/docx-ui-roundtrip-smoke.mjs"
+      - "apps/studio-fogli/**"
+      - "apps/studio-fogli/scripts/xlsx-ui-roundtrip-smoke.mjs"
+      - "apps/studio-presentazioni/**"
+      - "apps/studio-presentazioni/scripts/pptx-ui-roundtrip-smoke.mjs"
+      - "apps/studio-video/**"
+      - "apps/studio-immagini/**"
+      - "apps/studio-social/**"
+      - "services/studio-sync-server/**"
+      - "packages/studio-core/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/**"
+      - ".github/workflows/studio-office-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "test/**"
+      - "examples/**"
+      - "package.json"
+      - "electron.vite.config.mjs"
+      - "scripts/prepare-ocr-assets.mjs"
+      - "scripts/prepare-offline-shell.mjs"
+      - "apps/studio-documenti/**"
+      - "apps/studio-documenti/scripts/docx-ui-roundtrip-smoke.mjs"
+      - "apps/studio-fogli/**"
+      - "apps/studio-fogli/scripts/xlsx-ui-roundtrip-smoke.mjs"
+      - "apps/studio-presentazioni/**"
+      - "apps/studio-presentazioni/scripts/pptx-ui-roundtrip-smoke.mjs"
+      - "apps/studio-video/**"
+      - "apps/studio-immagini/**"
+      - "apps/studio-social/**"
+      - "services/studio-sync-server/**"
+      - "packages/studio-core/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/**"
+      - ".github/workflows/studio-office-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  office-interop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter studio-pdf test
+      - run: pnpm --filter @studio/core test
+      - run: xvfb-run -a node packages/studio-core/scripts/indexeddb-real-browser-smoke.mjs
+      - run: pnpm --filter studio-documenti test
+      - run: pnpm --filter studio-fogli test
+      - run: pnpm --filter studio-presentazioni test
+      - run: pnpm --filter studio-video test
+      - run: pnpm --filter studio-immagini test
+      - run: pnpm --filter studio-social test
+      - run: node --test services/studio-sync-server/test/*.test.js
+      - run: pnpm --filter studio-pdf build
+      - run: pnpm --filter studio-documenti build
+      - run: xvfb-run -a node apps/studio-documenti/scripts/docx-ui-roundtrip-smoke.mjs
+      - run: xvfb-run -a node apps/studio-documenti/scripts/storage-error-ui-smoke.mjs
+      - run: pnpm --filter studio-fogli build
+      - run: xvfb-run -a node packages/studio-core/scripts/offline-shell-browser-smoke.mjs
+      - run: xvfb-run -a node apps/studio-fogli/scripts/xlsx-ui-roundtrip-smoke.mjs
+      - run: xvfb-run -a node apps/studio-fogli/scripts/storage-error-ui-smoke.mjs
+      - run: pnpm --filter studio-presentazioni build
+      - run: xvfb-run -a node apps/studio-presentazioni/scripts/pptx-ui-roundtrip-smoke.mjs
+      - run: xvfb-run -a node apps/studio-presentazioni/scripts/storage-error-ui-smoke.mjs
+      - run: pnpm --filter studio-video build
+      - run: pnpm --filter studio-immagini build
+      - run: pnpm --filter studio-social build

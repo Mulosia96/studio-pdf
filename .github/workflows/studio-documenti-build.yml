@@ -19,4 +19,3 @@ jobs:
       - run: pnpm install --no-frozen-lockfile
       - run: node --test apps/studio-documenti/test/docx-roundtrip.test.js
       - run: pnpm --filter studio-documenti build
-

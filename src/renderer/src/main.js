@@ -4,9 +4,14 @@ import { decodePDFRawStream, degrees, PDFArray, PDFDocument, PDFName, rgb, Stand
 import { createWorker } from 'tesseract.js'
 import demoPdfUrl from '../../../examples/Documento_demo.pdf?url'
 import { installTutorial } from './tutorial.js'
+import { deserializePdfDraft, serializePdfDraft } from './pdf-draft.js'
 import './style.css'
 import '../../../packages/studio-core/src/studio-ui.css'
+import '../../../packages/studio-core/src/draft-sync-ui.css'
 import { installLaunchScreen } from '../../../packages/studio-core/src/launch-screen.js'
+import { createLocalDraftStore } from '../../../packages/studio-core/src/local-draft-store.js'
+import { installDraftHistoryUI } from '../../../packages/studio-core/src/draft-history-ui.js'
+import { installDraftSyncUI } from '../../../packages/studio-core/src/draft-sync-ui.js'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
@@ -61,8 +66,16 @@ const state = {
   heicDecoderPromise: null,
   renderToken: 0,
   thumbObserver: null,
-  fileDialogReplace: false
+  fileDialogReplace: false,
+  restoringDraft: false
 }
+
+const draftStore = createLocalDraftStore({ product: 'pdf' })
+let activeDocumentId = null
+let draftSaveTimer = null
+let draftSyncUI = null
+let documentLaunch = null
+let draftSaveErrorShown = false
 
 function pageKey(item) {
   return `${item.sourceIndex}:${item.pageNumber}`
@@ -78,6 +91,80 @@ function showToast(message, duration = 3200) {
   els.toast.textContent = message
   els.toast.classList.add('is-visible')
   state.toastTimer = window.setTimeout(() => els.toast.classList.remove('is-visible'), duration)
+}
+
+function currentDraftTitle() {
+  return state.sources.length === 1 ? state.sources[0].name : state.sources.length ? `${state.sources.length} PDF uniti` : 'Documento PDF'
+}
+
+async function persistPdfDraft() {
+  if (state.restoringDraft || (!state.pageOrder.length && !activeDocumentId)) return null
+  activeDocumentId ||= crypto.randomUUID()
+  const content = serializePdfDraft({
+    documentId: activeDocumentId,
+    title: currentDraftTitle(),
+    sources: state.sources,
+    pageOrder: state.pageOrder,
+    annotations: state.annotations,
+    textEdits: state.textEdits,
+    images: state.images,
+    activeIndex: state.activeIndex
+  })
+  const record = await draftStore.save(content, { title: content.title })
+  draftSaveErrorShown = false
+  draftSyncUI?.notifyLocalSave(record)
+  if (!state.scanStatus) setStatus(`Bozza salvata sul dispositivo · revisione ${record.revision}`)
+  return record
+}
+
+function schedulePdfDraftSave() {
+  if (state.restoringDraft || (!state.pageOrder.length && !activeDocumentId)) return
+  window.clearTimeout(draftSaveTimer)
+  draftSaveTimer = window.setTimeout(() => {
+    persistPdfDraft().catch((error) => {
+      console.error('Unable to save local PDF draft', error)
+      if (!draftSaveErrorShown) showToast(error.message || 'Salvataggio locale non riuscito. Esporta una copia del PDF.')
+      draftSaveErrorShown = true
+    })
+  }, 650)
+}
+
+async function restorePdfDraft(draft) {
+  const saved = deserializePdfDraft(draft)
+  const preparedSources = []
+  try {
+    for (const source of saved.sources) preparedSources.push(await sourceFromBytes(source.name, source.bytes))
+    for (const item of saved.pageOrder) {
+      if (item.pageNumber > preparedSources[item.sourceIndex]?.pdf.numPages) throw new Error('La bozza PDF fa riferimento a una pagina non disponibile.')
+    }
+  } catch (error) {
+    for (const source of preparedSources) {
+      try { source.loadingTask?.destroy() } catch { /* Il documento non è stato applicato. */ }
+    }
+    throw error
+  }
+
+  state.restoringDraft = true
+  try {
+    resetDocument()
+    state.sources = preparedSources
+    state.pageOrder = saved.pageOrder
+    state.annotations = new Map(saved.annotations)
+    state.textEdits = new Map(saved.textEdits)
+    state.images = new Map(saved.images.map(([key, images]) => [key, images.map((image) => ({
+      ...image,
+      previewUrl: URL.createObjectURL(new Blob([image.bytes], { type: image.mimeType }))
+    }))]))
+    state.activeIndex = Math.min(saved.activeIndex, Math.max(0, state.pageOrder.length - 1))
+    activeDocumentId = saved.documentId
+    renderPageList()
+    updateDocumentChrome()
+    if (state.pageOrder.length) await renderCurrentPage()
+    scheduleAutomaticTextScan(preparedSources.map((source, sourceIndex) => ({ source, sourceIndex })), state.sessionId)
+  } finally {
+    state.restoringDraft = false
+  }
+  return state.pageOrder.length > 0
 }
 
 function setButtonsEnabled(enabled) {
@@ -114,6 +201,8 @@ function updateDocumentChrome() {
 }
 
 function resetDocument() {
+  window.clearTimeout(draftSaveTimer)
+  draftSaveTimer = null
   state.sessionId += 1
   state.scanStatus = ''
   if (state.thumbObserver) state.thumbObserver.disconnect()
@@ -170,7 +259,10 @@ async function createBlankPdf() {
 }
 
 async function addFiles(files, replace = false) {
-  if (replace) resetDocument()
+  if (replace) {
+    resetDocument()
+    activeDocumentId = null
+  }
   const sessionId = state.sessionId
   let added = 0
   let failed = 0
@@ -211,6 +303,7 @@ async function addFiles(files, replace = false) {
   updateDocumentChrome()
   await renderCurrentPage()
   scheduleAutomaticTextScan(newSources, sessionId)
+  schedulePdfDraftSave()
   if (failed) showToast(`${added} PDF aperti. Alcuni file non erano leggibili.`)
 }
 
@@ -388,6 +481,7 @@ function installMovableControl(element, target, item, geometry, onClick) {
       if (start.moved) {
         suppressClick = true
         renderAnnotations(item)
+        schedulePdfDraftSave()
         window.setTimeout(() => { suppressClick = false }, 0)
       }
     }
@@ -683,6 +777,7 @@ function movePage(from, to) {
   renderPageList()
   updateDocumentChrome()
   renderCurrentPage()
+  schedulePdfDraftSave()
 }
 
 function rotateCurrentPage() {
@@ -691,6 +786,7 @@ function rotateCurrentPage() {
   item.rotation = (item.rotation + 90) % 360
   renderPageList()
   renderCurrentPage()
+  schedulePdfDraftSave()
 }
 
 function deleteCurrentPage() {
@@ -708,6 +804,7 @@ function deleteCurrentPage() {
   updateDocumentChrome()
   if (state.pageOrder.length) renderCurrentPage()
   else resetDocument()
+  schedulePdfDraftSave()
 }
 
 function closePanels() {
@@ -1246,6 +1343,7 @@ function addPendingImageAtPoint(event) {
   state.pendingImage = null
   closePanels()
   renderAnnotations(item)
+  schedulePdfDraftSave()
   showToast('Immagine inserita. Trascinala per spostarla o usa l’angolo per ridimensionarla.')
 }
 
@@ -1261,6 +1359,7 @@ function installImageControls(wrapper, image, item) {
     const [removed] = images.splice(index, 1)
     URL.revokeObjectURL(removed.previewUrl)
     renderAnnotations(item)
+    schedulePdfDraftSave()
     showToast('Immagine rimossa dalla copia.')
   })
 
@@ -1308,6 +1407,7 @@ function installImageControls(wrapper, image, item) {
       wrapper.removeEventListener('pointermove', move)
       wrapper.removeEventListener('pointerup', finish)
       wrapper.removeEventListener('pointercancel', finish)
+      schedulePdfDraftSave()
     }
     wrapper.addEventListener('pointermove', move)
     wrapper.addEventListener('pointerup', finish, { once: true })
@@ -1511,6 +1611,7 @@ function placeAnnotation() {
     state.textEdits.set(key, list)
     closePanels()
     renderAnnotations(item)
+    schedulePdfDraftSave()
     showToast(saved.replacesText ? 'Testo sostituito nella copia PDF.' : 'Testo aggiunto alla copia PDF.')
     return
   }
@@ -1531,6 +1632,7 @@ function placeAnnotation() {
   state.annotations.set(key, list)
   closePanels()
   renderAnnotations(item)
+  schedulePdfDraftSave()
   showToast(kind === 'signature' ? 'Firma digitata aggiunta alla copia.' : 'Nota aggiunta alla copia.')
 }
 
@@ -1857,19 +1959,73 @@ function installEvents() {
 
 installEvents()
 updateDocumentChrome()
-installLaunchScreen({
+
+let recentPdfDraft = null
+try {
+  recentPdfDraft = await draftStore.loadActive(null)
+  if (recentPdfDraft?.sources?.length) await restorePdfDraft(recentPdfDraft)
+} catch (error) {
+  console.error('Unable to restore the local PDF draft', error)
+  showToast(error.message || 'Non è stato possibile riaprire la bozza PDF locale.')
+}
+
+installDraftHistoryUI({
+  store: draftStore,
+  productLabel: 'PDF',
+  getDocumentId: () => activeDocumentId,
+  getTitle: currentDraftTitle,
+  onRestore: restorePdfDraft,
+  setStatus
+})
+
+draftSyncUI = installDraftSyncUI({
+  store: draftStore,
+  product: 'pdf',
+  getDocumentId: () => activeDocumentId,
+  toolbarSelector: '.topbar-actions',
+  beforeSelector: '#openButton',
+  buttonClass: 'button button-quiet',
+  onlineHeading: 'BOZZE PDF ONLINE',
+  descriptionText: 'I PDF e i relativi allegati restano sul dispositivo finché non scegli di sincronizzarli. Usa solo un server che controlli: i file potrebbero contenere dati riservati.',
+  currentActionText: 'Abilita e sincronizza questo PDF',
+  syncAllText: 'Sincronizza i PDF abilitati',
+  flushLocalSave: async () => {
+    window.clearTimeout(draftSaveTimer)
+    draftSaveTimer = null
+    return persistPdfDraft()
+  },
+  beforeDocumentLoaded: async () => !state.pageOrder.length || window.confirm('Aprire la copia PDF online sostituendo il documento attuale? Le modifiche locali non salvate potrebbero andare perse.'),
+  onDocumentLoaded: (loaded) => {
+    void restorePdfDraft(loaded).then(() => documentLaunch?.close()).catch((error) => showToast(error.message || 'Impossibile aprire la copia PDF online.'))
+  },
+  onStatus: (message) => setStatus(message)
+})
+
+documentLaunch = installLaunchScreen({
   id: 'pdf',
   title: 'Da dove vuoi iniziare?',
-  description: 'Apri un PDF, prova gli strumenti su un documento dimostrativo o crea una pagina vuota.',
+  description: 'I documenti si salvano in locale. Scegli un file, riprendi una bozza o prova gli strumenti.',
   actions: [
-    { title: 'Apri un PDF', description: 'Carica un documento dal dispositivo', icon: '↑', primary: true, run: () => chooseFiles(true) },
+    { title: 'Apri un PDF', description: 'Carica un documento dal dispositivo', icon: '↑', primary: true, run: async () => { await chooseFiles(true); return state.pageOrder.length > 0 } },
+    ...(recentPdfDraft?.sources?.length ? [{ title: 'Riprendi la bozza locale', description: recentPdfDraft.title || 'Apri il documento salvato su questo dispositivo', icon: '↻', run: () => restorePdfDraft(recentPdfDraft) }] : []),
     { title: 'Prova la demo', description: 'Esplora note, firma e strumenti PDF', icon: '✦', run: openDemoPdf },
     { title: 'PDF vuoto', description: 'Crea un nuovo documento A4', icon: '+', run: createBlankPdf }
-  ]
+  ],
+  onResume: async () => {
+    if (state.pageOrder.length) return true
+    const latest = await draftStore.loadActive(null)
+    return latest?.sources?.length ? restorePdfDraft(latest) : true
+  }
 })
 installTutorial('Studio PDF', [
   'Apri un PDF oppure carica il documento demo; le pagine compaiono nella colonna a sinistra.',
   'Quando si apre un file, Studio PDF analizza il testo e avvia l’OCR sulle pagine scansionate. La scansione continua in background.',
   'Usa Cerca, Nota, Modifica testo, Inserisci immagine o Firma. Per spostare un elemento trascinalo nella pagina.',
-  'Prima di chiudere, scegli Esporta copia per applicare le modifiche al nuovo PDF.'
+  'La bozza viene salvata in locale. Esporta copia per creare il nuovo PDF; la sincronizzazione online è facoltativa e richiede un server configurato.'
 ])
+
+window.addEventListener('pagehide', () => {
+  window.clearTimeout(draftSaveTimer)
+  draftSaveTimer = null
+  void persistPdfDraft().catch((error) => console.error('Unable to save the local PDF draft before closing', error))
+})

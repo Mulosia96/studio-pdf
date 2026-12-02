@@ -12,6 +12,7 @@
   "scripts": {
     "dev": "node scripts/prepare-ocr-assets.mjs && node scripts/prepare-offline-shell.mjs pdf && electron-vite dev",
     "build": "node scripts/prepare-ocr-assets.mjs && node scripts/prepare-offline-shell.mjs pdf && electron-vite build",
+    "test": "node --test test/pdf-draft.test.js",
     "smoke:indexeddb": "electron scripts/electron-indexeddb-smoke",
     "dist:win": "pnpm run build && electron-builder --win nsis --publish never",
     "dist:mac": "pnpm run build && electron-builder --mac dmg zip --publish never"

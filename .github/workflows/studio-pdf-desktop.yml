@@ -7,10 +7,11 @@ on:
       - 'src/**'
       - 'scripts/**'
       - 'assets/**'
+      - 'test/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
-      - 'electron.vite.config.js'
+      - 'electron.vite.config.mjs'
       - '.github/workflows/studio-pdf-desktop.yml'
   workflow_dispatch:
 
