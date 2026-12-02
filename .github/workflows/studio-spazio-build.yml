@@ -34,3 +34,4 @@ jobs:
       - run: pnpm install --no-frozen-lockfile
       - run: pnpm --filter studio-spazio test
       - run: pnpm --filter studio-spazio build
+      - run: xvfb-run -a node apps/studio-spazio/test/history-browser-smoke.mjs
