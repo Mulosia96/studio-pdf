@@ -8,6 +8,7 @@
   },
   "exports": {
     "./local-drafts": "./src/local-draft-store.js",
-    "./proofreading": "./src/proofreading.js"
+    "./proofreading": "./src/proofreading.js",
+    "./tutorial": "./src/tutorial.js"
   }
 }

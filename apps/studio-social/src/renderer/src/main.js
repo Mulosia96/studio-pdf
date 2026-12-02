@@ -5,7 +5,7 @@ import { createLocalDraftStore } from '../../../../../packages/studio-core/src/l
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js'
 import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js'
 import { escapeCsvCell, escapeIcsText, parseCsv } from './social-data.js'
-import { installTutorial } from '../../../../../apps/studio-fogli/src/renderer/src/tutorial.js'
+import { installTutorial } from '../../../../../packages/studio-core/src/tutorial.js'
 
 const $ = (selector, root = document) => root.querySelector(selector)
 const $ = (selector, root = document) => [...root.querySelectorAll(selector)]
