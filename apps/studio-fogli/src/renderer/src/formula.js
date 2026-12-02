@@ -30,8 +30,9 @@ export const FUNCTION_NAMES_IT = Object.freeze({
   SUM: 'SOMMA', PRODUCT: 'PRODOTTO', AVERAGE: 'MEDIA', COUNT: 'CONTA.NUMERI', COUNTA: 'CONTA.VALORI', COUNTBLANK: 'CONTA.VUOTE',
   MIN: 'MIN', MAX: 'MAX', MEDIAN: 'MEDIANA', LARGE: 'GRANDE', SMALL: 'PICCOLO', COUNTIF: 'CONTA.SE', COUNTIFS: 'CONTA.PIÙ.SE',
   SUMIF: 'SOMMA.SE', SUMIFS: 'SOMMA.PIÙ.SE', AVERAGEIF: 'MEDIA.SE', MAXIFS: 'MAX.PIÙ.SE', MINIFS: 'MIN.PIÙ.SE', SUMPRODUCT: 'MATR.SOMMA.PRODOTTO',
-  IF: 'SE', IFERROR: 'SE.ERRORE', AND: 'E', OR: 'O', NOT: 'NON', TRUE: 'VERO', FALSE: 'FALSO',
-  VLOOKUP: 'CERCA.VERT', HLOOKUP: 'CERCA.ORIZZ', INDEX: 'INDICE', MATCH: 'CONFRONTA',
+  IF: 'SE', IFERROR: 'SE.ERRORE', IFNA: 'SE.ND', AND: 'E', OR: 'O', NOT: 'NON', TRUE: 'VERO', FALSE: 'FALSO',
+  ISERROR: 'VAL.ERRORE', ISERR: 'VAL.ERR', ISNA: 'VAL.NON.DISP', ISNUMBER: 'VAL.NUMERO', ISTEXT: 'VAL.TESTO', ISLOGICAL: 'VAL.LOGICO', ISNONTEXT: 'VAL.NON.TESTO', ISEVEN: 'ISEVEN', ISODD: 'ISODD', NA: 'NON.DISP',
+  VLOOKUP: 'CERCA.VERT', HLOOKUP: 'CERCA.ORIZZ', XLOOKUP: 'CERCA.X', XMATCH: 'CONFRONTA.X', INDEX: 'INDICE', MATCH: 'CONFRONTA',
   LEN: 'LUNGHEZZA', LEFT: 'SINISTRA', RIGHT: 'DESTRA', MID: 'STRINGA.ESTRAI', LOWER: 'MINUSC', UPPER: 'MAIUSC', PROPER: 'MAIUSC.INIZ',
   TRIM: 'ANNULLA.SPAZI', CONCAT: 'CONCAT', CONCATENATE: 'CONCATENA', TEXTJOIN: 'TESTO.UNISCI', SUBSTITUTE: 'SOSTITUISCI', REPLACE: 'RIMPIAZZA', FIND: 'TROVA', SEARCH: 'RICERCA', EXACT: 'IDENTICO', VALUE: 'VALORE',
   ABS: 'ASS', ROUND: 'ARROTONDA', ROUNDUP: 'ARROTONDA.PER.ECC', ROUNDDOWN: 'ARROTONDA.PER.DIF', TRUNC: 'TRONCA', MOD: 'RESTO', INT: 'INT', SIGN: 'SEGNO',
@@ -148,8 +149,13 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
         if (!eat('(')) throw new Error('#NAME?');
         const args = [];
         if (!eat(')')) {
-          do { args.push(comparison()); } while (eat(',') || eat(';'));
-          if (!eat(')')) throw new Error('#VALUE!');
+          while (true) {
+            if (peek()?.value === ',' || peek()?.value === ';') args.push(null);
+            else args.push(comparison());
+            if (eat(')')) break;
+            if (!eat(',') && !eat(';')) throw new Error('#VALUE!');
+            if (eat(')')) { args.push(null); break; }
+          }
         }
         return callFunction(token.value, args);
       }
@@ -210,7 +216,8 @@ function callFunction(name, args) {
   name = canonicalFunctionName(name);
   const values = flatten(args);
   const error = values.find((value) => typeof value === 'string' && value.startsWith('#'));
-  if (error && name !== 'IFERROR') return error;
+  const errorAwareFunctions = new Set(['IFERROR', 'IFNA', 'ISERROR', 'ISERR', 'ISNA', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL', 'ISNONTEXT', 'ISEVEN', 'ISODD']);
+  if (error && !errorAwareFunctions.has(name)) return error;
   const numbers = values.map(numberValue).filter(Number.isFinite);
   const range = args[0];
   const matrix = isRange(range) ? range.values : Array.isArray(range) ? range : null;
@@ -222,6 +229,45 @@ function callFunction(name, args) {
     const left = numberValue(value);
     if (!Number.isFinite(left) || !Number.isFinite(right)) return ({ '=': String(value) === match[2], '<>': String(value) !== match[2] })[match[1]] || false;
     return ({ '>': left > right, '<': left < right, '>=': left >= right, '<=': left <= right, '=': left === right, '<>': left !== right })[match[1]];
+  };
+  const lookupValues = (value) => flatten([value]);
+  const lookupCompare = (left, right) => {
+    if (typeof left === 'string' && typeof right === 'string') {
+      const a = left.toLocaleLowerCase('it-IT'), b = right.toLocaleLowerCase('it-IT');
+      return a < b ? -1 : a > b ? 1 : 0;
+    }
+    const a = numberValue(left), b = numberValue(right);
+    if (Number.isFinite(a) && Number.isFinite(b)) return a < b ? -1 : a > b ? 1 : 0;
+    const textA = String(left ?? '').toLocaleLowerCase('it-IT'), textB = String(right ?? '').toLocaleLowerCase('it-IT');
+    return textA < textB ? -1 : textA > textB ? 1 : 0;
+  };
+  const wildcardMatch = (value, pattern) => {
+    let source = '';
+    const text = String(pattern ?? '');
+    for (let index = 0; index < text.length; index++) {
+      const character = text[index];
+      if (character === '~' && index + 1 < text.length) {
+        source += text[++index].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      } else if (character === '*') source += '.*';
+      else if (character === '?') source += '.';
+      else source += character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+    return new RegExp(`^${source}$`, 'iu').test(String(value ?? ''));
+  };
+  const findLookupIndex = (needle, haystack, matchMode = 0, searchMode = 1) => {
+    if (![0, -1, 1, 2].includes(matchMode) || ![1, -1, 2, -2].includes(searchMode)) return '#VALUE!';
+    const indexes = Array.from({ length: haystack.length }, (_value, index) => index);
+    if (searchMode < 0) indexes.reverse();
+    if (matchMode === 0 || matchMode === 2) {
+      return indexes.find((index) => matchMode === 2 ? wildcardMatch(haystack[index], needle) : lookupCompare(haystack[index], needle) === 0) ?? -1;
+    }
+    let bestIndex = -1;
+    for (const index of indexes) {
+      const order = lookupCompare(haystack[index], needle);
+      if (matchMode === -1 && order < 0 && (bestIndex < 0 || lookupCompare(haystack[index], haystack[bestIndex]) > 0)) bestIndex = index;
+      if (matchMode === 1 && order > 0 && (bestIndex < 0 || lookupCompare(haystack[index], haystack[bestIndex]) < 0)) bestIndex = index;
+    }
+    return bestIndex;
   };
   const dateSerial = (date) => (date.getTime() - Date.UTC(1899, 11, 30)) / 86400000;
   const numeric = (index, fallback = 0) => numberValue(args[index] ?? fallback);
@@ -289,6 +335,17 @@ function callFunction(name, args) {
     case 'OR': return args.some(Boolean);
     case 'NOT': return !args[0];
     case 'IFERROR': return typeof args[0] === 'string' && args[0].startsWith('#') ? args[1] ?? '' : args[0];
+    case 'IFNA': return args[0] === '#N/A' ? args[1] ?? '' : args[0];
+    case 'ISERROR': return typeof args[0] === 'string' && args[0].startsWith('#');
+    case 'ISERR': return typeof args[0] === 'string' && args[0].startsWith('#') && args[0] !== '#N/A';
+    case 'ISNA': return args[0] === '#N/A';
+    case 'ISNUMBER': return typeof args[0] === 'number' && Number.isFinite(args[0]);
+    case 'ISTEXT': return typeof args[0] === 'string' && !args[0].startsWith('#');
+    case 'ISLOGICAL': return typeof args[0] === 'boolean';
+    case 'ISNONTEXT': return !(typeof args[0] === 'string' && !args[0].startsWith('#'));
+    case 'ISEVEN': return Number.isFinite(numberValue(args[0])) && Math.trunc(numberValue(args[0])) % 2 === 0;
+    case 'ISODD': return Number.isFinite(numberValue(args[0])) && Math.abs(Math.trunc(numberValue(args[0])) % 2) === 1;
+    case 'NA': return '#N/A';
     case 'COUNTIF': return flatten([args[0]]).filter((value) => criterionMatches(value, args[1])).length;
     case 'SUMIF': return flatten([args[0]]).reduce((sum, value, index) => criterionMatches(value, args[1]) ? sum + numberValue(flatten([args[2] ?? args[0]])[index]) : sum, 0);
     case 'VLOOKUP': {
@@ -302,6 +359,19 @@ function callFunction(name, args) {
       const col = matrix[0]?.findIndex((value) => criterionMatches(value, args[1])) ?? -1;
       const index = Math.max(1, numeric(2, 1)) - 1;
       return col < 0 ? (args[3] === false ? '#N/A' : '') : matrix[index]?.[col] ?? '#REF!';
+    }
+    case 'XLOOKUP': {
+      const lookup = lookupValues(args[1]), returned = lookupValues(args[2]);
+      if (!lookup.length || lookup.length !== returned.length) return '#VALUE!';
+      const index = findLookupIndex(args[0], lookup, numberValue(args[4] ?? 0), numberValue(args[5] ?? 1));
+      if (index === '#VALUE!') return index;
+      return index < 0 ? (args.length >= 4 ? args[3] ?? '' : '#N/A') : returned[index];
+    }
+    case 'XMATCH': {
+      const lookup = lookupValues(args[1]);
+      if (!lookup.length) return '#N/A';
+      const index = findLookupIndex(args[0], lookup, numberValue(args[2] ?? 0), numberValue(args[3] ?? 1));
+      return index === '#VALUE!' ? index : index < 0 ? '#N/A' : index + 1;
     }
     case 'INDEX': {
       if (!matrix) return '#VALUE!';

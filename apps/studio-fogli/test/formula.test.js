@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { canonicalFunctionName, evaluateFormula } from '../src/renderer/src/formula.js';
+import { fromOfficeFormula, toOfficeFormula } from '../src/renderer/src/xlsx.js';
+
+const sheet = {
+  cells: {
+    A1: { raw: 'Beta' }, B1: { raw: 100 },
+    A2: { raw: 'Alpha' }, B2: { raw: 200 },
+    A3: { raw: 'Beta' }, B3: { raw: 300 },
+    A4: { raw: 'Gamma' }, B4: { raw: 400 },
+    C1: { raw: 10 }, D1: { raw: 100 },
+    C2: { raw: 20 }, D2: { raw: 200 },
+    C3: { raw: 30 }, D3: { raw: 300 }
+  }
+};
+
+test('CERCA.X supporta corrispondenza esatta, ricerca inversa e valori alternativi', () => {
+  assert.equal(evaluateFormula('=CERCA.X("beta";A1:A4;B1:B4)', sheet), 100);
+  assert.equal(evaluateFormula('=CERCA.X("Beta";A1:A4;B1:B4;"assente";0;-1)', sheet), 300);
+  assert.equal(evaluateFormula('=CERCA.X("Delta";A1:A4;B1:B4;"assente")', sheet), 'assente');
+  assert.equal(evaluateFormula('=CERCA.X("Delta";A1:A4;B1:B4)', sheet), '#N/A');
+});
+
+test('CERCA.X gestisce modalità jolly e corrispondenze numeriche approssimate', () => {
+  assert.equal(evaluateFormula('=CERCA.X("Gam*";A1:A4;B1:B4;"assente";2)', sheet), 400);
+  assert.equal(evaluateFormula('=CERCA.X(25;C1:C3;D1:D3;;-1)', sheet), 200);
+  assert.equal(evaluateFormula('=CERCA.X(25;C1:C3;D1:D3;;1)', sheet), 300);
+  assert.equal(evaluateFormula('=CERCA.X(25;C1:C3;D1:D3;;3)', sheet), '#VALUE!');
+});
+
+test('CONFRONTA.X restituisce la posizione e supporta ricerca inversa e approssimata', () => {
+  assert.equal(evaluateFormula('=CONFRONTA.X("beta";A1:A4)', sheet), 1);
+  assert.equal(evaluateFormula('=CONFRONTA.X("Beta";A1:A4;0;-1)', sheet), 3);
+  assert.equal(evaluateFormula('=CONFRONTA.X(25;C1:C3;-1)', sheet), 2);
+  assert.equal(evaluateFormula('=CONFRONTA.X("Delta";A1:A4)', sheet), '#N/A');
+});
+
+test('IFNA e funzioni VAL gestiscono correttamente i valori di errore', () => {
+  assert.equal(evaluateFormula('=SE.ND(NON.DISP();"mancante")', sheet), 'mancante');
+  assert.equal(evaluateFormula('=VAL.ERRORE(NON.DISP())', sheet), true);
+  assert.equal(evaluateFormula('=VAL.ERR(NON.DISP())', sheet), false);
+  assert.equal(evaluateFormula('=VAL.NON.DISP(NON.DISP())', sheet), true);
+  assert.equal(evaluateFormula('=VAL.NUMERO(5)', sheet), true);
+  assert.equal(evaluateFormula('=VAL.NUMERO("5")', sheet), false);
+  assert.equal(evaluateFormula('=VAL.TESTO("test")', sheet), true);
+  assert.equal(evaluateFormula('=VAL.LOGICO(VERO)', sheet), true);
+  assert.equal(evaluateFormula('=VAL.NON.TESTO(VERO)', sheet), true);
+  assert.equal(evaluateFormula('=ISEVEN(8)+ISODD(7)', sheet), 2);
+});
+
+test('le nuove funzioni conservano i nomi italiani nei calcoli e nei file XLSX', () => {
+  assert.equal(canonicalFunctionName('CERCA.X'), 'XLOOKUP');
+  assert.equal(canonicalFunctionName('CONFRONTA.X'), 'XMATCH');
+  const imported = fromOfficeFormula('XLOOKUP(A1,A1:A4,B1:B4,"missing",0,1)+IFNA(NA(),"n/a")');
+  assert.equal(imported, 'CERCA.X(A1;A1:A4;B1:B4;"missing";0;1)+SE.ND(NON.DISP();"n/a")');
+  assert.equal(toOfficeFormula(imported), 'XLOOKUP(A1,A1:A4,B1:B4,"missing",0,1)+IFNA(NA(),"n/a")');
+});
+
