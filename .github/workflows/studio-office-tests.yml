@@ -51,8 +51,10 @@ jobs:
       - run: pnpm --filter studio-presentazioni test
       - run: pnpm --filter studio-documenti build
       - run: xvfb-run -a node apps/studio-documenti/scripts/docx-ui-roundtrip-smoke.mjs
+      - run: xvfb-run -a node apps/studio-documenti/scripts/storage-error-ui-smoke.mjs
       - run: pnpm --filter studio-fogli build
       - run: xvfb-run -a node apps/studio-fogli/scripts/xlsx-ui-roundtrip-smoke.mjs
       - run: xvfb-run -a node apps/studio-fogli/scripts/storage-error-ui-smoke.mjs
       - run: pnpm --filter studio-presentazioni build
       - run: xvfb-run -a node apps/studio-presentazioni/scripts/pptx-ui-roundtrip-smoke.mjs
+      - run: xvfb-run -a node apps/studio-presentazioni/scripts/storage-error-ui-smoke.mjs
