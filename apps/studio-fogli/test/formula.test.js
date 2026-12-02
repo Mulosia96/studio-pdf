@@ -56,6 +56,24 @@ test('SE non valuta il ramo non scelto e le funzioni condizionali supportano car
   assert.equal(evaluateFormula('=SOMMA.SE(A1:A4;"B*";B1:B4)', sheet), 400);
 });
 
+test('aggiunge funzioni statistiche comuni e rispetta i casi limite del campione', () => {
+  const tolerance = 1e-10;
+  assert.equal(evaluateFormula('=SOMMA.Q(B1:B4)', sheet), 300000);
+  assert.equal(evaluateFormula('=VAR.P(B1:B4)', sheet), 12500);
+  assert.equal(evaluateFormula('=VAR.C(B1:B4)', sheet), 16666.666666666668);
+  assert.ok(Math.abs(evaluateFormula('=DEV.ST.P(B1:B4)', sheet) - Math.sqrt(12500)) < tolerance);
+  assert.ok(Math.abs(evaluateFormula('=DEV.ST.C(B1:B4)', sheet) - Math.sqrt(16666.666666666668)) < tolerance);
+  assert.equal(evaluateFormula('=RANGO.UG(300;B1:B4)', sheet), 2);
+  assert.equal(evaluateFormula('=RANGO.UG(300;B1:B4;1)', sheet), 3);
+  assert.equal(evaluateFormula('=INC.PERCENTILE(B1:B4;0,5)', sheet), 250);
+  assert.equal(evaluateFormula('=INC.QUARTILE(B1:B4;1)', sheet), 175);
+  assert.equal(evaluateFormula('=INC.QUARTILE(B1:B4;5)', sheet), '#NUM!');
+  assert.equal(evaluateFormula('=MEDIA.VALORI(1;VERO;"test";2)', sheet), 1);
+  const modeSheet = { cells: { A1: { raw: '2' }, A2: { raw: '3' }, A3: { raw: '2' }, A4: { raw: '3' } } };
+  assert.equal(evaluateFormula('=MODA.SNGL(A1:A4)', modeSheet), 2);
+  assert.equal(evaluateFormula('=MODA.SNGL(B1:B4)', sheet), '#N/A');
+});
+
 test('IFNA e funzioni VAL gestiscono correttamente i valori di errore', () => {
   assert.equal(evaluateFormula('=SE.ND(NON.DISP();"mancante")', sheet), 'mancante');
   assert.equal(evaluateFormula('=VAL.ERRORE(NON.DISP())', sheet), true);
@@ -79,5 +97,9 @@ test('le nuove funzioni conservano i nomi italiani nei calcoli e nei file XLSX',
   const legacyLookups = fromOfficeFormula('VLOOKUP(A1,A1:B4,2,FALSE)+HLOOKUP(100,C1:D3,2,TRUE)');
   assert.equal(legacyLookups, 'CERCA.VERT(A1;A1:B4;2;FALSO)+CERCA.ORIZZ(100;C1:D3;2;VERO)');
   assert.equal(toOfficeFormula(legacyLookups), 'VLOOKUP(A1,A1:B4,2,FALSE)+HLOOKUP(100,C1:D3,2,TRUE)');
+
+  const statistics = fromOfficeFormula('SUMSQ(B1:B4)+STDEV.P(B1:B4)+PERCENTILE.INC(B1:B4,0.5)+MODE.SNGL(A1:A4)');
+  assert.equal(statistics, 'SOMMA.Q(B1:B4)+DEV.ST.P(B1:B4)+INC.PERCENTILE(B1:B4;0,5)+MODA.SNGL(A1:A4)');
+  assert.equal(toOfficeFormula(statistics), 'SUMSQ(B1:B4)+STDEV.P(B1:B4)+PERCENTILE.INC(B1:B4,0.5)+MODE.SNGL(A1:A4)');
 });
 
