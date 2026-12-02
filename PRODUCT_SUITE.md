@@ -4,7 +4,7 @@
 
 Costruire applicazioni desktop per Windows e macOS e prodotti accessibili online, destinati a persone, professionisti e piccole imprese. I file sono salvati sul dispositivo per impostazione predefinita. Le funzioni online saranno indicate chiaramente prima che un documento lasci il dispositivo.
 
-La suite comprende Studio Dashboard e dodici prodotti: PDF, Immagini, Video, Documenti, Fogli, Presentazioni, Social, Spazio, Quick Tools, Meeting Studio, Design Studio e Audio Studio. Gli ultimi quattro sono proposte in roadmap, non applicazioni già disponibili. Il progetto desktop Studio PDF è nella radice di questo repository; la demo web ospitata è distribuita separatamente. La compatibilità con i formati esistenti è un requisito di interoperabilità, non una promessa di replica completa di Photoshop, Premiere, Word, Excel, PowerPoint o Acrobat.
+La suite comprende Studio Dashboard e dodici prodotti: PDF, Immagini, Video, Documenti, Fogli, Presentazioni, Social, Spazio, Quick Tools, Meeting Studio, Design Studio e Audio Studio. I quattro prodotti aggiunti alla roadmap hanno ora prototipi desktop/PWA compilabili in locale; restano da verificare nei flussi reali e da distribuire online o come installer. Il progetto desktop Studio PDF è nella radice di questo repository; la demo web ospitata è distribuita separatamente. La compatibilità con i formati esistenti è un requisito di interoperabilità, non una promessa di replica completa di Photoshop, Premiere, Word, Excel, PowerPoint o Acrobat.
 
 ## Prodotti e primo perimetro
 
@@ -19,10 +19,10 @@ La suite comprende Studio Dashboard e dodici prodotti: PDF, Immagini, Video, Doc
 | Studio Social | Pianificare contenuti social | Calendario editoriale, bozze e organizzazione locale dei contenuti |
 | Studio Spazio | Organizzare lavoro e informazioni personali o di piccoli team | To-do, calendario, bacheca Kanban, note e promemoria, tempo tracciato, Gantt semplificato e gestione di piccoli progetti |
 | Studio PDF | Leggere, annotare e organizzare PDF | App desktop locale con OCR, note, firma e livelli sovrapposti per testo/immagini; il testo preesistente non è ancora modificabile come oggetto PDF nativo |
-| **Quick Tools** · priorità 8/10 · proposto | Risolvere operazioni quotidiane veloci | QR code e barcode, percentuali, IVA e sconti, giorni lavorativi, link UTM, password, colori HEX/RGB, screenshot/registrazione schermo e diagrammi/mappe mentali |
-| **Meeting Studio** · priorità 8/10 · proposto | Trasformare riunioni in risultati condivisibili | Registrazione, trascrizione, verbali, azioni, decisioni, email di follow-up ed esportazione dei resoconti |
-| **Design Studio** · priorità 8/10 · proposto | Creare materiali grafici pronti per la comunicazione | Post social, locandine/flyer, banner/copertine, biglietti da visita, infografiche, firme email HTML, brand kit e template personalizzabili |
-| **Audio Studio** · priorità 7/10 · proposto | Registrare e rifinire audio | Registrazione, taglio/unione, riduzione rumore, conversione formati, trascrizione, sintesi vocale e normalizzazione volume |
+| **Quick Tools** · priorità 8/10 · prototipo locale | Risolvere operazioni quotidiane veloci | QR 1–4-L e Code 39, percentuali/IVA/sconti, giorni lavorativi, link UTM, password, colori HEX/RGB/HSL, screenshot/registrazione via browser e diagrammi SVG |
+| **Meeting Studio** · priorità 8/10 · prototipo locale | Trasformare riunioni in risultati condivisibili | Registrazione microfono, dettatura browser con consenso, verbali modificabili, suggerimenti deterministici di azioni/decisioni, email di follow-up ed export Markdown |
+| **Design Studio** · priorità 8/10 · prototipo locale | Creare materiali grafici pronti per la comunicazione | Template post, flyer, banner/copertine, biglietti da visita e infografiche; testo/forme/immagini, brand kit, firma HTML, export SVG/PNG |
+| **Audio Studio** · priorità 7/10 · prototipo locale | Registrare e rifinire audio | Registrazione, import, taglio e unione di clip, filtro passa-alto basilare, normalizzazione, export WAV, dettatura browser e sintesi con voci installate |
 
 ## Principi condivisi
 
@@ -39,7 +39,7 @@ Ogni MVP deve aprire un file reale, eseguire il flusso principale, permettere di
 
 ## Stato attuale
 
-- **Studio Dashboard:** hub di accesso agli otto prodotti attualmente sviluppati; la sua sorgente resta fuori da questo repository. Quick Tools, Meeting Studio, Design Studio e Audio Studio non sono ancora collegati. Il core offre `listSuiteRecent()` con soli metadati per le app che condividono la stessa origine browser; la Dashboard non è ancora collegata e l’API non attraversa origini o profili desktop separati.
+- **Studio Dashboard:** hub privato con accesso web a tutti i dodici prodotti. I percorsi di Quick Tools, Design Studio, Audio Studio e Meeting Studio sono stati pubblicati e collegati; la copia HTML nel repository è allineata alla dashboard ospitata, che viene distribuita separatamente con Sites. Il core offre `listSuiteRecent()` con soli metadati per le app che condividono la stessa origine browser; il catalogo non attraversa origini o profili desktop separati.
 - **Studio Immagini:** editor raster con livelli, pennello, gomma, contagocce, selezione, forme, rimozione dello sfondo ed esportazione PNG/JPEG/WebP/SVG. I test unitari coprono le dieci forme, riempimento/contorno e mappatura del contagocce con zoom e DPR; lo smoke Electron verifica tela nuova, forma, colore campionato ed export SVG. Restano da verificare altri flussi visivi su immagini reali e dispositivi ad alta densità.
 - **Studio Video:** editor locale con progetti portabili, tracce video/immagine/audio, titoli, transizioni ed esportazione MP4/WebM. Uno smoke UI Electron verifica import audio, creazione della traccia e controllo del volume; assemblaggio, prestazioni e export vanno provati su macchine Windows e macOS. L’ampiezza degli effetti resta inferiore a un editor maturo.
 - **Studio Documenti:** editor DOCX/PDF con scrittura, formattazione, ricerca/sostituzione, interlinea, indice, intestazioni/piè di pagina, tabelle e immagini. Il campione DOCX pubblico è stato importato ed esportato in un flusso UI; Word riapre l’export su due pagine Letter con titolo, testo, foto e tabelle leggibili. Le sezioni avanzate e l’impaginazione non sono conservate integralmente e vengono segnalate.
@@ -49,18 +49,18 @@ Ogni MVP deve aprire un file reale, eseguire il flusso principale, permettere di
 - **Studio Spazio:** app desktop della suite con archivio locale specifico, note, attività, calendario, allegati, progetti, bacheca Kanban, timer e Gantt semplificato, oltre al tutorial. La migrazione aggiunge i nuovi archivi senza sostituire i dati precedenti; backup e snapshot legacy vengono accettati.
 - **Studio PDF:** app desktop con OCR locale, note, firma e livelli sovrapposti per testo e immagini; il testo già presente nel PDF non è ancora modificabile come oggetto nativo e gli overlay possono coprire lo sfondo. Usa bozze locali recuperabili e cronologia condivisa. La sincronizzazione remota è facoltativa e condivide il PDF completo solo dopo opt-in. La demo web esterna non viene aggiornata da questo repository.
 
-### Nuovi prodotti proposti
+### Nuovi prodotti e stato
 
-Le quattro proposte ampliano la suite, ma non sono implementate né pubblicate. La priorità indica il valore iniziale stimato su una scala da 1 a 10.
+I quattro prodotti ampliano la suite e dispongono di prototipi locali compilabili, collegati alla dashboard web privata. Non hanno ancora installer distribuiti o flussi convalidati su dispositivi reali. La priorità indica il valore iniziale stimato su una scala da 1 a 10.
 
-| Prodotto | Priorità | Complessità | Valore iniziale | Prossimo passo |
-|---|---:|---|---|---|
-| Quick Tools | 8/10 | Bassa-media | Alto e trasversale | MVP locale con QR/barcode, calcoli, UTM, password e colori; poi acquisizione schermo e diagrammi |
-| Design Studio | 8/10 | Media | Alto per utenti e aziende | Libreria template e brand kit, riusando l’editor Immagini e le dimensioni social |
-| Meeting Studio | 8/10 | Alta | Alto per team | Import/registrazione e resoconto; trascrizione e AI solo con indicazione esplicita di elaborazione e consenso |
-| Audio Studio | 7/10 | Alta | Medio-alto | Registrazione, taglio, unione ed export locale; poi DSP, trascrizione e sintesi vocale |
+| Prodotto | Priorità | Complessità | Valore iniziale | Flusso presente | Prossimo passo |
+|---|---:|---|---|---|---|
+| Quick Tools | 8/10 | Bassa-media | Alto e trasversale | Otto utility, PWA e desktop | Convalidare i QR/barcode e i flussi di cattura; valutare QR standard più ampi |
+| Design Studio | 8/10 | Media | Alto per utenti e aziende | Template SVG, oggetti trascinabili, immagini, brand kit, firma HTML | Verificare export PNG/SVG, accessibilità e progetti con immagini grandi |
+| Meeting Studio | 8/10 | Alta | Alto per team | Registrazione, note, verbali, archivio, follow-up, dettatura opt-in | Convalidare registrazione browser, gestione consenso e dettatura su dispositivi supportati |
+| Audio Studio | 7/10 | Alta | Medio-alto | Record/import, taglio, sequenza, normalizzazione, WAV, dettatura e TTS | Convalidare qualità audio e memoria; valutare codec e denoise più evoluti |
 
-Ordine raccomandato: Quick Tools come primo prodotto rapido, Design Studio come estensione visiva riutilizzabile, Audio Studio per consolidare la pipeline media e Meeting Studio dopo la convalida di trascrizione, privacy e flussi di consenso. Il lavoro su Spazio procede in parallelo e riutilizza le funzioni già presenti.
+Ordine raccomandato: convalidare Quick Tools, poi Design Studio come estensione visiva riutilizzabile, Audio Studio per consolidare la pipeline media e Meeting Studio dopo la convalida di trascrizione, privacy e flussi di consenso. Il lavoro su Spazio procede in parallelo e riutilizza le funzioni già presenti.
 
 ### Fondazioni condivise
 
@@ -72,12 +72,12 @@ Ordine raccomandato: Quick Tools come primo prodotto rapido, Design Studio come 
 
 ### Distribuzione e prossime tappe
 
-Installer Windows x64/NSIS sono stati generati localmente per gli otto prodotti esistenti, ma non firmati né provati su dispositivi puliti. Le quattro nuove proposte non hanno ancora build o installer. Il packaging macOS resta da eseguire su Mac e deve essere seguito da test nativi e notarizzazione per distribuire pubblicamente. Per la PR #56 la CI è passata da otto workflow duplicati a due: Office (core, Documenti, Fogli, Immagini, Presentazioni, Video e Social) e Spazio. Entrambi i job sono stati bloccati prima degli step; l’annotazione GitHub indica pagamenti dell’account non riusciti o un limite di spesa da aumentare. La CI non ha quindi verificato il codice e potrà ripartire dopo la correzione in Billing & plans. I controlli individuali restano disponibili tramite avvio manuale; il workflow di rilascio non va considerato pubblicazione finché gli artifact non sono disponibili e convalidati.
+Installer Windows x64/NSIS sono stati generati localmente per gli otto prodotti esistenti, ma non firmati né provati su dispositivi puliti. Quick Tools, Design Studio, Audio Studio e Meeting Studio hanno build del renderer/main desktop riuscite in locale e demo private collegate alla dashboard; i loro installer non sono ancora generati o convalidati e i flussi UI non sono stati verificati. Il packaging macOS resta da eseguire su Mac e deve essere seguito da test nativi e notarizzazione per distribuire pubblicamente. Per la PR #56 la CI è stata bloccata prima degli step per limiti di billing dell’account, quindi non ha verificato il codice e potrà ripartire dopo la correzione in Billing & plans. I controlli individuali restano disponibili tramite avvio manuale; il workflow di rilascio non va considerato pubblicazione finché gli artifact non sono disponibili e convalidati.
 
 1. Rilanciare e rendere affidabili i workflow GitHub dopo aver risolto il blocco di fatturazione o budget; mantenere i controlli locali come gate nel frattempo.
 2. Eseguire i pacchetti Windows su installazioni pulite e build/test nativi macOS; aggiungere firma, notarizzazione e aggiornamento solo dopo test di installazione/rollback.
 3. Ampliare i campioni autorizzati Office e confrontare anche con LibreOffice; estendere i modelli in base alle perdite misurate.
 4. Convalidare i flussi di accesso, offline e multi-dispositivo tra installazioni Windows e macOS distinte; completare login e gestione self-service solo se richiesti dal modello di distribuzione. L’API self-hosted ora emette credenziali per account con scadenza, revoca persistente e permessi per prodotto/operazione. Il server resta escluso dalla distribuzione pubblica finché non sono completate revisione indipendente, hosting e misure operative.
 5. Chiudere i flussi MVP più incompleti nei singoli prodotti, includendo progetti/Kanban/tempo/Gantt in Spazio, e ampliare accessibilità/usabilità con prove su file e sessioni reali.
-6. Avviare Quick Tools, poi Design Studio, Audio Studio e Meeting Studio nell’ordine motivato sopra; aggiungere ciascuno alla Dashboard solo dopo averne convalidato i flussi MVP.
+6. Convalidare i quattro nuovi prototipi su browser e dispositivi reali, preparare gli installer Windows/macOS e verificare i percorsi già collegati alla dashboard privata.
 

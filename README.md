@@ -4,8 +4,8 @@ Il repository contiene Studio PDF e gli altri prodotti desktop della suite Studi
 
 ## Suite Studio
 
-- Studio Suite: dashboard privata con accesso agli otto prodotti attualmente sviluppati; demo su [Studio Suite](https://studio-suite-dashboard.smokyaloes9.chatgpt.site/) e sorgente in apps/studio-dashboard. Quick Tools, Meeting Studio, Design Studio e Audio Studio sono proposte non ancora disponibili.
-- Studio Spazio: appunti, calendario, attività, registrazioni e trascrizioni; è in corso l’estensione con progetti, Kanban, tracciamento del tempo e Gantt semplificato; sorgenti desktop in apps/studio-spazio.
+- Studio Suite: dashboard privata con accesso a tutti i dodici prodotti; apri [Studio Suite](https://studio-suite-dashboard.smokyaloes9.chatgpt.site/) e usa il tuo account autorizzato. La sorgente della dashboard è in `apps/studio-dashboard`; i quattro prototipi aggiunti sono collegati anche online.
+- Studio Spazio: appunti, calendario, attività, registrazioni, trascrizioni, progetti, Kanban, tracciamento del tempo e Gantt semplificato; sorgenti desktop in [`apps/studio-spazio`](apps/studio-spazio/).
 - Studio PDF: editor PDF desktop locale, progetto principale nella radice del repository.
 - Studio Immagini: editor raster in [`apps/studio-immagini`](apps/studio-immagini/) e demo browser privata su [studio-immagini-demo](https://studio-immagini-demo.smokyaloes9.chatgpt.site/).
 - Studio Video 0.2: progetti portabili, MP4/WebM, formati social e controlli audio; sorgenti desktop in [`apps/studio-video`](apps/studio-video/) e demo browser privata su [studio-video-demo](https://studio-video-demo.smokyaloes9.chatgpt.site/).
@@ -13,11 +13,15 @@ Il repository contiene Studio PDF e gli altri prodotti desktop della suite Studi
 - Studio Fogli: editor locale con formule, stili, filtri, ricerca, formattazione condizionale, grafici e import/export CSV/XLSX; sorgenti desktop in [`apps/studio-fogli`](apps/studio-fogli/) e demo nella dashboard.
 - Studio Presentazioni: editor locale per slide con oggetti, temi, transizioni, presentazione e import/export PPTX di base; sorgenti desktop in [`apps/studio-presentazioni`](apps/studio-presentazioni/) e demo nella dashboard.
 - Studio Social: pianificazione locale per contenuti, calendari editoriali, campagne, profili, media e risultati; sorgenti desktop in [`apps/studio-social`](apps/studio-social/) e demo browser privata su [Studio Suite](https://studio-suite-dashboard.smokyaloes9.chatgpt.site/social/).
+- Quick Tools: QR 1–4-L, Code 39, percentuali/IVA/sconti, giorni lavorativi, UTM, password, selettore colore, screenshot/registrazione browser e diagrammi SVG; sorgenti in [`apps/studio-quick-tools`](apps/studio-quick-tools/).
+- Design Studio: template grafici SVG per post, flyer, copertine, biglietti e infografiche, oggetti trascinabili, brand kit ed export PNG/SVG; sorgenti in [`apps/studio-design`](apps/studio-design/).
+- Audio Studio: registrazione/import, taglio, sequenza, normalizzazione, filtro passa-alto semplice, WAV, dettatura browser opt-in e sintesi vocale; sorgenti in [`apps/studio-audio`](apps/studio-audio/).
+- Meeting Studio: registrazione, appunti, verbali, archivio locale, suggerimenti trasparenti per azioni/decisioni, email follow-up e export Markdown; sorgenti in [`apps/studio-meeting`](apps/studio-meeting/).
 - Proposte di nomi per i prodotti della suite: [`docs/idee-naming-suite.md`](docs/idee-naming-suite.md).
 - Perimetro e roadmap incrementale, comprese le quattro nuove proposte: [`PRODUCT_SUITE.md`](PRODUCT_SUITE.md).
 - Architettura local-first e fasi della sincronizzazione: [`docs/architettura-suite-local-first.md`](docs/architettura-suite-local-first.md).
 
-Le app della suite sono sviluppate come prodotti separati. Le funzioni non ancora disponibili e i limiti di compatibilità sono indicati nel README di ciascun progetto.
+Le app della suite sono sviluppate come prodotti separati. I quattro prototipi aggiunti sono collegati alla dashboard web privata; le loro build desktop sono riuscite in locale, ma gli installer Windows/macOS e i flussi su dispositivi reali devono ancora essere convalidati. Le funzioni non disponibili e i limiti sono indicati nel README di ciascun progetto.
 
 Prototipo desktop locale, in italiano, per Windows e macOS. La prima release valida il nucleo del prodotto PDF: lettura, organizzazione e revisione di documenti senza account e senza invio dei file a un servizio cloud.
 

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f5f8">
+  <meta name="description" content="QR, calcoli, colori, cattura schermo e diagrammi: strumenti quotidiani, locali e semplici.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <title>Quick Tools — strumenti quotidiani</title>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="#home"><span class="brand-mark">Q</span><span><strong>Quick Tools</strong><small>Studio Suite</small></span></a>
+      <p class="side-label">STRUMENTI</p>
+      <nav id="tool-nav" aria-label="Strumenti">
+        <button class="nav-item active" data-tool="start"><span>⌂</span> Panoramica</button>
+        <button class="nav-item" data-tool="qr"><span>▦</span> QR e barcode</button>
+        <button class="nav-item" data-tool="calc"><span>％</span> Calcoli rapidi</button>
+        <button class="nav-item" data-tool="dates"><span>◷</span> Giorni lavorativi</button>
+        <button class="nav-item" data-tool="utm"><span>↗</span> Link UTM</button>
+        <button class="nav-item" data-tool="password"><span>✳</span> Password</button>
+        <button class="nav-item" data-tool="color"><span>◉</span> Colori</button>
+        <button class="nav-item" data-tool="capture"><span>▣</span> Schermo</button>
+        <button class="nav-item" data-tool="diagram"><span>⌘</span> Diagrammi</button>
+      </nav>
+      <div class="sidebar-bottom"><span class="local-indicator"><i></i> I tuoi dati restano qui</span><button class="help-link" id="tutorial-open">? &nbsp; Guida rapida</button><small>Nessun account richiesto</small></div>
+    </aside>
+    <main class="main-area">
+      <header class="topbar"><div><span class="eyebrow">STUDIO SUITE / UTILITY</span><h1 id="page-title">Strumenti per ogni giorno</h1></div><div class="top-actions"><span class="local-pill"><i></i> Locale</span><button class="icon-button" id="tutorial-top" aria-label="Apri la guida" title="Guida">?</button></div></header>
+      <section id="view" class="content" aria-live="polite"></section>
+    </main>
+  </div>
+  <dialog id="tutorial" class="dialog"><form method="dialog"><button class="close" aria-label="Chiudi">×</button></form><span class="eyebrow">PRIMI PASSI</span><h2>Una raccolta di strumenti veloci</h2><p>Scegli uno strumento dal menu oppure dalla panoramica. I dati inseriti restano nel browser su questo dispositivo.</p><div class="guide-grid"><article><b>1</b><strong>Apri uno strumento</strong><span>QR, calcoli, date, colori, acquisizione o diagrammi.</span></article><article><b>2</b><strong>Genera o calcola</strong><span>Le operazioni principali funzionano senza account e senza inviare i tuoi dati.</span></article><article><b>3</b><strong>Esporta il risultato</strong><span>Scarica immagini QR, diagrammi SVG e acquisizioni sul tuo dispositivo.</span></article></div><p class="limits">QR: supporta codifica byte fino alla versione 4-L (circa 78 byte UTF-8). Barcode: Code 39 con lettere maiuscole, numeri e simboli supportati. Registrazione schermo: dipende dal supporto del browser e dal permesso di condivisione.</p><form method="dialog"><button class="button primary">Ho capito</button></form></dialog>
+  <div id="toast" class="toast" role="status"></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+name: Design Studio build
+on:
+  pull_request:
+    branches: [main]
+    paths: ["apps/studio-design/**", "packages/studio-core/**", "scripts/prepare-offline-shell.mjs", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".github/workflows/studio-design-build.yml"]
+  push:
+    branches: [main]
+    paths: ["apps/studio-design/**", "packages/studio-core/**", "scripts/prepare-offline-shell.mjs", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".github/workflows/studio-design-build.yml"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --no-frozen-lockfile
+      - run: pnpm --filter studio-design build

@@ -11,7 +11,11 @@ const apps = {
   social: { folder: 'apps/studio-social', publicDir: 'src/renderer/public', name: 'Studio Social', shortName: 'Social', letter: 'S', color: '#db5e89', background: '#f5f7f9' },
   presentazioni: { folder: 'apps/studio-presentazioni', publicDir: 'src/renderer/public', name: 'Studio Presentazioni', shortName: 'Slide', letter: 'P', color: '#7c67de', background: '#111722' },
   video: { folder: 'apps/studio-video', publicDir: 'src/renderer/public', name: 'Studio Video', shortName: 'Video', letter: 'V', color: '#e26a4f', background: '#f2f4f7' },
-  dashboard: { folder: 'apps/studio-dashboard', publicDir: '.', name: 'Studio Suite', shortName: 'Studio', letter: 'S', color: '#177c5b', background: '#f5f7f8' }
+  dashboard: { folder: 'apps/studio-dashboard', publicDir: '.', name: 'Studio Suite', shortName: 'Studio', letter: 'S', color: '#177c5b', background: '#f5f7f8' },
+  quicktools: { folder: 'apps/studio-quick-tools', publicDir: 'src/renderer/public', name: 'Quick Tools', shortName: 'Quick Tools', letter: 'Q', color: '#5e63d7', background: '#f4f5f8' },
+  design: { folder: 'apps/studio-design', publicDir: 'src/renderer/public', name: 'Design Studio', shortName: 'Design', letter: 'D', color: '#ce6d51', background: '#f4f5f8' },
+  audio: { folder: 'apps/studio-audio', publicDir: 'src/renderer/public', name: 'Audio Studio', shortName: 'Audio', letter: 'A', color: '#328b81', background: '#f4f5f8' },
+  meeting: { folder: 'apps/studio-meeting', publicDir: 'src/renderer/public', name: 'Meeting Studio', shortName: 'Meeting', letter: 'M', color: '#4673ad', background: '#f4f5f8' }
 };
 
 const appId = process.argv[2];
