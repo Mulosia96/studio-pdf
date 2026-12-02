@@ -96,6 +96,20 @@ test('ripiega su localStorage e incrementa la revisione della stessa bozza', asy
   assert.equal((await store.loadActive()).body, 'Modificata');
 });
 
+test('suggerisce di esportare una copia se falliscono entrambi gli archivi locali', async () => {
+  globalThis.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+  const store = createLocalDraftStore({ product: 'documenti' });
+
+  await assert.rejects(
+    store.save({ documentId: 'draft-full', body: 'Testo da salvare' }),
+    (error) => {
+      assert.equal(error.message, 'Il salvataggio locale non è riuscito. Esporta una copia del documento.');
+      assert.equal(error.cause?.message, 'QuotaExceededError');
+      return true;
+    }
+  );
+});
+
 test('elenca le bozze non attive nel ripiego localStorage', async () => {
   const store = createLocalDraftStore({ product: 'fogli' });
   await store.save({ documentId: 'draft-a', name: 'Budget' });
