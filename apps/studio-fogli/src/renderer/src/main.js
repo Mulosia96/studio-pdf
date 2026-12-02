@@ -470,14 +470,15 @@ function pivotValue(sheet, address) {
 
 function refreshPivotFields() {
   const range = parsePivotRange($('#pivotSourceRange').value);
-  const rowField = $('#pivotRowField'), columnField = $('#pivotColumnField'), valueField = $('#pivotValueField');
-  const previous = { row: rowField.value, column: columnField.value, value: valueField.value };
-  rowField.replaceChildren(); columnField.replaceChildren(); valueField.replaceChildren();
+  const rowField = $('#pivotRowField'), columnField = $('#pivotColumnField'), valueField = $('#pivotValueField'), filterField = $('#pivotFilterField');
+  const previous = { row: rowField.value, column: columnField.value, value: valueField.value, filter: filterField.value };
+  rowField.replaceChildren(); columnField.replaceChildren(); valueField.replaceChildren(); filterField.replaceChildren();
   const none = document.createElement('option'); none.value = ''; none.textContent = 'Nessuno'; columnField.append(none);
+  const noFilter = document.createElement('option'); noFilter.value = ''; noFilter.textContent = 'Nessuno'; filterField.append(noFilter);
   if (!range) { $('#pivotMessage').textContent = 'Intervallo non valido. Usa una forma come A1:D20.'; return; }
   for (let column = range.left; column <= range.right; column++) {
     const header = String(pivotValue(activeSheet(), columnName(column) + range.top) ?? '').trim() || `Colonna ${columnName(column)}`;
-    for (const select of [rowField, columnField, valueField]) {
+    for (const select of [rowField, columnField, valueField, filterField]) {
       const option = document.createElement('option'); option.value = String(column); option.textContent = `${header} (${columnName(column)})`; select.append(option);
     }
   }
@@ -490,7 +491,31 @@ function refreshPivotFields() {
   }));
   valueField.value = [...valueField.options].some((option) => option.value === previous.value)
     ? previous.value : (numericColumn?.value || fields.at(-1)?.value || '');
+  filterField.value = [...filterField.options].some((option) => option.value === previous.filter) ? previous.filter : '';
+  refreshPivotFilterValues();
   $('#pivotMessage').textContent = range.bottom > range.top ? `${range.bottom - range.top} righe di dati · intestazioni alla riga ${range.top}` : 'L’intervallo deve includere intestazioni e almeno una riga di dati.';
+}
+
+function refreshPivotFilterValues() {
+  const range = parsePivotRange($('#pivotSourceRange').value);
+  const filterColumn = Number($('#pivotFilterField').value) || 0;
+  const filterValue = $('#pivotFilterValue');
+  const previous = filterValue.value;
+  const all = document.createElement('option'); all.value = '__all__'; all.textContent = 'Tutti';
+  filterValue.replaceChildren(all);
+  filterValue.disabled = !range || !filterColumn;
+  if (!range || !filterColumn) return;
+  const values = new Set();
+  for (let row = range.top + 1; row <= range.bottom; row++) {
+    values.add(String(pivotValue(activeSheet(), columnName(filterColumn) + row) ?? '').trim());
+  }
+  for (const value of [...values].sort((a, b) => a.localeCompare(b, 'it', { numeric: true }))) {
+    const option = document.createElement('option');
+    option.value = JSON.stringify(value);
+    option.textContent = value || '(vuoto)';
+    filterValue.append(option);
+  }
+  filterValue.value = [...filterValue.options].some((option) => option.value === previous) ? previous : '__all__';
 }
 
 function openPivotDialog() {
@@ -509,6 +534,8 @@ function buildPivotForSource(source, config) {
     rowColumn: Number(config.rowField),
     columnColumn: Number(config.columnField) || 0,
     valueColumn: Number(config.valueField),
+    filterColumn: Number(config.filterColumn) || 0,
+    filterValue: config.filterValue,
     aggregation: config.aggregation,
     readValue: (column, row) => pivotValue(source, columnName(column) + row)
   });
@@ -557,12 +584,20 @@ function createPivotTable() {
   const source = activeSheet();
   const range = parsePivotRange($('#pivotSourceRange').value);
   if (!range || range.bottom <= range.top) return flash('Seleziona un intervallo valido con intestazioni e almeno una riga di dati.');
+  const filterColumn = Number($('#pivotFilterField').value) || 0;
+  let filterValue = null;
+  if (filterColumn && $('#pivotFilterValue').value !== '__all__') {
+    try { filterValue = JSON.parse($('#pivotFilterValue').value); }
+    catch { return flash('Seleziona un valore filtro valido.'); }
+  }
   const config = {
     sheet: source.name,
     range: $('#pivotSourceRange').value,
     rowField: Number($('#pivotRowField').value),
     columnField: Number($('#pivotColumnField').value) || 0,
     valueField: Number($('#pivotValueField').value),
+    filterColumn,
+    filterValue,
     aggregation: $('#pivotAggregation').value
   };
   if (!config.rowField || !config.valueField || config.rowField === config.valueField
@@ -1124,6 +1159,7 @@ $('#imageInput').addEventListener('change', () => {
 $('#pivotButton').addEventListener('click', openPivotDialog);
 $('#pivotSourceRange').addEventListener('change', refreshPivotFields);
 $('#pivotSourceRange').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); refreshPivotFields(); } });
+$('#pivotFilterField').addEventListener('change', refreshPivotFilterValues);
 $('#pivotCreateButton').addEventListener('click', createPivotTable);
 $('#sumButton').addEventListener('click', () => addFunction('SUM'));
 $('#averageButton').addEventListener('click', () => addFunction('AVERAGE'));
@@ -1206,7 +1242,6 @@ installTutorial('Studio Fogli', [
   'Inizia una formula con = o + e digita il nome: scegli un suggerimento con il mouse, Tab o le frecce su/giù.',
   'Seleziona una cella per formattare carattere, colore, allineamento e formato numero. Copia formato applica lo stile a una cella successiva.',
   'Filtra la colonna scelta, cerca nel foglio, aggiungi note, collegamenti, immagini o forme e rimuovi righe duplicate.',
-  'Tabella pivot crea un riepilogo configurabile: scegli intervallo, campo riga, campo colonna, campo valore e aggregazione.',
+  'Tabella pivot crea un riepilogo configurabile: scegli intervallo, campo riga, campo colonna, campo valore, filtro e aggregazione.',
   'Esporta in XLSX o CSV. Le formule supportate sono incrementali e la compatibilità XLSX dipende dalle funzioni del file.'
 ]);
-

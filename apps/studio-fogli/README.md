@@ -9,7 +9,7 @@ Editor locale per fogli di calcolo, realizzato con Electron e Vite.
 - ARROTONDA, ARROTONDA.PER.ECC, ARROTONDA.PER.DIF e TRONCA supportano le cifre negative e il comportamento sui numeri negativi previsto da Excel.
 - Formattazione: font, dimensioni, grassetto/corsivo, colori, allineamento, formato numero e copia formato.
 - Filtri per colonna, ricerca, note, collegamenti, rimozione duplicati, regole condizionali e oggetti visuali locali.
-- Grafici a colonne, barre, linee, torta e anello, oltre a riepiloghi per categoria.
+- Grafici a colonne, barre, linee, torta e anello, oltre a tabelle pivot Studio con campi riga/colonna, filtri per valore, conteggio distinto e aggiornamento dai dati sorgente.
 - Importazione/esportazione CSV e XLSX con formule, stili di cella, allineamento e colore del testo.
 - Bozza automatica locale in IndexedDB, riaperta al successivo avvio anche senza connessione.
 - Guida integrata e controllo ortografico del browser nei campi di testo.

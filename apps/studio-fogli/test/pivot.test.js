@@ -46,3 +46,29 @@ test('calcola conteggi e segnala un intervallo senza righe utilizzabili', () => 
   });
   assert.equal(empty.hasData, false);
 });
+
+test('filtra i dati sorgente e calcola i valori univoci', () => {
+  const values = {
+    A1: 'Gruppo', B1: 'Area', C1: 'Importo', D1: 'Cliente',
+    A2: 'A', B2: 'Nord', C2: 10, D2: 'Alba',
+    A3: 'A', B3: 'Sud', C3: 5, D3: 'Alba',
+    A4: 'B', B4: 'Nord', C4: 8, D4: 'Boreale',
+    A5: 'B', B5: 'Nord', C5: 2, D5: 'Boreale'
+  };
+  const readValue = (column, row) => values[`${String.fromCharCode(64 + column)}${row}`] ?? '';
+  const filtered = buildPivotCells({
+    range: { top: 1, bottom: 5, left: 1, right: 4 }, rowColumn: 1, valueColumn: 3,
+    filterColumn: 2, filterValue: 'Nord', aggregation: 'sum', readValue
+  });
+  assert.equal(filtered.cells.B2.raw, 10);
+  assert.equal(filtered.cells.B3.raw, 10);
+  assert.equal(filtered.cells.B4.raw, 20);
+
+  const unique = buildPivotCells({
+    range: { top: 1, bottom: 5, left: 1, right: 4 }, rowColumn: 1, valueColumn: 4,
+    aggregation: 'countUnique', readValue
+  });
+  assert.equal(unique.cells.B2.raw, 1);
+  assert.equal(unique.cells.B3.raw, 1);
+  assert.equal(unique.cells.B4.raw, 2);
+});
