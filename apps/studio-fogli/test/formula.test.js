@@ -91,6 +91,11 @@ test('calcola le rendite finanziarie italiane con pagamenti anticipati o postici
 });
 
 test('IFNA e funzioni VAL gestiscono correttamente i valori di errore', () => {
+  assert.equal(evaluateFormula('=SE.ERRORE(5;1/0)', sheet), 5);
+  assert.equal(evaluateFormula('=SE.ERRORE(1/0;7)', sheet), 7);
+  assert.equal(evaluateFormula('=SE.ND(5;1/0)', sheet), 5);
+  assert.equal(evaluateFormula('=SE.ND(1/0;7)', sheet), '#DIV/0!');
+  assert.equal(evaluateFormula('=SE.ND(NON.DISP();7)', sheet), 7);
   assert.equal(evaluateFormula('=SE.ND(NON.DISP();"mancante")', sheet), 'mancante');
   assert.equal(evaluateFormula('=VAL.ERRORE(NON.DISP())', sheet), true);
   assert.equal(evaluateFormula('=VAL.ERR(NON.DISP())', sheet), false);
