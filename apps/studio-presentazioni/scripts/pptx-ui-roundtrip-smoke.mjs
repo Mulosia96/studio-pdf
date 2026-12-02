@@ -20,6 +20,8 @@ const secondSlideMarker = "PPTX_SECOND_SLIDE_MARKER";
 const imageData = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const fixtureBlob = await exportPptx({
   name: "pptx-ui-fixture",
+  width: 10,
+  height: 7.5,
   slides: [
     { id: "slide-1", background: "#ffffff", notes: "", objects: [
     { id: "text-1", type: "text", text: originalMarker, x: 10, y: 15, w: 65, h: 20, fontSize: 32, color: "#172235", fill: "#ffffff", transparent: true, align: "left" },
@@ -156,6 +158,7 @@ try {
     "    await new Promise(resolve => setTimeout(resolve, 100));",
     "  }",
     "  if (!importedText.includes(original)) return { importTimedOut: true, readyState: document.readyState, slideText: stage.innerText, toast: document.querySelector('#toast')?.textContent, lastToast: window.__lastPptxToast || '', changeCount: window.__pptxChangeCount || 0, inputType: document.querySelector('#pptxInput')?.type || '', inputFiles: Array.from(document.querySelector('#pptxInput')?.files || [], file => ({ name: file.name, size: file.size })), status: document.querySelector('#statusMessage')?.textContent || '' };",
+    "  const stageBounds = stage.getBoundingClientRect();",
     "  objectNode.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));",
     "  const textInput = document.querySelector('#objectText');",
     "  if (textInput.disabled) throw new Error('La selezione dell’oggetto non ha attivato l’inspector del testo.');",
@@ -187,7 +190,7 @@ try {
     "  }",
     "  if (window.__pptxDownload?.error) throw new Error(window.__pptxDownload.error);",
     "  if (!window.__pptxDownload?.base64) throw new Error('Il pulsante Esporta PPTX non ha prodotto un file scaricabile.');",
-    "  return { importedText, afterEdit, importedShapeCount, importedImageCount, importedSlideCount, changeCount: window.__pptxChangeCount, fileName: window.__pptxDownload.name, pptxBase64: window.__pptxDownload.base64 };",
+    "  return { importedText, afterEdit, importedShapeCount, importedImageCount, importedSlideCount, stageRatio: stageBounds.width / stageBounds.height, changeCount: window.__pptxChangeCount, fileName: window.__pptxDownload.name, pptxBase64: window.__pptxDownload.base64 };",
     "})()"
   ].join("\n");
 
@@ -208,10 +211,13 @@ try {
   assert.equal(result?.importedShapeCount, 1, "La forma deve essere importata nella slide.");
   assert.equal(result?.importedImageCount, 1, "L’immagine PNG deve essere importata nella slide.");
   assert.equal(result?.importedSlideCount, 2, "La presentazione deve importare entrambe le slide.");
+  assert.ok(Math.abs(result?.stageRatio - 4 / 3) < 0.02, "L’area di modifica deve mostrare il rapporto 4:3 importato.");
   assert.equal(result?.changeCount, 1, "La selezione del file deve attivare un solo import PPTX.");
   assert.equal(result?.fileName, "pptx-ui-fixture.pptx", "L’export deve mantenere il nome del file.");
   const exported = Buffer.from(result.pptxBase64, "base64");
   const zip = await JSZip.loadAsync(exported);
+  const presentationXml = await zip.file("ppt/presentation.xml")?.async("text");
+  assert.match(presentationXml || "", /<p:sldSz cx="9144000" cy="6858000"\/>/, "L’export UI deve conservare il formato slide 4:3.");
   const slideXml = await zip.file("ppt/slides/slide1.xml")?.async("text");
   const secondSlideXml = await zip.file("ppt/slides/slide2.xml")?.async("text");
   assert.ok(slideXml, "L’export deve contenere la prima diapositiva PPTX.");
@@ -243,7 +249,9 @@ try {
   await reimportFile("#pptxInput", join(repoRoot, "test", "fixtures", "office-samples", "openxml-2d-area-chart.pptx"));
   const officeSample = await evaluate("(async () => { for (let attempt = 0; attempt < 120; attempt++) { const slides = document.querySelectorAll('#slideList .slide-card').length; if (slides === 3 && window.__officePptxToast) return { slides, toast: window.__officePptxToast }; await new Promise(resolve => setTimeout(resolve, 100)); } return { slides: document.querySelectorAll('#slideList .slide-card').length, toast: window.__officePptxToast || '' }; })()");
   assert.equal(officeSample.slides, 3, "Il campione PPTX Strict deve aprirsi nell’interfaccia con tutte e tre le slide.");
-  assert.match(officeSample.toast, /grafici sono importati come immagini statiche|16:9/i, "L’interfaccia deve indicare che i grafici vengono importati come immagini o che il formato sarà convertito.");
+  assert.match(officeSample.toast, /grafici sono importati come immagini statiche/i, "L’interfaccia deve indicare che i grafici vengono importati come immagini.");
+  const officeStageRatio = await evaluate("(() => { const stage = document.querySelector('#slideStage').getBoundingClientRect(); return stage.width / stage.height; })()");
+  assert.ok(Math.abs(officeStageRatio - 4 / 3) < 0.02, "L’area di modifica del campione Office deve conservare il rapporto 4:3.");
   const chartView = await evaluate("(() => { const images = Array.from(document.querySelectorAll('#slideStage .slide-object.image img')); return { count: images.length, src: images[0]?.getAttribute('src') || '', alt: images[0]?.alt || '' }; })()");
   assert.equal(chartView.count, 1, "La prima slide del campione deve mostrare il grafico importato.");
   assert.match(chartView.src, /^data:image\/svg\+xml;base64,/);
@@ -254,10 +262,12 @@ try {
     const sampleArchive = await JSZip.loadAsync(Buffer.from(sampleExport.base64, "base64"));
     const svgImages = Object.keys(sampleArchive.files).filter(path => /^ppt\/media\/.*\.svg$/i.test(path));
     assert.equal(svgImages.length, 3, "L’export UI deve includere il grafico SVG di ogni diapositiva.");
+    const samplePresentation = await sampleArchive.file("ppt/presentation.xml")?.async("text");
+    assert.match(samplePresentation || "", /<p:sldSz cx="9144000" cy="6858000"\/>/, "L’export del campione Office deve conservare il formato 4:3.");
     const contentTypes = await sampleArchive.file("[Content_Types].xml")?.async("text");
     assert.match(contentTypes || "", /Extension="svg" ContentType="image\/svg\+xml"/);
     await mkdir(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, { recursive: true });
-    await writeFile(join(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, "studio-roundtrip.pptx"), Buffer.from(sampleExport.base64, "base64"));
+    await writeFile(join(process.env.STUDIO_OFFICE_ROUNDTRIP_DIR, "openxml-2d-area-chart-studio.pptx"), Buffer.from(sampleExport.base64, "base64"));
   }
   console.log("Studio Presentazioni PPTX UI round-trip: passed");
 } catch (error) {

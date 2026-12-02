@@ -28,7 +28,7 @@ test('rileva le parti PPTX semplificate o non importate', () => {
     height: 7.5
   });
 
-  assert.equal(warnings.length, 11);
+  assert.equal(warnings.length, 10);
   assert.match(warnings.join(' '), /note del relatore/);
   assert.match(warnings.join(' '), /grafici/i);
   assert.match(warnings.join(' '), /Animazioni/);
@@ -41,11 +41,11 @@ test('rileva le parti PPTX semplificate o non importate', () => {
   assert.match(warnings.join(' '), /Tema, master/);
 });
 
-test('avvisa sul formato non panoramico e permette di annullare una conversione', () => {
+test('non avvisa su una diapositiva non panoramica che ora viene conservata', () => {
   const warnings = inspectPptxRoundTrip({ width: 10, height: 10, paths: [], xml: '<p:sld/>' });
-  assert.equal(warnings.length, 1);
+  assert.deepEqual(warnings, []);
   assert.match(pptxExportWarning(warnings), /Continuare/);
-  assert.match(pptxExportWarning(warnings), /16:9/);
+  assert.doesNotMatch(pptxExportWarning(warnings), /16:9/);
 });
 
 test('non inventa perdite specifiche in un file panoramico semplice', () => {
@@ -129,16 +129,20 @@ test('importa i grafici area del campione Strict come SVG statici esportabili', 
   const imported = await importPptx(new File([bytes], '2D-Area-Strict.pptx'));
 
   assert.equal(imported.slides.length, 3);
+  assert.equal(imported.width, 10, 'La larghezza 4:3 del campione va mantenuta in pollici.');
+  assert.equal(imported.height, 7.5, 'L’altezza 4:3 del campione va mantenuta in pollici.');
   const charts = imported.slides.map((slide) => slide.objects.filter((object) => object.type === 'image'));
   assert.deepEqual(charts.map((items) => items.length), [1, 1, 1]);
   assert.ok(charts.every((items) => /^data:image\/svg\+xml;base64,/.test(items[0].data)));
   assert.ok(charts.every((items) => items[0].alt.includes('Series 1') && items[0].alt.includes('Series 2')));
   assert.ok(imported.importWarnings.some((warning) => /grafici sono importati come immagini statiche/.test(warning)));
   assert.equal(imported.importWarnings.some((warning) => /grafici OOXML non hanno dati cache supportati/.test(warning)), false);
-  assert.ok(imported.importWarnings.some((warning) => /16:9/.test(warning)));
+  assert.equal(imported.importWarnings.some((warning) => /16:9/.test(warning)), false);
 
   const roundTrip = await exportPptx(imported);
   const archive = await JSZip.loadAsync(new Uint8Array(await roundTrip.arrayBuffer()));
+  const presentationXml = await archive.file('ppt/presentation.xml').async('text');
+  assert.match(presentationXml, /<p:sldSz cx="9144000" cy="6858000"\/>/, 'L’export deve mantenere la misura 4:3 del PPTX importato.');
   const svgMedia = Object.keys(archive.files).filter((path) => /^ppt\/media\/.*\.svg$/i.test(path));
   const contentTypes = await archive.file('[Content_Types].xml').async('text');
   assert.equal(svgMedia.length, 3, 'Ogni grafico deve diventare un’immagine SVG incorporata.');
@@ -150,7 +154,30 @@ test('importa i grafici area del campione Strict come SVG statici esportabili', 
   }
   const reopened = await importPptx(new File([await roundTrip.arrayBuffer()], '2D-Area-static-roundtrip.pptx'));
   assert.equal(reopened.slides.length, 3);
+  assert.equal(reopened.width, 10);
+  assert.equal(reopened.height, 7.5);
   assert.deepEqual(reopened.slides.map((slide) => slide.objects.filter((object) => object.type === 'image').length), [1, 1, 1]);
+});
+
+test('esporta posizioni e dimensioni degli oggetti con le misure personalizzate della diapositiva', async () => {
+  const source = {
+    name: 'Quattro a tre', width: 10, height: 7.5,
+    slides: [{ id: 'slide-4-3', background: '#ffffff', objects: [
+      { id: 'text-4-3', type: 'text', text: 'Misura', x: 10, y: 20, w: 30, h: 40 }
+    ] }]
+  };
+  const blob = await exportPptx(source);
+  const archive = await JSZip.loadAsync(new Uint8Array(await blob.arrayBuffer()));
+  const slideXml = await archive.file('ppt/slides/slide1.xml').async('text');
+  assert.match(slideXml, /<a:off x="914400" y="1371600"\/><a:ext cx="2743200" cy="2743200"\/>/);
+
+  const imported = await importPptx(new File([await blob.arrayBuffer()], 'Quattro-a-tre.pptx'));
+  assert.equal(imported.width, 10);
+  assert.equal(imported.height, 7.5);
+  assert.deepEqual(
+    { x: imported.slides[0].objects[0].x, y: imported.slides[0].objects[0].y, w: imported.slides[0].objects[0].w, h: imported.slides[0].objects[0].h },
+    { x: 10, y: 20, w: 30, h: 40 }
+  );
 });
 
 test('mantiene ordine, sfondo e testo di più diapositive nel round-trip', async () => {

@@ -1,4 +1,4 @@
-export function inspectPptxRoundTrip({ paths = [], xml = '', width = 16, height = 9, preservedHyperlinks = false, staticChartCount = 0, unsupportedChartCount = 0 } = {}) {
+export function inspectPptxRoundTrip({ paths = [], xml = '', preservedHyperlinks = false, staticChartCount = 0, unsupportedChartCount = 0 } = {}) {
   const packagePaths = paths.map((path) => String(path).toLowerCase());
   const warnings = [];
   const add = (message) => { if (!warnings.includes(message)) warnings.push(message); };
@@ -28,9 +28,6 @@ export function inspectPptxRoundTrip({ paths = [], xml = '', width = 16, height 
   if (/<a:(?:gradFill|pattFill)\b/i.test(xml) || shapeBitmapFill) add('Riempimenti sfumati, a immagine o a motivo possono diventare colori semplici.');
   if (hasPath(/^ppt\/(?:slideMasters|slideLayouts|theme)\//)) {
     add('Tema, master e layout originali vengono sostituiti dal modello semplice di Studio.');
-  }
-  if (Number.isFinite(width) && Number.isFinite(height) && height > 0 && Math.abs(width / height - 16 / 9) > 0.02) {
-    add('Il formato slide non è 16:9; l’esportazione Studio usa 16:9 e può ritagliare o ridisporre gli elementi.');
   }
   return warnings;
 }

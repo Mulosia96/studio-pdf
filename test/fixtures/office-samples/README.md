@@ -6,7 +6,7 @@ Questi file pubblici e non riservati sono bloccati a commit specifici e usati so
 |---|---|---|
 | `microsoft-sample-rich-content.docx` | [OfficeDev/Office-Add-in-samples, commit `1949ed75`](https://github.com/OfficeDev/Office-Add-in-samples/blob/1949ed75bb19b9aaab4c37267e87598b398f1c3c/Samples/word-add-in-get-set-edit-openxml/C%23/WD_OpenXML_js/SampleDoc.docx) | Testo con stili, intestazioni, immagine, casella WordArt, forma, controllo contenuto, tabelle, SmartArt e grafico. |
 | `microsoft-sales-template.xlsx` | [OfficeDev/Office-Add-in-samples, commit `1949ed75`](https://github.com/OfficeDev/Office-Add-in-samples/blob/1949ed75bb19b9aaab4c37267e87598b398f1c3c/Samples/excel-insert-file/SalesTemplate.xlsx) | Più fogli, contenuti e formattazione; il lettore segnala parti avanzate da ricostruire. |
-| `openxml-2d-area-chart.pptx` | [dotnet/Open-XML-SDK, commit `431ab05c`](https://github.com/dotnet/Open-XML-SDK/blob/431ab05cf160248cc3885a4a766026d4f8243792/test/DocumentFormat.OpenXml.Tests.Assets/assets/TestDataStorage/O14ISOStrict/Graphics/2D%20Area-O12-PPT-Charts.pptx) | PPTX Strict a 4:3 con tre diapositive e grafici ad area con cache dati; Studio li importa come immagini SVG statiche e avvisa del passaggio a 16:9. |
+| `openxml-2d-area-chart.pptx` | [dotnet/Open-XML-SDK, commit `431ab05c`](https://github.com/dotnet/Open-XML-SDK/blob/431ab05cf160248cc3885a4a766026d4f8243792/test/DocumentFormat.OpenXml.Tests.Assets/assets/TestDataStorage/O14ISOStrict/Graphics/2D%20Area-O12-PPT-Charts.pptx) | PPTX Strict a 4:3 con tre diapositive e grafici ad area con cache dati; Studio li importa come immagini SVG statiche e conserva il formato 4:3. |
 
 ## Integrità
 
@@ -26,7 +26,7 @@ SHA-256:
 |---|---:|---|
 | `studio-roundtrip/microsoft-sample-rich-content-studio.docx` | 668,972 byte | `885E8628CE43FE12FDDDDCC2451FFF37CF00EED1A721722D70540ABDBEE1C4F4` |
 | `studio-roundtrip/microsoft-sales-template-studio.xlsx` | 4,501 byte | `1C3FA45426D93A6ABA831FB653C60B1ACEA94A2CEE8B0A70C3F7C765A37099D8` |
-| `studio-roundtrip/openxml-2d-area-chart-studio.pptx` | 9,781 byte | `A8F09A49CB56C9F928A6DD63604877E0D1B84569089BB3F3606460D2D99E77FE` |
+| `studio-roundtrip/openxml-2d-area-chart-studio.pptx` | 9,770 byte | `13364AA81F72DB7F3B1622C9195BD306B6C9978407FF270B95962FB3BA627E45` |
 
 ## Licenze dei campioni
 
