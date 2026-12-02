@@ -10,10 +10,10 @@
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "node scripts/prepare-ocr-assets.mjs && electron-vite dev",
-    "build": "node scripts/prepare-ocr-assets.mjs && electron-vite build",
-    "dist:win": "node scripts/prepare-ocr-assets.mjs && electron-vite build && electron-builder --win nsis --publish never",
-    "dist:mac": "node scripts/prepare-ocr-assets.mjs && electron-vite build && electron-builder --mac dmg zip --publish never"
+    "dev": "node scripts/prepare-ocr-assets.mjs && node scripts/prepare-offline-shell.mjs pdf && electron-vite dev",
+    "build": "node scripts/prepare-ocr-assets.mjs && node scripts/prepare-offline-shell.mjs pdf && electron-vite build",
+    "dist:win": "pnpm run build && electron-builder --win nsis --publish never",
+    "dist:mac": "pnpm run build && electron-builder --mac dmg zip --publish never"
   },
   "dependencies": {
     "@discourse/heic": "1.0.0",

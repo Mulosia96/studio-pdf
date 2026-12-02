@@ -4,14 +4,16 @@
   "private": true,
   "packageManager": "pnpm@11.25.0",
   "description": "Editor immagini desktop locale per Windows e macOS",
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "node scripts/prepare-image-assets.mjs && electron-vite dev",
-    "build": "node scripts/prepare-image-assets.mjs && electron-vite build",
-    "dist:win": "node scripts/prepare-image-assets.mjs && electron-vite build && electron-builder --win nsis --publish never",
-    "dist:mac": "node scripts/prepare-image-assets.mjs && electron-vite build && electron-builder --mac dmg zip --publish never"
+    "dev": "node scripts/prepare-image-assets.mjs && node ../../scripts/prepare-offline-shell.mjs immagini && electron-vite dev",
+    "build": "node scripts/prepare-image-assets.mjs && node ../../scripts/prepare-offline-shell.mjs immagini && electron-vite build",
+    "dist:win": "pnpm run build && electron-builder --win nsis --publish never",
+    "dist:mac": "pnpm run build && electron-builder --mac dmg zip --publish never"
   },
   "dependencies": {
     "@discourse/heic": "1.0.0",
@@ -26,10 +28,29 @@
     "appId": "com.studio.immagini.desktop",
     "productName": "Studio Immagini",
     "asar": true,
-    "files": ["out/**/*", "package.json", "!node_modules/**/*"],
-    "directories": { "output": "release" },
-    "win": { "target": ["nsis"] },
-    "mac": { "target": ["dmg", "zip"], "category": "public.app-category.graphics-design" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+    "files": [
+      "out/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.graphics-design"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
   }
 }

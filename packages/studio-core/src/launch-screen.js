@@ -1,3 +1,5 @@
+import { registerOfflineShell } from './offline-shell.js'
+
 function makeElement(tag, className, text) {
   const element = document.createElement(tag)
   if (className) element.className = className
@@ -7,6 +9,7 @@ function makeElement(tag, className, text) {
 
 export function installLaunchScreen({ id, title, description, actions = [], templates = [], nameField, onResume }) {
   if (!id || !title) throw new Error('La schermata di avvio richiede un id e un titolo.')
+  void registerOfflineShell()
 
   const overlay = makeElement('section', 'studio-launch-screen')
   overlay.setAttribute('role', 'dialog')
