@@ -1,6 +1,8 @@
 import { installLaunchScreen } from "../../../../packages/studio-core/src/launch-screen.js";
 import { installProofreading } from "../../../../packages/studio-core/src/proofreading.js";
 import { installTutorial } from "../../../../packages/studio-core/src/tutorial.js";
+import { createLocalDraftStore } from "../../../../packages/studio-core/src/local-draft-store.js";
+import { installDraftSyncUI } from "../../../../packages/studio-core/src/draft-sync-ui.js";
 import { HISTORY_TOTAL_BYTES, HISTORY_VERSION_BYTES, HISTORY_VERSION_LIMIT, estimateHistoryBytes, historyFingerprint, planHistoryRetention } from "./history-utils.js";
 
 installProofreading();
@@ -8,6 +10,11 @@ const DB_NAME = "spazio-agenda-v1";
 const STORES = ["notes", "tasks", "events", "recordings"];
 const DATA_STORES = [...STORES, "meta", "attachments"];
 const HISTORY_STORE = "history";
+const SPACE_SYNC_DOCUMENT_ID = "spazio-workspace";
+const spaceSyncStore = createLocalDraftStore({ product: "spazio" });
+let draftSyncUI = null;
+let syncSnapshotTimer = null;
+let syncSnapshotCapturePaused = false;
 let historyCapturePaused = false;
 let historyRestoreInProgress = false;
 const dbPromise = new Promise((resolve, reject) => {
@@ -69,18 +76,31 @@ async function listSpaceHistory() {
   return (await all(HISTORY_STORE)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 async function applySpaceSnapshot(snapshot) {
+  const normalized = normalizeSpaceSnapshot(snapshot);
   const database = await dbPromise;
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(DATA_STORES, "readwrite");
     for (const name of DATA_STORES) {
       const store = transaction.objectStore(name);
       store.clear();
-      for (const item of snapshot[name] || []) store.put(item);
+      for (const item of normalized[name]) store.put(item);
     }
     transaction.oncomplete = resolve;
     transaction.onerror = () => reject(transaction.error);
     transaction.onabort = () => reject(transaction.error || new Error("Ripristino interrotto"));
   });
+}
+function normalizeSpaceSnapshot(snapshot) {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) throw new Error("La copia di Spazio non è valida.");
+  const normalized = {};
+  for (const name of DATA_STORES) {
+    const records = snapshot[name];
+    if (!Array.isArray(records) || records.some(record => !record || typeof record !== "object" || Array.isArray(record) || record.id == null)) {
+      throw new Error(`La copia di Spazio contiene dati non validi in ${name}.`);
+    }
+    normalized[name] = records;
+  }
+  return normalized;
 }
 async function restoreSpaceHistory(id) {
   const version = (await listSpaceHistory()).find(item => item.id === id);
@@ -94,6 +114,7 @@ async function restoreSpaceHistory(id) {
   } finally {
     historyRestoreInProgress = false;
   }
+  scheduleSpaceSyncSnapshot();
   return true;
 }
 async function openSpaceHistory() {
@@ -120,7 +141,7 @@ const save = async (store, value) => new Promise(async (resolve, reject) => {
   try {
     await captureSpaceHistory(value?.title ? `Prima della modifica: ${value.title}` : "Prima della modifica");
     const q = (await db(store, "readwrite")).put(value);
-    q.onsuccess = () => resolve(value);
+    q.onsuccess = () => { resolve(value); scheduleSpaceSyncSnapshot(); };
     q.onerror = () => reject(q.error);
   } catch (error) { reject(error); }
 });
@@ -128,11 +149,32 @@ const remove = async (store, id) => new Promise(async (resolve, reject) => {
   try {
     await captureSpaceHistory("Prima dell'eliminazione");
     const q = (await db(store, "readwrite")).delete(id);
-    q.onsuccess = resolve;
+    q.onsuccess = () => { resolve(); scheduleSpaceSyncSnapshot(); };
     q.onerror = () => reject(q.error);
   } catch (error) { reject(error); }
 });
 window.spazioLocal = { stores: STORES, all, save, remove, listHistory: listSpaceHistory, restoreHistory: restoreSpaceHistory };
+async function persistSpaceSyncSnapshot({ force = false } = {}) {
+  const existing = await spaceSyncStore.getDraftRecord(SPACE_SYNC_DOCUMENT_ID);
+  if (!force && (!existing || existing.sync?.status === "local-only")) return null;
+  const content = {
+    documentId: SPACE_SYNC_DOCUMENT_ID,
+    format: "spazio-workspace-v1",
+    profileName: localStorage.getItem("spazio-profile-name")?.trim().slice(0, 80) || "",
+    data: await readSpaceSnapshot()
+  };
+  const title = content.profileName ? `Spazio di ${content.profileName}` : "Il mio Spazio";
+  const record = await spaceSyncStore.save(content, { title });
+  draftSyncUI?.notifyLocalSave(record);
+  return record;
+}
+function scheduleSpaceSyncSnapshot() {
+  if (syncSnapshotCapturePaused || historyRestoreInProgress) return;
+  clearTimeout(syncSnapshotTimer);
+  syncSnapshotTimer = setTimeout(() => {
+    void persistSpaceSyncSnapshot().catch(error => console.warn("Sincronizzazione Spazio:", error));
+  }, 450);
+}
 const $ = (s, root=document) => root.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const RICH_TAGS = new Set(["B","STRONG","I","EM","MARK","UL","OL","LI","P","BR","DIV"]);
@@ -324,14 +366,61 @@ async function importRecording(e){const file=e.target.files?.[0];e.target.value=
 
 async function exportData(){const result={format:"spazio-export-v1",exportedAt:new Date().toISOString()};for(const s of STORES){result[s]=await all(s);if(s==="recordings")result[s]=result[s].map(({blob,...rest})=>rest);}const blob=new Blob([JSON.stringify(result,null,2)],{type:"application/json"});download(blob,`spazio-backup-${today}.json`);toast("Backup scaricato. Audio esclusi dal backup.");}
 function download(blob,name){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
-async function importData(e){const file=e.target.files?.[0];e.target.value="";if(!file)return;try{const data=JSON.parse(await file.text());if(data.format!=="spazio-export-v1")throw Error("Formato non valido");await captureSpaceHistory("Prima dell’importazione");historyCapturePaused=true;try{for(const s of STORES)for(const item of data[s]||[])await save(s,item);}finally{historyCapturePaused=false;}toast("Dati importati");render();}catch{historyCapturePaused=false;toast("File di backup non valido");}}
+async function importData(e){const file=e.target.files?.[0];e.target.value="";if(!file)return;let importStarted=false;try{const data=JSON.parse(await file.text());if(data.format!=="spazio-export-v1")throw Error("Formato non valido");await captureSpaceHistory("Prima dell’importazione");historyCapturePaused=true;syncSnapshotCapturePaused=true;try{for(const s of STORES)for(const item of data[s]||[]){importStarted=true;await save(s,item);}}finally{historyCapturePaused=false;syncSnapshotCapturePaused=false;}if(importStarted)scheduleSpaceSyncSnapshot();toast("Dati importati");render();}catch{historyCapturePaused=false;syncSnapshotCapturePaused=false;if(importStarted)scheduleSpaceSyncSnapshot();toast("File di backup non valido");}}
 $("#export-button").onclick=exportData;$("#import-file").onchange=importData;$("#history-button").onclick=openSpaceHistory;
+$("#profile-dialog").addEventListener("submit", () => scheduleSpaceSyncSnapshot());
 $("#profile-button").onclick=()=>openProfile();
 $("#search-button").onclick=()=>{const d=$("#search-dialog");d.innerHTML=`<form method="dialog"><input class="search-input" id="global-search" placeholder="Cerca note e trascrizioni…"><div id="search-results" class="dialog-body" style="padding-top:0"></div></form>`;d.showModal();const input=$("#global-search");input.oninput=async()=>{const q=input.value.toLocaleLowerCase("it");const [notes,records]=await Promise.all([all("notes"),all("recordings")]);const matches=[...notes.map(n=>({type:"notes",id:n.id,title:n.title,text:richText(n.body)})),...records.map(r=>({type:"recordings",id:r.id,title:r.title,text:r.transcript||""}))].filter(x=>(x.title+" "+x.text).toLocaleLowerCase("it").includes(q)&&q);$("#search-results").innerHTML=matches.length?matches.slice(0,20).map(x=>`<div class="list-entry" data-result="${x.type}:${x.id}"><div class="entry-main"><div class="entry-title">${esc(x.title)}</div><div class="entry-meta">${x.type==="notes"?"Appunto":"Registrazione / trascrizione"}</div></div></div>`).join(""):q?empty("⌕","Nessun risultato."):"";document.querySelectorAll("[data-result]").forEach(x=>x.onclick=()=>{d.close();changeView(x.dataset.result.split(":")[0]);setTimeout(()=>openEntry(...x.dataset.result.split(":")),100);});};input.focus();};
 if("serviceWorker" in navigator && (location.protocol==="https:"||location.hostname==="localhost"||location.hostname==="127.0.0.1"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
+async function beforeRemoteSpaceLoad(remoteItem) {
+  const current = await readSpaceSnapshot();
+  const hasLocalData = DATA_STORES.some(name => current[name].length > 0);
+  if (!hasLocalData) return true;
+  const title = remoteItem?.title || "lo Spazio online";
+  if (!window.confirm(`Scaricare “${title}” sostituirà appunti, attività, eventi, registrazioni e allegati presenti su questo dispositivo. Vuoi continuare?`)) return false;
+  if (estimateHistoryBytes(current) > HISTORY_VERSION_BYTES) {
+    window.alert("I dati locali sono troppo grandi per essere conservati nella cronologia. Esporta una copia prima di sostituirli.");
+    return false;
+  }
+  const fingerprint = await historyFingerprint(current);
+  const alreadyPreserved = (await listSpaceHistory()).some(version => version.fingerprint === fingerprint);
+  if (!alreadyPreserved && !await captureSpaceHistory("Prima della sostituzione con la copia online")) {
+    window.alert("Non sono riuscito a conservare una versione dei dati locali. La copia online non è stata applicata.");
+    return false;
+  }
+  return true;
+}
+async function applyRemoteSpaceWorkspace(draft) {
+  if (draft?.documentId !== SPACE_SYNC_DOCUMENT_ID || draft?.format !== "spazio-workspace-v1") {
+    throw new Error("Il formato della copia online non è compatibile con questa versione di Spazio.");
+  }
+  const data = normalizeSpaceSnapshot(draft.data);
+  localStorage.setItem("spazio-profile-name", String(draft.profileName || "").trim().slice(0, 80));
+  await applySpaceSnapshot(data);
+  await render();
+}
+draftSyncUI = installDraftSyncUI({
+  store: spaceSyncStore,
+  product: "spazio",
+  getDocumentId: () => SPACE_SYNC_DOCUMENT_ID,
+  flushLocalSave: async () => {
+    clearTimeout(syncSnapshotTimer);
+    return persistSpaceSyncSnapshot({ force: true });
+  },
+  beforeDocumentLoaded: beforeRemoteSpaceLoad,
+  onDocumentLoaded: applyRemoteSpaceWorkspace,
+  toolbarSelector: ".top-actions",
+  beforeSelector: "#history-button",
+  buttonClass: "secondary-button",
+  onlineHeading: "SPAZIO ONLINE",
+  descriptionText: "Quando attivi la sync viene caricato l’intero spazio: appunti, attività, eventi, registrazioni, allegati e nome del profilo.",
+  currentActionText: "Abilita e sincronizza il mio Spazio",
+  syncAllText: "Sincronizza Spazio",
+  emptyOnlineText: "Non ci sono ancora copie di Spazio online per questo account."
+});
 render();
 const startSpaceWithName = async ({name}) => {
-  if(name){localStorage.setItem("spazio-profile-name",name);updateProfileButton();render();}
+  if(name){localStorage.setItem("spazio-profile-name",name);updateProfileButton();scheduleSpaceSyncSnapshot();render();}
   return true;
 };
 const seedSpace = async ({name}, kind) => {

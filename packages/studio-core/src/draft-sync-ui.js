@@ -6,10 +6,16 @@ export function installDraftSyncUI({
   getDocumentId,
   flushLocalSave = async () => {},
   onDocumentLoaded = () => {},
+  beforeDocumentLoaded = async () => true,
   onStatus = () => {},
   toolbarSelector = '.top-actions',
   beforeSelector = '#saveButton',
-  buttonClass = 'button quiet'
+  buttonClass = 'button quiet',
+  onlineHeading = 'BOZZE ONLINE',
+  descriptionText = 'Collega un server Studio Sync. I contenuti restano sul dispositivo finché non scegli di sincronizzarli.',
+  currentActionText = 'Abilita e sincronizza questa bozza',
+  syncAllText = 'Sincronizza bozze abilitate',
+  emptyOnlineText = 'Non ci sono ancora bozze online per questo prodotto.'
 }) {
   const toolbar = document.querySelector(toolbarSelector);
   if (!toolbar) throw new Error('La barra del prodotto non è disponibile per i controlli di sincronizzazione.');
@@ -26,10 +32,10 @@ export function installDraftSyncUI({
   dialog.innerHTML = `
     <section class="draft-sync-panel">
       <header class="draft-sync-heading">
-        <div><span class="draft-sync-eyebrow">BOZZE ONLINE</span><h2 id="draftSyncTitle">Sincronizzazione</h2></div>
+        <div><span class="draft-sync-eyebrow">${onlineHeading}</span><h2 id="draftSyncTitle">Sincronizzazione</h2></div>
         <button type="button" class="draft-sync-close" aria-label="Chiudi">×</button>
       </header>
-      <p class="draft-sync-description">Collega un server Studio Sync. I documenti restano locali finché non scegli di sincronizzarli.</p>
+      <p class="draft-sync-description">${descriptionText}</p>
       <label class="draft-sync-field">Indirizzo del servizio
         <input data-sync-url type="url" inputmode="url" placeholder="https://sync.example.com" autocomplete="url" />
       </label>
@@ -43,15 +49,15 @@ export function installDraftSyncUI({
       </div>
       <div class="draft-sync-state" data-sync-state role="status" aria-live="polite">Non connesso</div>
       <div class="draft-sync-actions">
-        <button type="button" class="button primary" data-sync-current disabled>Abilita e sincronizza questa bozza</button>
-        <button type="button" class="button quiet" data-sync-all disabled>Sincronizza bozze abilitate</button>
+        <button type="button" class="button primary" data-sync-current disabled>${currentActionText}</button>
+        <button type="button" class="button quiet" data-sync-all disabled>${syncAllText}</button>
       </div>
       <div class="draft-sync-actions">
         <button type="button" class="button quiet" data-sync-refresh disabled>Aggiorna elenco online</button>
       </div>
-      <ul class="draft-sync-list" data-sync-list aria-label="Bozze online"></ul>
+      <ul class="draft-sync-list" data-sync-list aria-label="Contenuti online"></ul>
       <div class="draft-sync-conflict" data-sync-conflict hidden>
-        <p>La bozza è cambiata anche online. Scegli quale copia mantenere.</p>
+      <p>La copia è cambiata anche online. Scegli quale versione mantenere.</p>
         <div class="draft-sync-actions">
           <button type="button" class="button quiet" data-sync-keep-local>Mantieni questa copia</button>
           <button type="button" class="button primary" data-sync-keep-remote>Usa la copia online</button>
@@ -90,7 +96,7 @@ export function installDraftSyncUI({
       conflictDocumentId = result.documentId;
       showState('Conflitto: scegli la versione da mantenere.', 'warning');
     } else if (result?.status === 'synced') {
-      showState(result.direction === 'download' ? 'Bozza aggiornata dal server.' : 'Bozza sincronizzata.', 'success');
+      showState(result.direction === 'download' ? 'Copia locale aggiornata dal server.' : 'Copia sincronizzata.', 'success');
     } else if (result?.status === 'pending') {
       showState(result.retryAfterMs != null
         ? `Rete occupata. Nuovo tentativo tra ${Math.max(1, Math.ceil(result.retryAfterMs / 1000))} s.`
@@ -98,7 +104,7 @@ export function installDraftSyncUI({
     } else if (result?.status === 'error') {
       showState(`Sincronizzazione sospesa: ${result.error}`, 'error');
     } else if (result?.status === 'local-only') {
-      showState('Questa bozza è ancora solo sul dispositivo.', 'normal');
+      showState('Questa copia è ancora solo sul dispositivo.', 'normal');
     } else if (result?.status) {
       showState(result.status === 'missing-local' ? 'Apri o crea una bozza prima di sincronizzarla.' : result.status, 'warning');
     }
@@ -125,7 +131,7 @@ export function installDraftSyncUI({
       refreshButton.disabled = false;
       disconnectButton.disabled = false;
       tokenInput.placeholder = 'Connesso fino alla chiusura dell’app';
-      showState('Connesso. Solo le bozze abilitate vengono caricate.', 'success');
+      showState('Connesso. Solo i contenuti abilitati vengono caricati.', 'success');
       await engine.resumePendingRetries();
       await refreshRemoteDrafts();
     } catch (error) {
@@ -154,7 +160,7 @@ export function installDraftSyncUI({
       const documentId = getDocumentId();
       let record = documentId ? await store.getDraftRecord(documentId) : null;
       if (!record) {
-        showState('Salva prima una bozza sul dispositivo.', 'warning');
+        showState('Salva prima il contenuto sul dispositivo.', 'warning');
         return;
       }
       if (['local-only', 'error'].includes(record.sync?.status)) await engine.enableSync(documentId);
@@ -175,7 +181,7 @@ export function installDraftSyncUI({
       if (!items.length) {
         const empty = document.createElement('li');
         empty.className = 'draft-sync-empty';
-        empty.textContent = 'Non ci sono ancora bozze online per questo prodotto.';
+        empty.textContent = emptyOnlineText;
         remoteList.append(empty);
       }
       for (const item of items) {
@@ -203,11 +209,12 @@ export function installDraftSyncUI({
   async function downloadRemote(documentId) {
     if (!engine || !remoteItems.has(documentId)) return;
     try {
+      if (await beforeDocumentLoaded(remoteItems.get(documentId)) === false) return;
       const result = await engine.downloadRemote(documentId);
       if (result.status === 'downloaded') {
         const draft = await store.load(documentId);
         if (draft) onDocumentLoaded(draft);
-        showState('Bozza scaricata e aperta.', 'success');
+        showState('Copia scaricata e aperta.', 'success');
       } else {
         showState('Esiste già una bozza locale con questo identificativo.', 'warning');
       }
@@ -218,13 +225,14 @@ export function installDraftSyncUI({
 
   async function syncAll() {
     if (!engine) return;
-    showState('Sincronizzazione delle bozze abilitate…');
+    showState('Sincronizzazione dei contenuti abilitati…');
     try {
+      await flushLocalSave();
       const results = await engine.syncAll();
       const failed = results.find((result) => result.status === 'conflict')
         || results.find((result) => ['pending', 'error'].includes(result.status));
       if (failed) showResult(failed);
-      else showState(`${results.filter((result) => result.status === 'synced').length} bozze sincronizzate.`, 'success');
+      else showState(`${results.filter((result) => result.status === 'synced').length} contenuti sincronizzati.`, 'success');
       await refreshRemoteDrafts();
     } catch (error) {
       showState(error.message || 'Sincronizzazione non riuscita.', 'error');
@@ -245,6 +253,7 @@ export function installDraftSyncUI({
     if (!engine || !conflictDocumentId) return;
     const resolvedDocumentId = conflictDocumentId;
     try {
+      if (choice === 'keep-remote' && await beforeDocumentLoaded(remoteItems.get(resolvedDocumentId)) === false) return;
       const result = await engine.resolveConflict(resolvedDocumentId, choice);
       if (choice === 'keep-remote' && result.status === 'synced' && resolvedDocumentId === getDocumentId()) {
         const draft = await store.load(resolvedDocumentId);

@@ -4,7 +4,7 @@
 
 Costruire applicazioni desktop per Windows e macOS e prodotti accessibili online, destinati a persone, professionisti e piccole imprese. I file sono salvati sul dispositivo per impostazione predefinita. Le funzioni online saranno indicate chiaramente prima che un documento lasci il dispositivo.
 
-La suite comprende Studio Dashboard come punto di accesso; Studio Immagini, Video, Documenti, Fogli, Presentazioni, PDF, Social e Spazio come prodotti dedicati. La compatibilità con i formati esistenti è un requisito di interoperabilità, non una promessa di replica completa di Photoshop, Premiere, Word, Excel, PowerPoint o Acrobat.
+La suite comprende Studio Dashboard, Immagini, Video, Documenti, Fogli, Presentazioni, Social e Spazio. Studio PDF è disponibile come demo web esterna, ma il suo codice sorgente non è incluso in questo repository; Documenti offre stampa/esportazione in PDF. La compatibilità con i formati esistenti è un requisito di interoperabilità, non una promessa di replica completa di Photoshop, Premiere, Word, Excel, PowerPoint o Acrobat.
 
 ## Prodotti e primo perimetro
 
@@ -18,7 +18,7 @@ La suite comprende Studio Dashboard come punto di accesso; Studio Immagini, Vide
 | Studio Presentazioni | Creare e presentare slide | Modificare testo, layout, immagini e forme, presentare a schermo intero, aprire e salvare PPTX |
 | Studio Social | Pianificare contenuti social | Calendario editoriale, bozze e organizzazione locale dei contenuti |
 | Studio Spazio | Organizzare appunti, attività e calendario | Creare, organizzare e ritrovare elementi in uno spazio personale |
-| Studio PDF | Leggere e preparare PDF | Prodotto beta già avviato; modifiche future solo dopo verifiche su file reali |
+| Studio PDF | Leggere e preparare PDF | Demo web beta separata; sorgenti e build non presenti in questo repository |
 
 ## Principi condivisi
 
@@ -50,7 +50,7 @@ Ogni MVP deve aprire un file reale, eseguire il flusso principale, permettere di
 - Salvataggio locale IndexedDB con fallback localStorage, migrazione legacy e cronologia recuperabile fino a 20 versioni è integrato in Documenti, Fogli, Immagini, Presentazioni, Social e Video. Spazio usa un archivio separato. PDF resta fuori da questo livello.
 - Le app web preparano una shell PWA installabile e cache offline delle risorse statiche. I test unitari del service worker passano, ma il caricamento offline reale non è ancora convalidato in questo workspace: Windows AppContainer impedisce al processo Electron di leggere il binario sotto `node_modules/electron/dist` prima che il browser inizi. La prova va eseguita in un runner Windows/browser non isolato.
 - Controllo ortografico locale e tutorial accessibili condivisi sono presenti nei prodotti supportati; il controllo usa dizionari browser/sistema e non riscrive automaticamente il contenuto.
-- La base di sincronizzazione remota opt-in e il server HTTP self-hosted di riferimento sono presenti nel branch di lavoro: il core copre versioni ETag, conflitti, opt-in, download esplicito, dati binari e retry pianificati con backoff/Retry-After. Studio Documenti, Fogli, Immagini, Presentazioni, Video e Social hanno ora la stessa interfaccia per collegarsi con token in memoria, sincronizzare bozze abilitate, consultare le bozze online, scaricare e risolvere conflitti; PDF e Spazio restano locali. Il server applica isolamento per account, rate limit, quote configurabili, scritture e cancellazioni condizionali. La CLI crea e verifica backup locali con manifest SHA-256, ma non li pianifica né cifra. Mancano account gestiti, credenziali protette, hosting gestito, cifratura applicativa e storage transazionale condiviso. Il server di riferimento non va esposto direttamente a utenti pubblici; dettagli e rischi residui in [`docs/sync-service-contract.md`](docs/sync-service-contract.md) e [`docs/sync-service-threat-model.md`](docs/sync-service-threat-model.md).
+- La base di sincronizzazione remota opt-in e il server HTTP self-hosted di riferimento sono presenti nel branch di lavoro: il core copre versioni ETag, conflitti, opt-in, download esplicito, dati binari e retry pianificati con backoff/Retry-After. Documenti, Fogli, Immagini, Presentazioni, Video, Social e Spazio hanno un’interfaccia per collegarsi con token in memoria, consultare contenuti online e risolvere conflitti. Per Spazio viene sincronizzato un unico snapshot esplicito che include note, attività, eventi, registrazioni e allegati; il suo database locale resta separato. La demo Studio PDF non ha sorgenti in questo repository. Il server applica isolamento per account, rate limit, quote configurabili, scritture e cancellazioni condizionali. La CLI crea e verifica backup locali con manifest SHA-256, ma non li pianifica né cifra. Mancano account gestiti, credenziali protette, hosting gestito, cifratura applicativa e storage transazionale condiviso. Il server di riferimento non va esposto direttamente a utenti pubblici; dettagli e rischi residui in [`docs/sync-service-contract.md`](docs/sync-service-contract.md) e [`docs/sync-service-threat-model.md`](docs/sync-service-threat-model.md).
 - La suite Node completa passa **115/115 test**. Round-trip UI e verifiche in Microsoft 365 locali sono riusciti per i tre campioni pubblici DOCX/XLSX/PPTX; i limiti sono annotati in [`docs/compatibilita-office.md`](docs/compatibilita-office.md) e [`docs/confronto-roundtrip-office.md`](docs/confronto-roundtrip-office.md). Non viene dichiarata compatibilità completa con Office.
 
 ### Distribuzione e prossime tappe
@@ -60,6 +60,6 @@ Installer Windows x64/NSIS sono stati generati localmente per gli otto prodotti,
 1. Rilanciare e rendere affidabili i workflow GitHub dopo aver risolto il blocco di fatturazione o budget; mantenere i controlli locali come gate nel frattempo.
 2. Eseguire i pacchetti Windows su installazioni pulite e build/test nativi macOS; aggiungere firma, notarizzazione e aggiornamento solo dopo test di installazione/rollback.
 3. Ampliare i campioni autorizzati Office e confrontare anche con LibreOffice; estendere i modelli in base alle perdite misurate.
-4. Collegare PDF e Spazio alla sync, quindi aggiungere account gestiti e credenziali protette, completare la cancellazione remota e convalidare flussi offline/multi-dispositivo; il server self-hosted resta escluso dalla distribuzione pubblica finché non è revisionato.
+4. Integrare nel repository le sorgenti di Studio PDF e collegarle alla sync; poi aggiungere account gestiti e credenziali protette, completare la cancellazione remota e convalidare flussi offline/multi-dispositivo. Il server self-hosted resta escluso dalla distribuzione pubblica finché non è revisionato.
 5. Chiudere i flussi MVP più incompleti nei singoli prodotti e ampliare l’accessibilità/usabilità con prove su file e sessioni reali.
 

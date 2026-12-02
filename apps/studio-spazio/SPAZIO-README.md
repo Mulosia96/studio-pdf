@@ -6,7 +6,7 @@ App web personale, in italiano, per appunti, calendario, attività, registrazion
 
 https://lively-disk-35c4.simone-mulonia.workers.dev/
 
-La pagina è pubblicata su Cloudflare Workers. I dati vengono salvati localmente nel browser di ogni dispositivo. Per trasferirli tra dispositivi, usa Esporta i miei dati su un dispositivo e Importa dati sull'altro.
+La pagina è pubblicata su Cloudflare Workers. I dati vengono salvati localmente nel browser di ogni dispositivo. Per trasferirli, puoi esportare/importare un backup oppure collegare Studio Sync dal pulsante in alto. La sync è facoltativa e carica l'intero spazio, comprese registrazioni e allegati; usa solo un server che controlli e non sincronizzare dati riservati con il prototipo attuale.
 
 Per aggiornare il Worker usa `pacchetto-spazio-worker.zip`; contiene `wrangler.jsonc` con il nome del Worker esistente e una cartella `public` con l'app aggiornata.
 
