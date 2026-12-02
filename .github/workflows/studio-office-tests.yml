@@ -11,6 +11,8 @@ on:
       - "apps/studio-presentazioni/**"
       - "apps/studio-presentazioni/scripts/pptx-ui-roundtrip-smoke.mjs"
       - "apps/studio-video/**"
+      - "apps/studio-immagini/**"
+      - "apps/studio-social/**"
       - "packages/studio-core/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -25,6 +27,8 @@ on:
       - "apps/studio-presentazioni/**"
       - "apps/studio-presentazioni/scripts/pptx-ui-roundtrip-smoke.mjs"
       - "apps/studio-video/**"
+      - "apps/studio-immagini/**"
+      - "apps/studio-social/**"
       - "packages/studio-core/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -52,6 +56,8 @@ jobs:
       - run: pnpm --filter studio-fogli test
       - run: pnpm --filter studio-presentazioni test
       - run: pnpm --filter studio-video test
+      - run: pnpm --filter studio-immagini test
+      - run: pnpm --filter studio-social test
       - run: pnpm --filter studio-documenti build
       - run: xvfb-run -a node apps/studio-documenti/scripts/docx-ui-roundtrip-smoke.mjs
       - run: xvfb-run -a node apps/studio-documenti/scripts/storage-error-ui-smoke.mjs
@@ -63,3 +69,5 @@ jobs:
       - run: xvfb-run -a node apps/studio-presentazioni/scripts/pptx-ui-roundtrip-smoke.mjs
       - run: xvfb-run -a node apps/studio-presentazioni/scripts/storage-error-ui-smoke.mjs
       - run: pnpm --filter studio-video build
+      - run: pnpm --filter studio-immagini build
+      - run: pnpm --filter studio-social build
