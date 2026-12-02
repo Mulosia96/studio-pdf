@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3f5f7">
+  <link rel="manifest" href="./manifest.webmanifest">
   <meta name="description" content="Accedi da un unico spazio agli strumenti Studio per documenti, immagini, video, fogli, presentazioni, social media e organizzazione personale.">
   <title>Studio Suite — i tuoi strumenti</title>
   <style>
@@ -136,5 +137,6 @@
     document.addEventListener("click",e=>{const a=e.target.closest(".app-link");if(!a||!a.dataset.app||!destinations[a.dataset.app])return;const id=a.dataset.app;recent=[id,...recent.filter(x=>x!==id)].slice(0,4);localStorage.setItem("studio-suite:recent",JSON.stringify(recent));renderRecent()});
     renderFavorites();renderRecent();applyFilter()})();
   </script>
+  <script src="./offline-register.js" defer></script>
 </body>
 </html>

@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "Studio Suite",
+  "short_name": "Studio",
+  "description": "Studio Suite: lavora con i tuoi contenuti anche senza connessione.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f7f8",
+  "theme_color": "#177c5b",
+  "lang": "it",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

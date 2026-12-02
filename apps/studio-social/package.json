@@ -4,12 +4,14 @@
   "private": true,
   "packageManager": "pnpm@11.25.0",
   "description": "Pianificatore social locale per Windows e macOS",
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "dev": "node ../../scripts/prepare-offline-shell.mjs social && electron-vite dev",
+    "build": "node ../../scripts/prepare-offline-shell.mjs social && electron-vite build",
     "dist:win": "pnpm run build && electron-builder --win nsis --publish never",
     "dist:mac": "pnpm run build && electron-builder --mac dmg zip --publish never"
   },
@@ -22,10 +24,29 @@
     "appId": "com.studio.social.desktop",
     "productName": "Studio Social",
     "asar": true,
-    "files": ["out/**/*", "package.json", "!node_modules/**/*"],
-    "directories": { "output": "release" },
-    "win": { "target": ["nsis"] },
-    "mac": { "target": ["dmg", "zip"], "category": "public.app-category.social-networking" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+    "files": [
+      "out/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.social-networking"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
   }
 }
