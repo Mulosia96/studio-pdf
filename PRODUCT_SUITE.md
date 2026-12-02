@@ -48,7 +48,7 @@ Ogni MVP deve aprire un file reale, eseguire il flusso principale, permettere di
 ### Fondazioni condivise
 
 - Salvataggio locale IndexedDB con fallback localStorage, migrazione legacy e cronologia recuperabile fino a 20 versioni è integrato in Documenti, Fogli, Immagini, Presentazioni, Social e Video. Spazio usa un archivio separato. PDF resta fuori da questo livello.
-- Le app web hanno una shell PWA installabile e cache offline delle risorse statiche; il test PWA reale in Electron/Windows resta non confermato per un errore interno di CacheStorage.
+- Le app web preparano una shell PWA installabile e cache offline delle risorse statiche. I test unitari del service worker passano, ma il caricamento offline reale non è ancora convalidato in questo workspace: Windows AppContainer impedisce al processo Electron di leggere il binario sotto `node_modules/electron/dist` prima che il browser inizi. La prova va eseguita in un runner Windows/browser non isolato.
 - Controllo ortografico locale e tutorial accessibili condivisi sono presenti nei prodotti supportati; il controllo usa dizionari browser/sistema e non riscrive automaticamente il contenuto.
 - La base di sincronizzazione remota opt-in e il server HTTP self-hosted di riferimento sono presenti nel branch di lavoro: conflitti e versioni ETag sono testati. Non sono ancora integrati nell’interfaccia; account/login, retry automatici, hosting gestito, backup e cifratura applicativa mancano. Il server di riferimento non va esposto direttamente a utenti pubblici; dettagli in [`docs/sync-service-contract.md`](docs/sync-service-contract.md).
 - La suite Node completa passa **98/98 test**. Round-trip UI e verifiche in Microsoft 365 locali sono riusciti per i tre campioni pubblici DOCX/XLSX/PPTX; i limiti sono annotati in [`docs/compatibilita-office.md`](docs/compatibilita-office.md) e [`docs/confronto-roundtrip-office.md`](docs/confronto-roundtrip-office.md). Non viene dichiarata compatibilità completa con Office.
@@ -62,4 +62,5 @@ Installer Windows x64/NSIS sono stati generati localmente per gli otto prodotti,
 3. Ampliare i campioni autorizzati Office e confrontare anche con LibreOffice; estendere i modelli in base alle perdite misurate.
 4. Collegare la sync all’interfaccia con opt-in chiaro, credenziali protette, retry controllati e gestione dei conflitti; completare prima threat model, backup, cancellazione e limiti del servizio.
 5. Chiudere i flussi MVP più incompleti nei singoli prodotti e ampliare l’accessibilità/usabilità con prove su file e sessioni reali.
+
 
