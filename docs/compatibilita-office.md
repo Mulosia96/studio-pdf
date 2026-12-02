@@ -16,16 +16,16 @@ Legenda: **Presente** = gestito nel modello e nell'export; **Parziale** = import
 | Testo e struttura di base | Parziale: anteprima DOCX e conversione HTML; paragrafi e titoli ricostruiti | Presente: testo e valori nelle celle | Parziale: testo semplice delle forme |
 | Formattazione | Parziale: stili inline e paragrafi comuni | Parziale: grassetto, corsivo, font, dimensione, colori, riempimento, allineamento e formati numerici limitati | Parziale: colore, dimensione, allineamento e alcune forme; l'import ignora vari attributi tipografici |
 | Oggetti | Parziale: immagini e tabelle semplici | Assente: immagini, grafici, tabelle Excel e oggetti incorporati | Parziale: immagini e forme elementari |
-| Calcoli o collegamenti | Parziale: collegamenti esterni e interni semplici | Parziale: formule e funzioni supportate da Studio, tradotte tra nomi italiani e OOXML inglese | Parziale: link gestiti dall'editor, ma non inclusi nell'export PPTX corrente |
+| Calcoli o collegamenti | Parziale: collegamenti esterni e interni semplici | Parziale: formule e funzioni supportate da Studio, tradotte tra nomi italiani e OOXML inglese | Parziale: collegamenti esterni associati a forme e immagini importati ed esportati; collegamenti interni o al passaggio del mouse restano limitati |
 | Impaginazione e metadati | Parziale: dimensione foglio, orientamento, margini, intestazione, piè di pagina e numero pagina | Assente: larghezze colonna, altezze riga, stampa e gran parte delle impostazioni foglio | Parziale: testo, immagini, sfondo; export fissato al formato 16:9 |
-| Elementi avanzati | Parziale: note, revisioni, commenti, campi, caselle di testo e sezioni rilevate al caricamento; restano semplificate e non sono conservate integralmente | Assente: pivot, filtri, convalida dati, formattazione condizionale e macro; ora rilevati e segnalati in apertura | Parziale: note, master/layout, animazioni, gruppi e oggetti avanzati, collegamenti e formati non panoramici rilevati e segnalati prima dell'export; non conservati integralmente |
+| Elementi avanzati | Parziale: note, revisioni, commenti, campi, caselle di testo e sezioni rilevate al caricamento; restano semplificate e non sono conservate integralmente | Assente: pivot, filtri, convalida dati, formattazione condizionale e macro; ora rilevati e segnalati in apertura | Parziale: note, master/layout, animazioni, gruppi, collegamenti non supportati e formati non panoramici rilevati e segnalati prima dell'export; non conservati integralmente |
 | Conservazione dei componenti Office sconosciuti | Assente: il DOCX viene convertito nel contenuto dell'editor e ricreato; prima dell'export una conferma elenca le perdite rilevate | Assente: il file viene letto e ricostruito dal modello Studio | Assente: il PPTX viene letto e ricostruito dal modello Studio; prima dell'export una conferma elenca le perdite rilevate |
 
 ### Limiti misurati negli adattatori attuali
 
 - **DOCX:** l'anteprima primaria usa `docx-preview`; se non riesce, viene usata una conversione di compatibilità con Mammoth. Un controllo del pacchetto individua commenti, note, grafici/oggetti, macro, caselle di testo, campi, revisioni e documenti multi-sezione. L'avviso viene mantenuto nella bozza locale e la conferma prima dell'export consente di annullare la ricostruzione. L'export continua a partire dal DOM e non preserva il pacchetto Office originale; verifica la copia in Word o LibreOffice.
 - **XLSX:** l'import legge i fogli e limita le celle a 1.000 righe e 120 colonne. Rileva le principali funzioni non gestite e chiede conferma prima di esportare; l'export crea un pacchetto XLSX minimale e non copia le parti OOXML escluse.
-- **PPTX:** l'import riconosce testo, alcune geometrie e immagini e controlla le parti del pacchetto per rilevare note, grafici/oggetti, animazioni, collegamenti, master/layout, riempimenti avanzati e formato slide. L'avviso viene mantenuto nella bozza locale e la conferma prima dell'export permette di annullare la ricostruzione. Il nuovo PPTX resta limitato a elementi semplici e 16:9; verifica la copia in PowerPoint o LibreOffice.
+- **PPTX:** l'import riconosce testo, alcune geometrie, immagini e collegamenti esterni cliccabili associati a forme o immagini. L'export li ricrea come relazioni esterne OOXML e scarta protocolli non consentiti. Note, grafici/oggetti, animazioni, collegamenti interni o hover, master/layout, riempimenti avanzati e formati non panoramici sono rilevati quando possibile; l'avviso viene mantenuto nella bozza locale e la conferma prima dell'export permette di annullare la ricostruzione. Il nuovo PPTX resta limitato a elementi semplici e 16:9; verifica la copia in PowerPoint o LibreOffice.
 
 ## Verifica di interoperabilità
 
@@ -33,21 +33,22 @@ Per ogni formato, preparare fixture sintetiche e file campione autorizzati con c
 
 | Prova | DOCX | XLSX | PPTX |
 |---|---|---|---|
-| Import | Testo, stili, elenchi, tabelle, immagini, link, intestazioni e margini | Più fogli, formule italiane/inglesi, date, valute, stili, righe e colonne fuori limite | Testo, forme, immagini, sfondi, layout non 16:9, note e animazioni |
+| Import | Testo, stili, elenchi, tabelle, immagini, link, intestazioni e margini | Più fogli, formule italiane/inglesi, date, valute, stili, righe e colonne fuori limite | Testo, forme, immagini, collegamenti esterni su forme/immagini, sfondi, layout non 16:9, note e animazioni |
 | Modifica | Cambiare testo e stile in più punti | Cambiare valore, formula e formato, aggiungere un foglio | Cambiare testo, posizione, immagine e forma |
 | Export e riapertura | Riaprire in Studio e Word/LibreOffice e confrontare testo e impaginazione | Riaprire in Studio e Excel/LibreOffice e confrontare valori, formule e formati | Riaprire in Studio e PowerPoint/LibreOffice e confrontare contenuto e layout |
-| Verifica della perdita | Controllare note, revisioni e proprietà non gestite | Controllare grafici, pivot, filtri, definizioni e parti OOXML sconosciute | Controllare master, note, animazioni, transizioni e link |
+| Verifica della perdita | Controllare note, revisioni e proprietà non gestite | Controllare grafici, pivot, filtri, definizioni e parti OOXML sconosciute | Controllare master, note, animazioni, transizioni e collegamenti non supportati |
 
 Per ogni fixture salvare il file originale, l'export, il report di conversione e il risultato del confronto. Un caso è **round-trip sicuro** solo se i contenuti del contratto per quel caso sopravvivono a importazione, modifica, esportazione e nuova apertura; il semplice fatto che il file si apra non basta.
 
 ## Verifica disponibile e gap
 
-I test automatizzati includono fixture sintetiche e smoke UI Electron per DOCX, XLSX e PPTX. Ogni smoke usa il selettore file dell'editor, importa il fixture, modifica testo o valore, esporta e reimporta il risultato nello stesso editor. DOCX verifica anche una tabella; XLSX verifica due fogli, il grassetto e una formula con il valore calcolato; PPTX verifica testo, una forma e un'immagine PNG nel pacchetto OOXML e dopo la riapertura. Il workflow `Studio Office interoperability checks` esegue questi smoke e le build dei tre editor sulle pull request e sugli aggiornamenti di `main`, senza caricare artifact. Le prove sono sintetiche e non controllano il rendering nei programmi Office, documenti reali, impaginazione complessa, grafici, animazioni o tutte le categorie avanzate. Nessun formato è dichiarato pienamente round-trip sicuro.
+I test automatizzati includono fixture sintetiche per riaprire XLSX con valori, formule e formattazione e PPTX con testo, forme, PNG e collegamenti esterni su forme e immagini; per DOCX verificano il passaggio base tra le librerie Mammoth e docx usate dai flussi di import/export. Il workflow `Studio Office interoperability checks` esegue questi test e le build dei tre editor sulle pull request e sugli aggiornamenti di `main`, senza caricare artifact. Questi smoke test non attraversano ancora l'interfaccia completa di Studio, non usano documenti Office campione autorizzati e non verificano il rendering in Word, Excel, PowerPoint o LibreOffice. Di conseguenza non si deve descrivere alcun formato come round-trip sicuro.
 
 ## Ordine di lavoro
 
-1. **DOCX — round-trip UI di testo e tabella completato:** importazione, modifica, export e riapertura. Estendere a stili, immagini, intestazioni, piè di pagina e margini.
-2. **XLSX — round-trip UI multi-foglio completato:** due fogli, grassetto, formula e risultato calcolato. Estendere a date, valute, larghezze, filtri, grafici e limiti di importazione.
-3. **PPTX — round-trip UI di testo, forma e immagine completato:** export e riapertura verificano tutti e tre gli elementi. Estendere a geometrie, più slide, animazioni e transizioni.
-4. Aggiungere campioni non riservati autorizzati e verificare il rendering con Word/LibreOffice, Excel/LibreOffice e PowerPoint/LibreOffice; salvare input, output e differenze.
-5. Allargare i modelli interni solo quando le prove dimostrano valore e limiti; aggiornare questa matrice a ogni area supportata e distinguere Windows, macOS e browser.
+1. Aggiungere fixture sintetiche e prove round-trip di base, iniziando da DOCX.
+2. Aggiungere casi XLSX per formule, valori e formati; proseguire con PPTX per testo, forme e immagini.
+3. Salvare per ogni fixture il file di partenza, il risultato esportato e le differenze rilevate.
+4. Allargare i modelli interni solo quando le fixture dimostrano il valore e i limiti del supporto.
+5. Aggiornare questa matrice a ogni nuova area supportata e mantenere distinti i risultati Windows, macOS e browser.
+

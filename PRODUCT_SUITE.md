@@ -38,11 +38,12 @@ Ogni MVP deve aprire un file reale, eseguire il flusso principale, permettere di
 - **Studio Dashboard:** hub di accesso alla suite presente; restano da consolidare chiarezza della navigazione e copertura dei flussi.
 - **Studio Immagini:** MVP 0.1 realizzato; trasformazioni, pennello, gomma, contagocce, selezione libera, forme, rimozione sfondo ed esportazione raster/vettoriale.
 - **Studio Video:** MVP 0.2.0; progetti portabili, montaggio locale ed esportazione MP4/WebM. L'assemblaggio e l'export vanno verificati su dispositivi Windows e macOS.
-- **Studio Documenti:** MVP 0.2.0; apertura DOCX, scrittura e formattazione, ricerca/sostituzione, interlinea, indice, intestazioni/piè di pagina, tabelle, immagini ed esportazione DOCX/PDF. La ricostruzione DOCX può perdere funzioni non supportate e avvisa prima dell'export.
+- **Studio Documenti:** MVP 0.2.0; apertura DOCX, scrittura e formattazione, controllo ortografico locale, ricerca/sostituzione, interlinea, indice, intestazioni/piè di pagina, tabelle, immagini ed esportazione DOCX/PDF. La ricostruzione DOCX può perdere funzioni non supportate e avvisa prima dell'export.
 - **Studio Fogli:** editor XLSX presente con motore formule italiano/inglese in espansione, incluse CERCA.X/CONFRONTA.X e funzioni VAL; le formule si traducono per OOXML e le parti non conservate generano avvisi. Il ripristino locale fino a 20 versioni è disponibile anche in Documenti, Immagini, Presentazioni, Social e Video, entro il budget di spazio. I riepiloghi pivot Studio si aggiornano dai dati sorgente; l’export XLSX resta statico e gli altri strumenti avanzati restano parziali.
 - **Studio Presentazioni:** editor PPTX presente con avvisi prima di ricostruzioni che perdono parti non supportate; export attuale limitato a elementi semplici e slide 16:9.
-- **Studio Social:** prodotto locale presente; integrazioni di pubblicazione e pianificazione avanzata sono ancora da sviluppare.
-- **Studio Spazio:** app desktop integrata nella suite, con archivio locale specifico.
+- **Studio Social:** prodotto locale presente con tutorial specifico e controllo ortografico dei testi; integrazioni di pubblicazione e pianificazione avanzata sono ancora da sviluppare.
+- **Studio Spazio:** app desktop integrata nella suite, con archivio locale specifico e tutorial dedicato.
 - **Studio PDF:** beta esistente; lasciata invariata in questa sequenza.
 
-I comandi di packaging Windows/macOS sono riusciti per tutti i prodotti desktop. Lo storage Actions è esaurito e i run non offrono artifact scaricabili; un workflow manuale consente ora di caricare gli installer in una release GitHub già esistente, senza eliminare o sovrascrivere asset.
+I comandi di packaging Windows/macOS sono riusciti per tutti i prodotti desktop. Lo storage Actions è esaurito e i run non offrono artifact scaricabili; un workflow manuale consente ora di caricare gli installer in una release GitHub già esistente, senza eliminare o sovrascrivere asset. I tutorial dei prodotti condividono ora un componente sicuro; i collegamenti PPTX esterni su forme e immagini hanno una fixture sintetica di esportazione e riapertura.
+
