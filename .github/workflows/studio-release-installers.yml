@@ -1,0 +1,100 @@
+name: Publish Studio installers to GitHub Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Tag di una release GitHub già creata
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: win
+          - os: macos-latest
+            target: mac
+    runs-on: ${{ matrix.os }}
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag }}
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --no-frozen-lockfile
+      - name: Verifica la release esistente
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+            echo "Tag non valido."
+            exit 1
+          fi
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+      - name: Crea gli installer Windows/macOS
+        run: pnpm run dist:${{ matrix.target }}
+      - name: Crea gli installer Documenti
+        run: pnpm --filter studio-documenti dist:${{ matrix.target }}
+      - name: Crea gli installer Fogli
+        run: pnpm --filter studio-fogli dist:${{ matrix.target }}
+      - name: Crea gli installer Immagini
+        run: pnpm --filter studio-immagini dist:${{ matrix.target }}
+      - name: Crea gli installer Presentazioni
+        run: pnpm --filter studio-presentazioni dist:${{ matrix.target }}
+      - name: Crea gli installer Social
+        run: pnpm --filter studio-social dist:${{ matrix.target }}
+      - name: Crea gli installer Spazio
+        run: pnpm --filter studio-spazio dist:${{ matrix.target }}
+      - name: Crea gli installer Video
+        run: pnpm --filter studio-video dist:${{ matrix.target }}
+      - name: Carica gli installer nella release esistente
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          folders=(
+            "release"
+            "apps/studio-documenti/release"
+            "apps/studio-fogli/release"
+            "apps/studio-immagini/release"
+            "apps/studio-presentazioni/release"
+            "apps/studio-social/release"
+            "apps/studio-spazio/release"
+            "apps/studio-video/release"
+          )
+          assets=()
+          for folder in "${folders[@]}"; do
+            if [[ "$TARGET" == "win" ]]; then
+              matches=("$folder"/*.exe)
+              if [[ ! -e "${matches[0]}" ]]; then
+                echo "Installer Windows non trovato in $folder"
+                exit 1
+              fi
+            else
+              dmg=("$folder"/*.dmg)
+              zip=("$folder"/*.zip)
+              if [[ ! -e "${dmg[0]}" || ! -e "${zip[0]}" ]]; then
+                echo "Installer macOS DMG/ZIP non trovato in $folder"
+                exit 1
+              fi
+              matches=( "${dmg[@]}" "${zip[@]}" )
+            fi
+            assets+=( "${matches[@]}" )
+          done
+          gh release upload "$RELEASE_TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY"
