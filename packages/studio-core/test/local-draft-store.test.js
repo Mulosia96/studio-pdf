@@ -162,6 +162,35 @@ test('salva e riapre bozze IndexedDB mantenendo revisione e catalogo recenti', a
   assert.equal(recent[0].revision, 2);
 });
 
+test('elenca i progetti recenti degli otto prodotti senza esporre il contenuto', async () => {
+  const documenti = createLocalDraftStore({ product: 'documenti' });
+  const fogli = createLocalDraftStore({ product: 'fogli' });
+  await documenti.save({ documentId: 'doc-1', body: 'Testo riservato' }, { title: 'Relazione' });
+  await fogli.save({ documentId: 'sheet-1', cells: [['Dato riservato']] }, { title: 'Bilancio' });
+
+  const recent = await documenti.listSuiteRecent();
+  assert.deepEqual(new Set(recent.map((record) => `${record.product}:${record.documentId}`)), new Set(['documenti:doc-1', 'fogli:sheet-1']));
+  assert.deepEqual(new Set(recent.map((record) => record.title)), new Set(['Relazione', 'Bilancio']));
+  assert.ok(recent.every((record) => !Object.hasOwn(record, 'content')));
+  assert.ok(recent.every((record) => record.syncStatus === 'local-only'));
+});
+
+test('un catalogo IndexedDB multi-prodotto deduplica fallback e cronologia', async () => {
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: new MemoryIndexedDbFactory() });
+  const documenti = createLocalDraftStore({ product: 'documenti' });
+  const immagini = createLocalDraftStore({ product: 'immagini' });
+  await documenti.save({ documentId: 'same-id', value: 'doc' }, { title: 'Documento' });
+  await immagini.save({ documentId: 'same-id', value: 'image' }, { title: 'Immagine' });
+  await documenti.save({ documentId: 'only-history', value: 1 }, { title: 'Cronologia' });
+  await documenti.save({ documentId: 'only-history', value: 2 }, { title: 'Cronologia' });
+
+  const recent = await documenti.listSuiteRecent();
+  assert.deepEqual(new Set(recent.map((record) => `${record.product}:${record.documentId}`)), new Set(['documenti:same-id', 'immagini:same-id', 'documenti:only-history']));
+  assert.equal(recent.find((record) => record.documentId === 'same-id' && record.product === 'documenti').title, 'Documento');
+  assert.equal(recent.find((record) => record.documentId === 'same-id' && record.product === 'immagini').title, 'Immagine');
+  assert.ok(recent.every((record) => !Object.hasOwn(record, 'content')));
+});
+
 test('migra la bozza legacy nel salvataggio IndexedDB senza perderne il contenuto', async () => {
   Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: new MemoryIndexedDbFactory() });
   const legacy = { name: 'Documento precedente', html: '<p>Da conservare</p>' };

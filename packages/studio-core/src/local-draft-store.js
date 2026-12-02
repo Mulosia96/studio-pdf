@@ -4,6 +4,7 @@ const DRAFTS_STORE = 'drafts';
 const HISTORY_LIMIT = 20;
 const HISTORY_VERSION_BYTES = 5 * 1024 * 1024;
 const HISTORY_TOTAL_BYTES = 20 * 1024 * 1024;
+const SUITE_PRODUCTS = ['pdf', 'immagini', 'video', 'documenti', 'fogli', 'presentazioni', 'social', 'spazio'];
 const activeKey = (product) => `studio-suite:active:${product}`;
 const localDraftKey = (product, id) => `studio-suite:draft:${product}:${id}`;
 const historyKey = (product, id) => `studio-suite:history:${product}:${id}`;
@@ -411,6 +412,59 @@ export function createLocalDraftStore({ product, legacyKey }) {
     return [...uniqueRecords.values()].sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt))).slice(0, Math.max(0, Number(limit) || 0));
   }
 
+  async function listSuiteRecent(limit = 50) {
+    const records = [];
+    try {
+      const db = await database();
+      if (db) {
+        const tx = db.transaction(DRAFTS_STORE, 'readonly');
+        const done = transactionDone(tx);
+        const index = tx.objectStore(DRAFTS_STORE).index('byProduct');
+        const requests = SUITE_PRODUCTS.map((productId) => requestValue(index.getAll(productId)));
+        const groups = await Promise.all([...requests, done]);
+        records.push(...groups.slice(0, SUITE_PRODUCTS.length).flat().filter((record) => record.kind !== 'history'));
+      }
+    } catch { /* Integra le copie locali di ripiego. */ }
+
+    try {
+      const storage = browserStorage();
+      if (storage) {
+        for (const productId of SUITE_PRODUCTS) {
+          const prefix = `studio-suite:draft:${productId}:`;
+          for (let index = 0; index < storage.length; index += 1) {
+            const key = storage.key(index);
+            if (!key?.startsWith(prefix)) continue;
+            try {
+              const record = JSON.parse(storage.getItem(key) || 'null');
+              if (record?.content && record.product === productId) records.push(record);
+            } catch { /* Salta solo la bozza danneggiata. */ }
+          }
+        }
+      }
+    } catch { /* Le bozze IndexedDB restano comunque consultabili. */ }
+
+    const uniqueRecords = new Map();
+    records.forEach((record) => {
+      if (!SUITE_PRODUCTS.includes(record.product) || !record.documentId || !record.content) return;
+      const key = `${record.product}:${record.documentId}`;
+      const current = uniqueRecords.get(key);
+      if (!current || String(record.savedAt || '') > String(current.savedAt || '') || (record.savedAt === current.savedAt && Number(record.revision) > Number(current.revision))) {
+        uniqueRecords.set(key, record);
+      }
+    });
+    return [...uniqueRecords.values()]
+      .sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || '')))
+      .slice(0, Math.max(0, Number(limit) || 0))
+      .map((record) => ({
+        product: record.product,
+        documentId: record.documentId,
+        title: String(record.title || 'Senza titolo').slice(0, 180),
+        savedAt: record.savedAt || '',
+        revision: Number(record.revision) || 0,
+        syncStatus: record.sync?.status || 'local-only'
+      }));
+  }
+
   async function listHistory(id, limit = HISTORY_LIMIT) {
     if (!id) return [];
     const records = [];
@@ -451,5 +505,5 @@ export function createLocalDraftStore({ product, legacyKey }) {
     return content;
   }
 
-  return { load, loadActive, save, listRecent, listHistory, restoreHistory, getDraftRecord, updateSyncState };
+  return { load, loadActive, save, listRecent, listSuiteRecent, listHistory, restoreHistory, getDraftRecord, updateSyncState };
 }
