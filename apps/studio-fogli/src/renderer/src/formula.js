@@ -289,7 +289,9 @@ function callFunction(name, args) {
   if (error && !errorAwareFunctions.has(name)) return error;
   const numbers = values.filter((value) => value !== '' && value != null).map(numberValue).filter(Number.isFinite);
   const range = args[0];
-  const matrix = isRange(range) ? range.values : Array.isArray(range) ? range : null;
+  const matrix = isRange(range) ? range.values : Array.isArray(range)
+    ? (Array.isArray(range[0]) ? range : [range])
+    : null;
   const criterionMatches = (value, criterion) => {
     const expression = String(criterion ?? '');
     const match = /^(>=|<=|<>|>|<|=)(.*)$/.exec(expression);
@@ -564,9 +566,35 @@ function callFunction(name, args) {
     }
     case 'INDEX': {
       if (!matrix) return '#VALUE!';
-      return matrix[Math.max(1, numeric(1, 1)) - 1]?.[Math.max(1, numeric(2, 1)) - 1] ?? '#REF!';
+      const row = numeric(1, 1), column = numeric(2, 1);
+      // Zero selects an entire row or column in Excel; this scalar evaluator
+      // cannot spill arrays, so it reports an error instead of returning a false scalar.
+      if (!Number.isInteger(row) || !Number.isInteger(column) || row < 1 || column < 1) return '#VALUE!';
+      if (row > matrix.length || column > (matrix[row - 1]?.length || 0)) return '#REF!';
+      return matrix[row - 1][column - 1] ?? 0;
     }
-    case 'MATCH': return flatten([args[1]]).findIndex((value) => criterionMatches(value, args[0])) + 1 || '#N/A';
+    case 'MATCH': {
+      const lookup = lookupValues(args[1]);
+      if (!lookup.length) return '#N/A';
+      const matchType = numeric(2, 1);
+      if (![0, 1, -1].includes(matchType)) return '#VALUE!';
+      let index = -1;
+      if (matchType === 0) {
+        index = lookup.findIndex((value) => typeof args[0] === 'string' && /[*?~]/.test(args[0])
+          ? wildcardMatch(value, args[0])
+          : lookupCompare(value, args[0]) === 0);
+      } else {
+        for (let current = 0; current < lookup.length; current += 1) {
+          const order = lookupCompare(lookup[current], args[0]);
+          const qualifies = matchType === 1 ? order <= 0 : order >= 0;
+          if (!qualifies) continue;
+          if (index < 0 || (matchType === 1
+            ? lookupCompare(lookup[current], lookup[index]) > 0
+            : lookupCompare(lookup[current], lookup[index]) < 0)) index = current;
+        }
+      }
+      return index < 0 ? '#N/A' : index + 1;
+    }
     case 'LEN': return Array.from(String(args[0] ?? '')).length;
     case 'LEFT': {
       const count = numeric(1, 1);

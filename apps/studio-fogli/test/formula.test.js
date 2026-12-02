@@ -47,6 +47,30 @@ test('CERCA.VERT e CERCA.ORIZZ usano l’ordine degli argomenti Excel e le due m
   assert.equal(evaluateFormula('=CERCA.VERT("Alpha";A1:B4;3;FALSO)', sheet), '#REF!');
 });
 
+test('CONFRONTA supporta corrispondenza approssimata predefinita, esatta, inversa e caratteri jolly', () => {
+  const sortedAscending = { cells: { A1: { raw: '10' }, A2: { raw: '20' }, A3: { raw: '30' }, A4: { raw: '40' } } };
+  const sortedDescending = { cells: { A1: { raw: '40' }, A2: { raw: '30' }, A3: { raw: '20' }, A4: { raw: '10' } } };
+  assert.equal(evaluateFormula('=CONFRONTA(25;A1:A4)', sortedAscending), 2);
+  assert.equal(evaluateFormula('=MATCH(25;A1:A4;1)', sortedAscending), 2);
+  assert.equal(evaluateFormula('=CONFRONTA(25;A1:A4;0)', sortedAscending), '#N/A');
+  assert.equal(evaluateFormula('=CONFRONTA(20;A1:A4;0)', sortedAscending), 2);
+  assert.equal(evaluateFormula('=CONFRONTA(25;A1:A4;-1)', sortedDescending), 2);
+  assert.equal(evaluateFormula('=CONFRONTA(5;A1:A4;1)', sortedAscending), '#N/A');
+  assert.equal(evaluateFormula('=CONFRONTA("b*";A1:A4;0)', sheet), 1);
+  assert.equal(evaluateFormula('=CONFRONTA("Beta";A1:A4;2)', sheet), '#VALUE!');
+});
+
+test('INDICE valida gli indici senza clamping e accetta righe o colonne bidimensionali', () => {
+  assert.equal(evaluateFormula('=INDICE(A1:B4;2;2)', sheet), 200);
+  assert.equal(evaluateFormula('=INDICE(A1:A4;3)', sheet), 'Beta');
+  assert.equal(evaluateFormula('=INDICE(C1:D3;2;1)', sheet), 20);
+  assert.equal(evaluateFormula('=INDICE(A1:B4;0;2)', sheet), '#VALUE!');
+  assert.equal(evaluateFormula('=INDICE(A1:B4;-1;2)', sheet), '#VALUE!');
+  assert.equal(evaluateFormula('=INDICE(A1:B4;1,5;2)', sheet), '#VALUE!');
+  assert.equal(evaluateFormula('=INDICE(A1:B4;5;1)', sheet), '#REF!');
+  assert.equal(evaluateFormula('=INDICE(A1:B4;1;3)', sheet), '#REF!');
+});
+
 test('SE non valuta il ramo non scelto e le funzioni condizionali supportano caratteri jolly', () => {
   assert.equal(evaluateFormula('=SE(VERO;7;1/0)', sheet), 7);
   assert.equal(evaluateFormula('=IF(FALSO;1/0;"ok")', sheet), 'ok');
@@ -133,6 +157,10 @@ test('le nuove funzioni conservano i nomi italiani nei calcoli e nei file XLSX',
   const legacyLookups = fromOfficeFormula('VLOOKUP(A1,A1:B4,2,FALSE)+HLOOKUP(100,C1:D3,2,TRUE)');
   assert.equal(legacyLookups, 'CERCA.VERT(A1;A1:B4;2;FALSO)+CERCA.ORIZZ(100;C1:D3;2;VERO)');
   assert.equal(toOfficeFormula(legacyLookups), 'VLOOKUP(A1,A1:B4,2,FALSE)+HLOOKUP(100,C1:D3,2,TRUE)');
+
+  const indexMatch = fromOfficeFormula('INDEX(A1:B4,2,2)+MATCH(25,C1:C3,1)');
+  assert.equal(indexMatch, 'INDICE(A1:B4;2;2)+CONFRONTA(25;C1:C3;1)');
+  assert.equal(toOfficeFormula(indexMatch), 'INDEX(A1:B4,2,2)+MATCH(25,C1:C3,1)');
 
   const statistics = fromOfficeFormula('SUMSQ(B1:B4)+STDEV.P(B1:B4)+PERCENTILE.INC(B1:B4,0.5)+MODE.SNGL(A1:A4)');
   assert.equal(statistics, 'SOMMA.Q(B1:B4)+DEV.ST.P(B1:B4)+INC.PERCENTILE(B1:B4;0,5)+MODA.SNGL(A1:A4)');
