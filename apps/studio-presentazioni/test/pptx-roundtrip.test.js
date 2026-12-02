@@ -78,6 +78,29 @@ test('importa ed esporta una fixture PPTX con testo, forma e immagine PNG', asyn
   assert.equal(imported.importWarnings.some((warning) => /collegamenti ipertestuali/.test(warning)), false);
 });
 
+test('mantiene ordine, sfondo e testo di più diapositive nel round-trip', async () => {
+  const source = {
+    name: 'Multi slide',
+    slides: [
+      { id: 'slide-1', background: '#ffffff', objects: [{ id: 'title-1', type: 'text', text: 'Prima diapositiva', x: 8, y: 8, w: 60, h: 18 }] },
+      { id: 'slide-2', background: '#eaf2ff', objects: [{ id: 'title-2', type: 'text', text: 'Seconda diapositiva', x: 8, y: 8, w: 60, h: 18 }] }
+    ]
+  };
+
+  const firstExport = await exportPptx(source);
+  const imported = await importPptx(new File([await firstExport.arrayBuffer()], 'Multi-slide.pptx'));
+  assert.equal(imported.slides.length, 2);
+  assert.equal(imported.slides[0].objects[0].text, 'Prima diapositiva');
+  assert.equal(imported.slides[1].objects[0].text, 'Seconda diapositiva');
+  assert.equal(imported.slides[1].background, '#EAF2FF');
+
+  const secondExport = await exportPptx(imported);
+  const reopened = await importPptx(new File([await secondExport.arrayBuffer()], 'Multi-slide-roundtrip.pptx'));
+  assert.equal(reopened.slides.length, 2);
+  assert.equal(reopened.slides[1].objects[0].text, 'Seconda diapositiva');
+  assert.equal(reopened.slides[1].background, '#EAF2FF');
+});
+
 test('propaga gli avvisi di conversione dal pacchetto PPTX importato', async () => {
   const blob = await exportPptx({ name: 'Avvisi', slides: [{ id: 'slide-1', background: '#ffffff', objects: [{ id: 'text-1', type: 'text', text: 'Titolo', x: 10, y: 10, w: 40, h: 20 }] }] });
   const archive = await JSZip.loadAsync(new Uint8Array(await blob.arrayBuffer()));

@@ -14,13 +14,13 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const appRoot = join(repoRoot, "apps", "studio-fogli");
 const electron = process.env.ELECTRON_BINARY || join(appRoot, "node_modules", ".bin", "electron");
 const rendererIndex = join(appRoot, "out", "renderer", "index.html");
-const originalMarker = "DOCX_ORIGINAL_MARKER";
-const editedMarker = "DOCX_EDITED_MARKER";
+const originalMarker = "XLSX_ORIGINAL_MARKER";
+const editedMarker = "XLSX_EDITED_MARKER";
 const fixture = Buffer.from(await writeXlsx({
   name: "xlsx-ui-fixture", active: 0, conversionWarnings: [],
   sheets: [
     { name: "Dati", rows: 3, cols: 3, cells: {
-      A1: { raw: originalMarker, style: { bold: true, fontFamily: "Arial", fontSize: 14 } },
+      A1: { raw: originalMarker, style: { bold: true, italic: true, fontFamily: "Arial", fontSize: 14, color: "#123456", fill: "#FFF2CC", align: "center" } },
       A2: { raw: "2", style: {} }, B2: { raw: "3", style: {} },
       C2: { raw: "=SOMMA(A2:B2)", style: {} }
     } },
@@ -136,7 +136,7 @@ try {
     ready = await evaluate("document.readyState === 'complete' && Boolean(document.querySelector('#fileInput') && document.querySelector('#gridHost'))").catch(() => false);
     if (!ready) await delay(150);
   }
-  assert.equal(ready, true, "Studio Documenti deve caricare l'editor e l'input DOCX.");
+  assert.equal(ready, true, "Studio Fogli deve caricare la griglia e l'input XLSX.");
 
   const expression = [
     "(async () => {",
@@ -156,7 +156,10 @@ try {
     "  formula.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));",
     "  await new Promise(resolve => setTimeout(resolve, 150));",
     "  const afterEdit = grid.querySelector('[data-address=\"A1\"]')?.value ?? '';",
-    "  const boldImported = grid.querySelector('[data-address=A1]')?.closest('td')?.classList.contains('bold-cell') || false;",
+    "  const importedCell = grid.querySelector('[data-address=A1]')?.closest('td');",
+    "  const boldImported = importedCell?.classList.contains('bold-cell') || false;",
+    "  const italicImported = grid.querySelector('[data-address=A1]')?.style.fontStyle === 'italic';",
+    "  const fillImported = importedCell?.style.backgroundColor === 'rgb(255, 242, 204)';",
     "  const importedSheetCount = document.querySelector('#sheetList')?.children.length || 0;",
     "  window.confirm = () => true;",
     "  const nativeClick = HTMLAnchorElement.prototype.click;",
@@ -180,7 +183,7 @@ try {
     "  }",
     "  if (window.__xlsxDownload?.error) throw new Error(window.__xlsxDownload.error);",
     "  if (!window.__xlsxDownload?.base64) throw new Error('Il pulsante Esporta XLSX non ha prodotto un file scaricabile.');",
-    "  return { importedValue, afterEdit, boldImported, importedSheetCount, fileName: window.__xlsxDownload.name, xlsxBase64: window.__xlsxDownload.base64 };",
+    "  return { importedValue, afterEdit, boldImported, italicImported, fillImported, importedSheetCount, fileName: window.__xlsxDownload.name, xlsxBase64: window.__xlsxDownload.base64 };",
     "})()"
   ].join("\n");
 
@@ -196,6 +199,8 @@ try {
   assert.equal(result?.importedValue, originalMarker, "Il file XLSX deve essere importato nella griglia.");
   assert.equal(result?.afterEdit, editedMarker, "Il valore deve poter essere modificato nella barra della formula.");
   assert.equal(result?.boldImported, true, "Il grassetto deve essere visibile dopo l’import.");
+  assert.equal(result?.italicImported, true, "Il corsivo deve essere visibile dopo l’import.");
+  assert.equal(result?.fillImported, true, "Il colore di riempimento deve essere visibile dopo l’import.");
   assert.equal(result?.importedSheetCount, 2, "Il file deve importare entrambi i fogli.");
   assert.equal(result?.fileName, "xlsx-ui-fixture.xlsx", "Il pulsante Esporta XLSX deve produrre il file corretto.");
   const exported = Buffer.from(result.xlsxBase64, "base64");
@@ -223,6 +228,10 @@ try {
   const reopenedSheetCount = await evaluate("document.querySelector(\'#sheetList\')?.children.length || 0");
   assert.equal(reopenedBold, true, "Il grassetto deve sopravvivere al round-trip UI.");
   assert.equal(reopenedSheetCount, 2, "Entrambi i fogli devono riaprirsi in Studio.");
+  const reopenedFormulaValue = await evaluate("document.querySelector('#gridHost [data-address=C2]')?.value || ''");
+  const reopenedFormula = await evaluate("document.querySelector('#formulaInput')?.value || ''");
+  assert.equal(reopenedFormulaValue, "5", "Il valore calcolato deve sopravvivere al round-trip UI.");
+  assert.equal(reopenedFormula, editedMarker, "La barra della formula deve mantenere la cella modificata selezionata dopo la riapertura.");
   console.log("Studio Fogli XLSX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);

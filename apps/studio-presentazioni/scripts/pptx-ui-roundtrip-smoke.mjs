@@ -16,14 +16,20 @@ const electron = process.env.ELECTRON_BINARY || join(appRoot, "node_modules", ".
 const rendererIndex = join(appRoot, "out", "renderer", "index.html");
 const originalMarker = "PPTX_ORIGINAL_MARKER";
 const editedMarker = "PPTX_EDITED_MARKER";
+const secondSlideMarker = "PPTX_SECOND_SLIDE_MARKER";
 const imageData = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const fixtureBlob = await exportPptx({
   name: "pptx-ui-fixture",
-  slides: [{ id: "slide-1", background: "#ffffff", notes: "", objects: [
+  slides: [
+    { id: "slide-1", background: "#ffffff", notes: "", objects: [
     { id: "text-1", type: "text", text: originalMarker, x: 10, y: 15, w: 65, h: 20, fontSize: 32, color: "#172235", fill: "#ffffff", transparent: true, align: "left" },
     { id: "shape-1", type: "shape", shape: "ellipse", x: 78, y: 30, w: 12, h: 22, fontSize: 24, color: "#3478f6", fill: "#dce8fa", transparent: false, align: "center" },
     { id: "image-1", type: "image", data: imageData, alt: "Fixture PNG", x: 70, y: 65, w: 12, h: 15 }
-  ] }]
+    ] },
+    { id: "slide-2", background: "#eaf2ff", notes: "", objects: [
+      { id: "text-2", type: "text", text: secondSlideMarker, x: 12, y: 18, w: 70, h: 20, fontSize: 28, color: "#172235", fill: "#ffffff", transparent: true, align: "left" }
+    ] }
+  ]
 });
 const fixture = Buffer.from(await fixtureBlob.arrayBuffer());
 const userData = await mkdtemp(join(tmpdir(), "studio-pptx-ui-smoke-"));
@@ -134,7 +140,7 @@ try {
     ready = await evaluate("document.readyState === 'complete' && Boolean(document.querySelector('#pptxInput') && document.querySelector('#slideStage'))").catch(() => false);
     if (!ready) await delay(150);
   }
-  assert.equal(ready, true, "Studio Documenti deve caricare l'editor e l'input DOCX.");
+  assert.equal(ready, true, "Studio Presentazioni deve caricare l'editor e l'input PPTX.");
 
   const expression = [
     "(async () => {",
@@ -158,6 +164,7 @@ try {
     "  const afterEdit = stage.querySelector('.slide-object.text')?.innerText ?? '';",
     "  const importedShapeCount = stage.querySelectorAll('.slide-object.shape').length;",
     "  const importedImageCount = stage.querySelectorAll('.slide-object.image').length;",
+    "  const importedSlideCount = document.querySelectorAll('#slideList .slide-card').length;",
     "  window.confirm = () => true;",
     "  const nativeClick = HTMLAnchorElement.prototype.click;",
     "  HTMLAnchorElement.prototype.click = function() {",
@@ -180,7 +187,7 @@ try {
     "  }",
     "  if (window.__pptxDownload?.error) throw new Error(window.__pptxDownload.error);",
     "  if (!window.__pptxDownload?.base64) throw new Error('Il pulsante Esporta PPTX non ha prodotto un file scaricabile.');",
-    "  return { importedText, afterEdit, importedShapeCount, importedImageCount, fileName: window.__pptxDownload.name, pptxBase64: window.__pptxDownload.base64 };",
+    "  return { importedText, afterEdit, importedShapeCount, importedImageCount, importedSlideCount, fileName: window.__pptxDownload.name, pptxBase64: window.__pptxDownload.base64 };",
     "})()"
   ].join("\n");
 
@@ -197,17 +204,22 @@ try {
   assert.ok(result?.afterEdit.includes(editedMarker), "Il testo della slide deve poter essere modificato dall’inspector.");
   assert.equal(result?.importedShapeCount, 1, "La forma deve essere importata nella slide.");
   assert.equal(result?.importedImageCount, 1, "L’immagine PNG deve essere importata nella slide.");
+  assert.equal(result?.importedSlideCount, 2, "La presentazione deve importare entrambe le slide.");
   assert.equal(result?.fileName, "pptx-ui-fixture.pptx", "L’export deve mantenere il nome del file.");
   const exported = Buffer.from(result.pptxBase64, "base64");
   const zip = await JSZip.loadAsync(exported);
   const slideXml = await zip.file("ppt/slides/slide1.xml")?.async("text");
+  const secondSlideXml = await zip.file("ppt/slides/slide2.xml")?.async("text");
   assert.ok(slideXml, "L’export deve contenere la prima diapositiva PPTX.");
+  assert.ok(secondSlideXml, "L’export deve contenere la seconda diapositiva PPTX.");
   const slide = new DOMParser().parseFromString(slideXml, "application/xml");
   const text = Array.from(slide.getElementsByTagNameNS("http://schemas.openxmlformats.org/drawingml/2006/main", "t")).map(node => node.textContent).join("\n");
   assert.ok(text.includes(editedMarker), "Il PPTX esportato deve contenere il testo modificato.");
   assert.ok(slide.getElementsByTagNameNS("http://schemas.openxmlformats.org/presentationml/2006/main", "sp").length >= 2, "La forma e il testo devono essere esportati.");
   assert.equal(slide.getElementsByTagNameNS("http://schemas.openxmlformats.org/presentationml/2006/main", "pic").length, 1, "L’immagine deve essere esportata nel PPTX.");
   assert.ok(!text.includes(originalMarker), "L’export non deve riportare la versione originale.");
+  assert.ok(secondSlideXml.includes(secondSlideMarker), "La seconda diapositiva deve conservare il proprio testo.");
+  assert.match(secondSlideXml, /<a:srgbClr val="EAF2FF"\/>/, "La seconda diapositiva deve conservare il proprio sfondo.");
   await evaluate("(() => { const field = document.querySelector('#objectText'); field.value = 'BEFORE_REIMPORT_MARKER'; field.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
   const exportedPath = join(userData, "pptx-ui-exported.pptx");
   await writeFile(exportedPath, exported);
@@ -218,6 +230,11 @@ try {
   const reopenedImageCount = await evaluate("document.querySelectorAll(\'#slideStage .slide-object.image\').length");
   assert.equal(reopenedShapeCount, 1, "La forma deve sopravvivere al round-trip UI.");
   assert.equal(reopenedImageCount, 1, "L’immagine deve sopravvivere al round-trip UI.");
+  const reopenedSlideCount = await evaluate("document.querySelectorAll('#slideList .slide-card').length");
+  assert.equal(reopenedSlideCount, 2, "Entrambe le slide devono sopravvivere al round-trip UI.");
+  await evaluate("document.querySelectorAll('#slideList .slide-card')[1]?.click()");
+  const reopenedSecondSlideText = await evaluate("document.querySelector('#slideStage .slide-object.text')?.innerText || ''");
+  assert.ok(reopenedSecondSlideText.includes(secondSlideMarker), "La seconda slide deve riaprirsi con il testo originale.");
   console.log("Studio Presentazioni PPTX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);

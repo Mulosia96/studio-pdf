@@ -97,10 +97,11 @@ test('riapre una fixture XLSX esportata con valori, formule e formattazione', as
       rows: 4,
       cols: 3,
       cells: {
-        A1: { raw: 'Voce', style: { bold: true, fontFamily: 'Aptos', color: '#123456' } },
+        A1: { raw: 'Voce', style: { bold: true, italic: true, fontFamily: 'Aptos', fontSize: 14, color: '#123456', fill: '#FFF2CC', align: 'center' } },
         A2: { raw: 'Totale' },
-        B2: { raw: 10 },
-        C2: { raw: '=SOMMA(B2;5)' }
+        B2: { raw: 10, style: { format: 'currency' } },
+        C2: { raw: '=SOMMA(B2;5)' },
+        D2: { raw: 0.25, style: { format: 'percent' } }
       }
     }]
   };
@@ -111,10 +112,41 @@ test('riapre una fixture XLSX esportata con valori, formule e formattazione', as
   assert.equal(imported.sheets[0].name, 'Dati');
   assert.equal(cells.A1.raw, 'Voce');
   assert.equal(cells.A1.style.bold, true);
+  assert.equal(cells.A1.style.italic, true);
   assert.equal(cells.A1.style.fontFamily, 'Aptos');
+  assert.equal(cells.A1.style.fontSize, 14);
   assert.equal(cells.A1.style.color, '#123456');
+  assert.equal(cells.A1.style.fill, '#FFF2CC');
+  assert.equal(cells.A1.style.align, 'center');
   assert.equal(cells.B2.raw, 10);
+  assert.equal(cells.B2.style.format, 'currency');
   assert.equal(cells.C2.raw, '=SOMMA(B2;5)');
+  assert.equal(cells.D2.raw, 0.25);
+  assert.equal(cells.D2.style.format, 'percent');
+  assert.deepEqual(imported.conversionWarnings, []);
+});
+
+test('importa stringhe condivise e rich text nel formato OOXML standard', async () => {
+  const bytes = await writeXlsx({
+    sheets: [{ name: 'Dati', cells: { A1: { raw: 'Studio Excel' } } }]
+  });
+  const archive = await JSZip.loadAsync(bytes);
+  const sheetPath = 'xl/worksheets/sheet1.xml';
+  const sheetXml = await archive.file(sheetPath).async('text');
+  archive.file(sheetPath, sheetXml.replace(
+    '<c r="A1" t="inlineStr"><is><t xml:space="preserve">Studio Excel</t></is></c>',
+    '<c r="A1" t="s"><v>0</v></c>'
+  ));
+  const relationsPath = 'xl/_rels/workbook.xml.rels';
+  const relations = await archive.file(relationsPath).async('text');
+  archive.file(relationsPath, relations.replace('</Relationships>', '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>'));
+  const contentTypes = await archive.file('[Content_Types].xml').async('text');
+  archive.file('[Content_Types].xml', contentTypes.replace('</Types>', '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>'));
+  archive.file('xl/sharedStrings.xml', '<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="1" uniqueCount="1"><si><r><t>Studio </t></r><r><t>Excel</t></r></si></sst>');
+
+  const fixture = await archive.generateAsync({ type: 'uint8array' });
+  const imported = await readXlsx(new File([fixture], 'SharedStrings.xlsx'));
+  assert.equal(imported.sheets[0].cells.A1.raw, 'Studio Excel');
   assert.deepEqual(imported.conversionWarnings, []);
 });
 
