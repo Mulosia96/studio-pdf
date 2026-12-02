@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { Document, Packer, Paragraph, TextRun } from "docx";
+import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun } from "docx";
 import mammoth from "mammoth";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -15,10 +15,13 @@ const electron = process.env.ELECTRON_BINARY || join(appRoot, "node_modules", ".
 const rendererIndex = join(appRoot, "out", "renderer", "index.html");
 const originalMarker = "DOCX_ORIGINAL_MARKER";
 const editedMarker = "DOCX_EDITED_MARKER";
+const tableMarker = "DOCX_TABLE_CELL_MARKER";
 const fixture = await Packer.toBuffer(new Document({
-  sections: [{ children: [new Paragraph({ children: [new TextRun(originalMarker)] })] }]
+  sections: [{ children: [
+    new Paragraph({ children: [new TextRun(originalMarker)] }),
+    new Table({ rows: [new TableRow({ children: [new TableCell({ children: [new Paragraph({ children: [new TextRun(tableMarker)] })] })] })] })
+  ] }]
 }));
-const fixtureBase64 = fixture.toString("base64");
 const userData = await mkdtemp(join(tmpdir(), "studio-docx-ui-smoke-"));
 await writeFile(join(userData, "docx-ui-fixture.docx"), fixture);
 const runnerRoot = join(userData, "runner");
@@ -133,7 +136,7 @@ try {
     "(async () => {",
     "  const original = " + JSON.stringify(originalMarker) + ";",
     "  const edited = " + JSON.stringify(editedMarker) + ";",
-    "  const base64 = " + JSON.stringify(fixtureBase64) + ";",
+    "  const tableMarker = " + JSON.stringify(tableMarker) + ";",
     "  const launch = document.querySelector('.studio-launch-screen');",
     "  if (launch) launch.hidden = true;",
     "  const input = document.querySelector('#documentInput');",
@@ -141,7 +144,7 @@ try {
     "  const editor = document.querySelector('#editor');",
     "  let imported = false;",
     "  for (let attempt = 0; attempt < 120; attempt++) {",
-    "    imported = editor.innerText.includes(original);",
+    "    imported = editor.innerText.includes(original) && editor.innerText.includes(tableMarker);",
     "    if (imported) break;",
     "    await new Promise(resolve => setTimeout(resolve, 100));",
     "  }",
@@ -189,11 +192,13 @@ try {
   const result = await evaluate(expression);
   if (result?.importTimedOut) throw new Error("Diagnostica import DOCX: " + JSON.stringify(result));
   assert.ok(result?.importedText.includes(originalMarker), "Il DOCX deve essere importato nell’editor.");
+  assert.ok(result?.importedText.includes(tableMarker), "La tabella DOCX deve essere importata nell’editor.");
   assert.ok(result?.afterEdit.includes(editedMarker), "Il testo importato deve poter essere modificato nell’interfaccia.");
   assert.equal(result?.fileName, "docx-ui-fixture.docx", "Il pulsante Salva deve avviare l’export DOCX.");
   const exported = Buffer.from(result.docxBase64, "base64");
   const extracted = await mammoth.extractRawText({ buffer: exported });
   assert.ok(extracted.value.includes(editedMarker), "Il DOCX esportato deve contenere il testo modificato.");
+  assert.ok(extracted.value.includes(tableMarker), "La tabella DOCX deve sopravvivere all’export.");
   assert.ok(!extracted.value.includes(originalMarker), "L’export non deve riportare la versione originale.");
   await evaluate("(() => { const editor = document.querySelector('#editor'); editor.textContent = 'BEFORE_REIMPORT_MARKER'; editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'BEFORE_REIMPORT_MARKER' })); return true; })()");
   const exportedPath = join(userData, "docx-ui-exported.docx");
@@ -201,6 +206,7 @@ try {
   await reimportFile("#documentInput", exportedPath);
   const reopened = await evaluate("(async () => { const marker = " + JSON.stringify(editedMarker) + "; for (let attempt = 0; attempt < 120; attempt++) { const text = document.querySelector('#editor')?.innerText || ''; if (text.includes(marker)) return text; await new Promise(resolve => setTimeout(resolve, 100)); } return ''; })()");
   assert.ok(reopened.includes(editedMarker), "Il DOCX esportato deve riaprirsi in Studio con la modifica salvata.");
+  assert.ok(reopened.includes(tableMarker), "La tabella DOCX deve riaprirsi in Studio.");
   console.log("Studio Documenti DOCX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);
