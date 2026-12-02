@@ -2,6 +2,7 @@ import { exportPptx, importPptx } from './pptx.js';
 import { pptxExportWarning } from './pptx-roundtrip.js';
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
+import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js';
 import './style.css';
 import '../../../../../packages/studio-core/src/studio-ui.css';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
@@ -98,6 +99,22 @@ function flushDraftSave() {
   inFlightDraftSave = savePromise;
   return savePromise;
 }
+function restorePresentationHistory(snapshot) {
+  state = structuredClone(snapshot);
+  activeSlideId = state.slides[0]?.id;
+  selectedObjectId = null;
+  render();
+}
+
+installDraftHistoryUI({
+  store: draftStore,
+  productLabel: 'Presentazioni',
+  getDocumentId: () => state.documentId,
+  getTitle: () => state.name,
+  onRestore: restorePresentationHistory,
+  setStatus: (message) => { el.statusMessage.textContent = message; }
+});
+
 function notify(message) {
   el.toast.textContent = message;
   el.toast.classList.add('visible');

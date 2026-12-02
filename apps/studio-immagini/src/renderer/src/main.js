@@ -1,6 +1,7 @@
 import './style.css'
 import '../../../../../packages/studio-core/src/studio-ui.css'
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js'
+import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js'
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js'
 import { installTutorial } from './tutorial.js'
 
@@ -1841,6 +1842,15 @@ const imageLaunch = installLaunchScreen({
   ]
 })
 if (restoredImageDraft) imageLaunch.close()
+installDraftHistoryUI({
+  store: draftStore,
+  productLabel: 'Immagini',
+  getDocumentId: () => state.doc?.documentId,
+  getTitle: () => state.doc?.name || 'Progetto immagine',
+  onRestore: restoreDraft,
+  setStatus
+})
+
 installTutorial('Studio Immagini', [
   'Apri un’immagine e usa Aggiungi immagine per comporre più livelli. Nel pannello a destra puoi cambiare testo, colore, contorno, opacità e dimensioni.',
   'Apri Forme e scegli un elemento; trascina un livello sull’area per spostarlo e usa il punto nell’angolo per ridimensionarlo.',
