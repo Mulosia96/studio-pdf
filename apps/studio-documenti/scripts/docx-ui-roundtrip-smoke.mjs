@@ -1,0 +1,210 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { Document, Packer, Paragraph, TextRun } from "docx";
+import mammoth from "mammoth";
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const appRoot = join(repoRoot, "apps", "studio-documenti");
+const electron = process.env.ELECTRON_BINARY || join(appRoot, "node_modules", ".bin", "electron");
+const rendererIndex = join(appRoot, "out", "renderer", "index.html");
+const originalMarker = "DOCX_ORIGINAL_MARKER";
+const editedMarker = "DOCX_EDITED_MARKER";
+const fixture = await Packer.toBuffer(new Document({
+  sections: [{ children: [new Paragraph({ children: [new TextRun(originalMarker)] })] }]
+}));
+const fixtureBase64 = fixture.toString("base64");
+const userData = await mkdtemp(join(tmpdir(), "studio-docx-ui-smoke-"));
+const runnerRoot = join(userData, "runner");
+await mkdir(runnerRoot, { recursive: true });
+await writeFile(join(runnerRoot, "package.json"), JSON.stringify({
+  name: "studio-documenti-ui-smoke",
+  version: "1.0.0",
+  private: true,
+  main: "main.cjs"
+}), "utf8");
+const runnerMain = [
+  "const { app, BrowserWindow } = require('electron');",
+  "const rendererPath = " + JSON.stringify(rendererIndex) + ";",
+  "app.whenReady().then(async () => {",
+  "  const window = new BrowserWindow({ width: 1280, height: 900, show: false, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });",
+  "  await window.loadFile(rendererPath);",
+  "});",
+  "app.on('window-all-closed', () => app.quit());"
+].join("\n") + "\n";
+await writeFile(join(runnerRoot, "main.cjs"), runnerMain, "utf8");
+
+const portProbe = createServer();
+await new Promise((resolveListen, reject) => {
+  portProbe.once("error", reject);
+  portProbe.listen(0, "127.0.0.1", resolveListen);
+});
+const port = portProbe.address().port;
+await new Promise((resolveClose, reject) => portProbe.close(error => error ? reject(error) : resolveClose()));
+
+const child = spawn(electron, [
+  "--no-sandbox",
+  "--disable-gpu",
+  "--remote-debugging-port=" + port,
+  "--user-data-dir=" + userData,
+  runnerRoot
+], { cwd: runnerRoot, stdio: ["ignore", "ignore", "pipe"] });
+let stderr = "";
+child.stderr.setEncoding("utf8");
+child.stderr.on("data", chunk => { stderr = (stderr + chunk).slice(-6000); });
+let socket;
+
+try {
+  let target;
+  const startupDeadline = Date.now() + 60000;
+  while (Date.now() < startupDeadline) {
+    if (child.exitCode !== null) throw new Error("Electron è terminato con codice " + child.exitCode + ".");
+    try {
+      const response = await fetch("http://127.0.0.1:" + port + "/json/list");
+      const targets = await response.json();
+      target = targets.find(item => item.type === "page");
+      if (target?.webSocketDebuggerUrl) break;
+    } catch { /* Attende l'avvio del renderer. */ }
+    await delay(250);
+  }
+  if (!target?.webSocketDebuggerUrl) throw new Error("Renderer Electron non disponibile entro 60 secondi.");
+
+  socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolveOpen, reject) => {
+    const timeout = setTimeout(() => reject(new Error("Timeout apertura DevTools Protocol.")), 10000);
+    socket.addEventListener("open", () => { clearTimeout(timeout); resolveOpen(); }, { once: true });
+    socket.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("Connessione DevTools Protocol fallita.")); }, { once: true });
+  });
+
+  let nextId = 0;
+  const pending = new Map();
+  socket.addEventListener("message", event => {
+    const message = JSON.parse(String(event.data));
+    if (!message.id || !pending.has(message.id)) return;
+    const entry = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) entry.reject(new Error(message.error.message));
+    else entry.resolve(message);
+  });
+  const send = (method, params = {}) => new Promise((resolveRequest, rejectRequest) => {
+    const id = ++nextId;
+    pending.set(id, { resolve: resolveRequest, reject: rejectRequest });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+  await send("Runtime.enable");
+
+  const evaluate = async expression => {
+    const response = await send("Runtime.evaluate", {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+      userGesture: true
+    });
+    if (response.result?.exceptionDetails) {
+      throw new Error(response.result.exceptionDetails.exception?.description || response.result.exceptionDetails.text);
+    }
+    return response.result?.result?.value;
+  };
+
+  let ready = false;
+  const readyDeadline = Date.now() + 30000;
+  while (!ready && Date.now() < readyDeadline) {
+    ready = await evaluate("document.readyState === 'complete' && Boolean(document.querySelector('#documentInput') && document.querySelector('#editor'))").catch(() => false);
+    if (!ready) await delay(150);
+  }
+  assert.equal(ready, true, "Studio Documenti deve caricare l'editor e l'input DOCX.");
+
+  const expression = [
+    "(async () => {",
+    "  const original = " + JSON.stringify(originalMarker) + ";",
+    "  const edited = " + JSON.stringify(editedMarker) + ";",
+    "  const base64 = " + JSON.stringify(fixtureBase64) + ";",
+    "  const launch = document.querySelector('.studio-launch-screen');",
+    "  if (launch) launch.hidden = true;",
+    "  const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));",
+    "  const file = new File([bytes], 'docx-ui-fixture.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });",
+    "  const transfer = new DataTransfer();",
+    "  transfer.items.add(file);",
+    "  const input = document.querySelector('#documentInput');",
+    "  Object.defineProperty(input, 'files', { configurable: true, value: transfer.files });",
+    "  input.dispatchEvent(new Event('change', { bubbles: true }));",
+    "  const editor = document.querySelector('#editor');",
+    "  let imported = false;",
+    "  for (let attempt = 0; attempt < 120; attempt++) {",
+    "    imported = editor.innerText.includes(original);",
+    "    if (imported) break;",
+    "    await new Promise(resolve => setTimeout(resolve, 100));",
+    "  }",
+    "  if (!imported) return { importTimedOut: true, readyState: document.readyState, editorText: editor.innerText, status: document.querySelector('#statusMessage')?.textContent, toast: document.querySelector('#toast')?.textContent, fileCount: input.files?.length };",
+    "  const beforeEdit = editor.innerText;",
+    "  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);",
+    "  let changed = false;",
+    "  while (walker.nextNode()) {",
+    "    if (walker.currentNode.nodeValue.includes(original)) {",
+    "      walker.currentNode.nodeValue = walker.currentNode.nodeValue.replace(original, edited);",
+    "      changed = true;",
+    "      break;",
+    "    }",
+    "  }",
+    "  if (!changed) throw new Error('Il testo importato non è modificabile nel renderer.');",
+    "  editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: edited }));",
+    "  const afterEdit = editor.innerText;",
+    "  window.confirm = () => true;",
+    "  const nativeClick = HTMLAnchorElement.prototype.click;",
+    "  HTMLAnchorElement.prototype.click = function() {",
+    "    if (this.download && this.download.toLowerCase().endsWith('.docx')) {",
+    "      window.__docxDownload = { name: this.download };",
+    "      fetch(this.href).then(response => response.arrayBuffer()).then(buffer => {",
+    "        const content = new Uint8Array(buffer);",
+    "        let binary = '';",
+    "        for (let offset = 0; offset < content.length; offset += 0x8000) binary += String.fromCharCode(...content.subarray(offset, offset + 0x8000));",
+    "        window.__docxDownload.base64 = btoa(binary);",
+    "      }).catch(error => { window.__docxDownload.error = error.message; });",
+    "      return;",
+    "    }",
+    "    nativeClick.call(this);",
+    "  };",
+    "  document.querySelector('#saveButton').click();",
+    "  for (let attempt = 0; attempt < 120; attempt++) {",
+    "    if (window.__docxDownload?.base64 || window.__docxDownload?.error) break;",
+    "    await new Promise(resolve => setTimeout(resolve, 100));",
+    "  }",
+    "  if (window.__docxDownload?.error) throw new Error(window.__docxDownload.error);",
+    "  if (!window.__docxDownload?.base64) throw new Error('Il pulsante Salva DOCX non ha prodotto un file scaricabile.');",
+    "  return { importedText: beforeEdit, afterEdit, fileName: window.__docxDownload.name, docxBase64: window.__docxDownload.base64 };",
+    "})()"
+  ].join("\n");
+
+  const result = await evaluate(expression);
+  if (result?.importTimedOut) throw new Error("Diagnostica import DOCX: " + JSON.stringify(result));
+  assert.ok(result?.importedText.includes(originalMarker), "Il DOCX deve essere importato nell’editor.");
+  assert.ok(result?.afterEdit.includes(editedMarker), "Il testo importato deve poter essere modificato nell’interfaccia.");
+  assert.equal(result?.fileName, "docx-ui-fixture.docx", "Il pulsante Salva deve avviare l’export DOCX.");
+  const exported = Buffer.from(result.docxBase64, "base64");
+  const extracted = await mammoth.extractRawText({ buffer: exported });
+  assert.ok(extracted.value.includes(editedMarker), "Il DOCX esportato deve contenere il testo modificato.");
+  assert.ok(!extracted.value.includes(originalMarker), "L’export non deve riportare la versione originale.");
+  console.log("Studio Documenti DOCX UI round-trip: passed");
+} catch (error) {
+  console.error(stderr);
+  throw error;
+} finally {
+  socket?.close();
+  if (child.exitCode === null && child.signalCode === null) {
+    const exited = new Promise(resolveExit => child.once("exit", resolveExit));
+    child.kill("SIGTERM");
+    await Promise.race([exited, delay(5000)]);
+    if (child.exitCode === null && child.signalCode === null) {
+      const forcedExit = new Promise(resolveExit => child.once("exit", resolveExit));
+      child.kill("SIGKILL");
+      await forcedExit;
+    }
+  }
+  await delay(250);
+  await rm(userData, { recursive: true, force: true });
+}
