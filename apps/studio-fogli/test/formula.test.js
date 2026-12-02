@@ -90,6 +90,21 @@ test('calcola le rendite finanziarie italiane con pagamenti anticipati o postici
   assert.equal(evaluateFormula('=NUM.RATE(0,01;0;1000)'), '#NUM!');
 });
 
+test('arrotonda come Excel per valori negativi e cifre a sinistra della virgola', () => {
+  assert.equal(evaluateFormula('=ARROTONDA(2,15;1)', sheet), 2.2);
+  assert.equal(evaluateFormula('=ARROTONDA(-1,475;2)', sheet), -1.48);
+  assert.equal(evaluateFormula('=ARROTONDA(21,5;-1)', sheet), 20);
+  assert.equal(evaluateFormula('=ARROTONDA(626,3;-3)', sheet), 1000);
+  assert.equal(evaluateFormula('=ARROTONDA(-50,55;-2)', sheet), -100);
+  assert.equal(evaluateFormula('=ARROTONDA.PER.ECC(-3,14159;1)', sheet), -3.2);
+  assert.equal(evaluateFormula('=ARROTONDA.PER.DIF(-3,14159;1)', sheet), -3.1);
+  assert.equal(evaluateFormula('=ARROTONDA.PER.ECC(31415,92654;-2)', sheet), 31500);
+  assert.equal(evaluateFormula('=ARROTONDA.PER.DIF(-31415,92654;-2)', sheet), -31400);
+  assert.equal(evaluateFormula('=TRONCA(-8,9)', sheet), -8);
+  assert.equal(evaluateFormula('=TRONCA(1234,567;-2)', sheet), 1200);
+  assert.equal(evaluateFormula('=TRONCA(-1234,567;-2)', sheet), -1200);
+});
+
 test('IFNA e funzioni VAL gestiscono correttamente i valori di errore', () => {
   assert.equal(evaluateFormula('=SE.ERRORE(5;1/0)', sheet), 5);
   assert.equal(evaluateFormula('=SE.ERRORE(1/0;7)', sheet), 7);
