@@ -4,8 +4,8 @@ import { installLaunchScreen } from '../../../../../packages/studio-core/src/lau
 import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js';
 import mammoth from 'mammoth';
 import { renderAsync as renderDocxPreview } from 'docx-preview';
-import { docxExportWarning, inspectDocxRoundTrip } from './docx-roundtrip.js';
-import { AlignmentType, Bookmark, Document, ExternalHyperlink, Footer, Header, HeadingLevel, ImageRun, InternalHyperlink, PageBreak, PageNumber, PageOrientation, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
+import { createDocxPageProperties, docxExportWarning, inspectDocxRoundTrip, readDocxPageSettings } from './docx-roundtrip.js';
+import { AlignmentType, Bookmark, Document, ExternalHyperlink, Footer, Header, HeadingLevel, ImageRun, InternalHyperlink, PageBreak, PageNumber, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js';
@@ -249,6 +249,9 @@ async function openBrowserFile(file) {
   ui.headerText.value = '';
   ui.footerText.value = '';
   ui.pageNumbers.checked = false;
+  ui.pageSize.value = 'A4';
+  ui.orientation.value = 'portrait';
+  ui.pageMargins.value = 'normal';
   if (extension === 'docx') {
     const bytes = await file.arrayBuffer();
     try {
@@ -265,6 +268,10 @@ async function openBrowserFile(file) {
       ui.headerText.value = (header?.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 120);
       ui.footerText.value = (footer?.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 120).replace(/\b\d+\b/g, '').trim();
       ui.pageNumbers.checked = false;
+      const pageSettings = await readDocxPageSettings(parsedDocx);
+      if (pageSettings.pageSize) ui.pageSize.value = pageSettings.pageSize;
+      if (pageSettings.orientation) ui.orientation.value = pageSettings.orientation;
+      if (pageSettings.margins) ui.pageMargins.value = pageSettings.margins;
       $('#docxImportStyle').textContent = safePreviewStyles(renderedStyles);
       ui.paper.classList.add('docx-imported');
       ui.editor.classList.add('docx-imported');
@@ -293,7 +300,7 @@ async function openBrowserFile(file) {
     const detected = docxImportWarnings.slice(0, 3).join(' ');
     notify('DOCX aperto. Al momento dell’esportazione verrà ricostruito e potrebbero variare struttura o impaginazione.' + (detected ? ' ' + detected : ''), 'warning');
   }
-  persistDraft();
+  updatePage();
 }
 
 async function openDocument() {
@@ -480,14 +487,7 @@ async function blockChildren(container, depth = 0) {
 }
 
 function pageDimensions() {
-  const sizes = { A4: [11906, 16838], Letter: [12240, 15840], Legal: [12240, 20160] };
-  const [portraitWidth, portraitHeight] = sizes[ui.pageSize.value] || sizes.A4;
-  const landscape = ui.orientation.value === 'landscape';
-  const width = landscape ? portraitHeight : portraitWidth;
-  const height = landscape ? portraitWidth : portraitHeight;
-  const marginSet = { normal: 1440, narrow: 720, wide: 2160 };
-  const margin = marginSet[ui.pageMargins.value] || 1440;
-  return { width, height, orientation: landscape ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT, margin: { top: margin, bottom: margin, left: margin, right: margin } };
+  return createDocxPageProperties(ui.pageSize.value, ui.orientation.value, ui.pageMargins.value);
 }
 
 async function createDocxBlob() {
@@ -778,8 +778,12 @@ async function beginDocument(title, html) {
   ui.headerText.value = '';
   ui.footerText.value = '';
   ui.pageNumbers.checked = false;
+  ui.pageSize.value = 'A4';
+  ui.orientation.value = 'portrait';
+  ui.pageMargins.value = 'normal';
   syncPrintDecorations();
   setEditorHTML(html);
+  updatePage();
   ui.editor.focus();
   return true;
 }

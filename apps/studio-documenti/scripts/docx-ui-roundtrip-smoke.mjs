@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { Document, HeadingLevel, ImageRun, Packer, Paragraph, Table, TableCell, TableRow, TextRun } from "docx";
+import { Document, HeadingLevel, ImageRun, PageOrientation, Packer, Paragraph, Table, TableCell, TableRow, TextRun } from "docx";
 import mammoth from "mammoth";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -20,7 +20,10 @@ const listMarker = "DOCX_LIST_ITEM_MARKER";
 const tableMarker = "DOCX_TABLE_CELL_MARKER";
 const fixtureImage = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lpgAAAAASUVORK5CYII=", "base64");
 const fixture = await Packer.toBuffer(new Document({
-  sections: [{ children: [
+  sections: [{ properties: { page: {
+    size: { width: 11906, height: 16838, orientation: PageOrientation.LANDSCAPE },
+    margin: { top: 720, right: 720, bottom: 720, left: 720 }
+  } }, children: [
     new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun(headingMarker)] }),
     new Paragraph({ children: [new TextRun(originalMarker)] }),
     new Paragraph({ text: listMarker, bullet: { level: 0 } }),
@@ -192,7 +195,7 @@ try {
     "  }",
     "  if (window.__docxDownload?.error) throw new Error(window.__docxDownload.error);",
     "  if (!window.__docxDownload?.base64) throw new Error('Il pulsante Salva DOCX non ha prodotto un file scaricabile.');",
-    "  return { importedText: beforeEdit, afterEdit, fileName: window.__docxDownload.name, docxBase64: window.__docxDownload.base64 };",
+    "  return { importedText: beforeEdit, afterEdit, pageSize: document.querySelector('#pageSize').value, orientation: document.querySelector('#orientation').value, margins: document.querySelector('#pageMargins').value, fileName: window.__docxDownload.name, docxBase64: window.__docxDownload.base64 };",
     "})()"
   ].join("\n");
 
@@ -203,6 +206,9 @@ try {
   assert.ok(result?.importedText.includes(headingMarker), "Il titolo DOCX deve essere importato nell’editor.");
   assert.ok(result?.importedText.includes(listMarker), "L’elenco DOCX deve essere importato nell’editor.");
   assert.ok(result?.importedText.includes(tableMarker), "La tabella DOCX deve essere importata nell’editor.");
+  assert.equal(result?.pageSize, "A4", "Il formato A4 deve essere riconosciuto dal DOCX.");
+  assert.equal(result?.orientation, "landscape", "L’orientamento orizzontale deve essere riconosciuto dal DOCX.");
+  assert.equal(result?.margins, "narrow", "I margini stretti devono essere riconosciuti dal DOCX.");
   assert.ok(result?.afterEdit.includes(editedMarker), "Il testo importato deve poter essere modificato nell’interfaccia.");
   assert.equal(result?.fileName, "docx-ui-fixture.docx", "Il pulsante Salva deve avviare l’export DOCX.");
   const exported = Buffer.from(result.docxBase64, "base64");
@@ -220,11 +226,14 @@ try {
   const exportedPath = join(userData, "docx-ui-exported.docx");
   await writeFile(exportedPath, exported);
   await reimportFile("#documentInput", exportedPath);
-  const reopened = await evaluate("(async () => { const marker = " + JSON.stringify(editedMarker) + "; for (let attempt = 0; attempt < 120; attempt++) { const text = document.querySelector('#editor')?.innerText || ''; if (text.includes(marker)) return text; await new Promise(resolve => setTimeout(resolve, 100)); } return ''; })()");
-  assert.ok(reopened.includes(editedMarker), "Il DOCX esportato deve riaprirsi in Studio con la modifica salvata.");
-  assert.ok(reopened.includes(headingMarker), "Il titolo DOCX esportato deve riaprirsi in Studio.");
-  assert.ok(reopened.includes(listMarker), "L’elenco DOCX esportato deve riaprirsi in Studio.");
-  assert.ok(reopened.includes(tableMarker), "La tabella DOCX deve riaprirsi in Studio.");
+  const reopened = await evaluate("(async () => { const marker = " + JSON.stringify(editedMarker) + "; for (let attempt = 0; attempt < 120; attempt++) { const editor = document.querySelector('#editor'); const text = editor?.innerText || ''; if (text.includes(marker)) return { text, pageSize: document.querySelector('#pageSize').value, orientation: document.querySelector('#orientation').value, margins: document.querySelector('#pageMargins').value }; await new Promise(resolve => setTimeout(resolve, 100)); } return { text: '' }; })()");
+  assert.ok(reopened.text.includes(editedMarker), "Il DOCX esportato deve riaprirsi in Studio con la modifica salvata.");
+  assert.ok(reopened.text.includes(headingMarker), "Il titolo DOCX esportato deve riaprirsi in Studio.");
+  assert.ok(reopened.text.includes(listMarker), "L’elenco DOCX esportato deve riaprirsi in Studio.");
+  assert.ok(reopened.text.includes(tableMarker), "La tabella DOCX deve riaprirsi in Studio.");
+  assert.equal(reopened.pageSize, "A4", "Il formato pagina deve sopravvivere al round-trip UI.");
+  assert.equal(reopened.orientation, "landscape", "L’orientamento deve sopravvivere al round-trip UI.");
+  assert.equal(reopened.margins, "narrow", "I margini devono sopravvivere al round-trip UI.");
   console.log("Studio Documenti DOCX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);
