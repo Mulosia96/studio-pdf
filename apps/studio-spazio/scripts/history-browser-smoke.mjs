@@ -129,11 +129,37 @@ try {
   await click('#entry-form button[type="submit"]');
   await waitUntil(`!document.querySelector('#entry-dialog')?.open && document.body.innerText.includes(${JSON.stringify(`Appunto smoke ${process.pid}`)})`, "L’appunto non è stato salvato e mostrato nella home.");
 
+  await click('.sidebar [data-view="progetti"]');
+  await click('.content [data-action="project"]');
+  await waitUntil("document.querySelector('#entry-dialog')?.open && document.querySelector('#f-project-description')", "Il modulo per il nuovo progetto non si è aperto.");
+  await setValue("#f-title", `Progetto smoke ${process.pid}`);
+  await setValue("#f-project-description", "Progetto locale per verificare Kanban, date e timer.");
+  await click('#entry-form button[type="submit"]');
+  await waitUntil(`!document.querySelector('#entry-dialog')?.open && (await window.spazioLocal.all('projects')).some(item => item.title === ${JSON.stringify(`Progetto smoke ${process.pid}`)})`, "Il progetto non è stato salvato.");
+  const projectId = await evaluate(`(await window.spazioLocal.all("projects")).find(item => item.title === ${JSON.stringify(`Progetto smoke ${process.pid}`)}).id`);
+
+  await click('.sidebar [data-view="attivita"]');
   await click('.content [data-action="task"]');
   await waitUntil("document.querySelector('#entry-dialog')?.open && document.querySelector('#f-due')", "Il modulo per la nuova attività non si è aperto.");
   await setValue("#f-title", `Attività smoke ${process.pid}`);
+  await setValue("#f-project", projectId);
+  await evaluate(`(() => { const start = new Date(); const end = new Date(start.getTime() + 2 * 86400000); const iso = date => { const y = date.getFullYear(), m = String(date.getMonth()+1).padStart(2,"0"), d = String(date.getDate()).padStart(2,"0"); return y+"-"+m+"-"+d; }; const a = document.querySelector("#f-start-date"), b = document.querySelector("#f-due"); a.value = iso(start); b.value = iso(end); a.dispatchEvent(new Event("change", { bubbles:true })); b.dispatchEvent(new Event("change", { bubbles:true })); })()`);
   await click('#entry-form button[type="submit"]');
   await waitUntil(`!document.querySelector('#entry-dialog')?.open && (await window.spazioLocal.all('tasks')).some(item => item.title === ${JSON.stringify(`Attività smoke ${process.pid}`)})`, "L’attività non è stata salvata.");
+  const taskId = await evaluate(`(await window.spazioLocal.all("tasks")).find(item => item.title === ${JSON.stringify(`Attività smoke ${process.pid}`)}).id`);
+
+  await click('.sidebar [data-view="bacheca"]');
+  await waitUntil(`Boolean(document.querySelector('[data-kanban-card="${taskId}"]'))`, "La nuova attività non appare nella bacheca.");
+  await setValue(`[data-task-status="${taskId}"]`, "in-progress");
+  await waitUntil(`(await window.spazioLocal.all("tasks")).find(item => item.id === ${JSON.stringify(taskId)})?.status === "in-progress"`, "Lo stato Kanban non è stato aggiornato.");
+  await click(`[data-kanban-card="${taskId}"] [data-toggle-timer]`);
+  await waitUntil(`Boolean((await window.spazioLocal.all("tasks")).find(item => item.id === ${JSON.stringify(taskId)})?.timerStartedAt)`, "Il timer attività non è partito.");
+  await delay(1100);
+  await click(`[data-kanban-card="${taskId}"] [data-toggle-timer]`);
+  await waitUntil(`(await window.spazioLocal.all("timeEntries")).some(item => item.taskId === ${JSON.stringify(taskId)} && item.durationMs > 0)`, "La sessione di tempo non è stata salvata.");
+
+  await click('.sidebar [data-view="progetti"]');
+  await waitUntil(`Boolean(document.querySelector('.gantt-row') && document.body.innerText.includes(${JSON.stringify(`Progetto smoke ${process.pid}`)}))`, "Il Gantt del progetto non mostra l’attività pianificata.");
 
   await click('.sidebar [data-view="calendario"]');
   await waitUntil("Boolean(document.querySelector('.content [data-action=event]'))", "Il calendario non si è aperto.");
@@ -148,10 +174,12 @@ try {
   const persisted = await evaluate(`(async () => ({
     note: (await window.spazioLocal.all("notes")).some(item => item.title === ${JSON.stringify(`Appunto smoke ${process.pid}`)}),
     task: (await window.spazioLocal.all("tasks")).some(item => item.title === ${JSON.stringify(`Attività smoke ${process.pid}`)}),
+    project: (await window.spazioLocal.all("projects")).some(item => item.title === ${JSON.stringify(`Progetto smoke ${process.pid}`)}),
+    timeEntry: (await window.spazioLocal.all("timeEntries")).some(item => item.taskId === ${JSON.stringify(taskId)} && item.durationMs > 0),
     event: (await window.spazioLocal.all("events")).some(item => item.title === ${JSON.stringify(`Evento smoke ${process.pid}`)}),
     profile: localStorage.getItem("spazio-profile-name")
   }))()`);
-  assert.deepEqual(persisted, { note: true, task: true, event: true, profile: "Spazio test" }, "Dati e profilo devono restare disponibili dopo il riavvio del renderer.");
+  assert.deepEqual(persisted, { note: true, task: true, project: true, timeEntry: true, event: true, profile: "Spazio test" }, "Dati e profilo devono restare disponibili dopo il riavvio del renderer.");
 
   const result = await evaluate(`(async () => {
     const api = window.spazioLocal;
@@ -189,7 +217,7 @@ try {
   assert.equal(result?.restoredTitle, "Versione A", "Il ripristino deve ripristinare il contenuto precedente.");
   assert.equal(result?.currentVersionKept, true, "Prima del ripristino va conservata la versione corrente.");
   assert.equal(result?.dialogClosed, true, "Il pannello deve chiudersi dopo il ripristino.");
-  console.log("Studio Spazio UI smoke: avvio, appunti, attività, calendario, persistenza e cronologia superati.");
+  console.log("Studio Spazio UI smoke: avvio, appunti, progetti, Kanban, timer, calendario, persistenza e cronologia superati.");
 } catch (error) {
   console.error(stderr);
   throw error;

@@ -4,10 +4,11 @@ import { installTutorial } from "../../../../packages/studio-core/src/tutorial.j
 import { createLocalDraftStore } from "../../../../packages/studio-core/src/local-draft-store.js";
 import { installDraftSyncUI } from "../../../../packages/studio-core/src/draft-sync-ui.js";
 import { HISTORY_TOTAL_BYTES, HISTORY_VERSION_BYTES, HISTORY_VERSION_LIMIT, estimateHistoryBytes, historyFingerprint, planHistoryRetention } from "./history-utils.js";
+import { buildGanttData, formatDuration, normalizeSpaceSnapshot, taskElapsedMs, taskStatus } from "./project-utils.js";
 
 installProofreading();
 const DB_NAME = "spazio-agenda-v1";
-const STORES = ["notes", "tasks", "events", "recordings"];
+const STORES = ["notes", "tasks", "events", "recordings", "projects", "timeEntries"];
 const DATA_STORES = [...STORES, "meta", "attachments"];
 const HISTORY_STORE = "history";
 const SPACE_SYNC_DOCUMENT_ID = "spazio-workspace";
@@ -18,7 +19,7 @@ let syncSnapshotCapturePaused = false;
 let historyCapturePaused = false;
 let historyRestoreInProgress = false;
 const dbPromise = new Promise((resolve, reject) => {
-  const request = indexedDB.open(DB_NAME, 4);
+  const request = indexedDB.open(DB_NAME, 5);
   request.onupgradeneeded = () => [...DATA_STORES, HISTORY_STORE].forEach(name => {
     if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, { keyPath: "id" });
   });
@@ -89,18 +90,6 @@ async function applySpaceSnapshot(snapshot) {
     transaction.onerror = () => reject(transaction.error);
     transaction.onabort = () => reject(transaction.error || new Error("Ripristino interrotto"));
   });
-}
-function normalizeSpaceSnapshot(snapshot) {
-  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) throw new Error("La copia di Spazio non è valida.");
-  const normalized = {};
-  for (const name of DATA_STORES) {
-    const records = snapshot[name];
-    if (!Array.isArray(records) || records.some(record => !record || typeof record !== "object" || Array.isArray(record) || record.id == null)) {
-      throw new Error(`La copia di Spazio contiene dati non validi in ${name}.`);
-    }
-    normalized[name] = records;
-  }
-  return normalized;
 }
 async function restoreSpaceHistory(id) {
   const version = (await listSpaceHistory()).find(item => item.id === id);
@@ -196,7 +185,7 @@ const uid = () => crypto.randomUUID();
 const localDate = d => { const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,"0"),day=String(d.getDate()).padStart(2,"0");return `${y}-${m}-${day}`; };
 const today = localDate(new Date());
 const fmtDate = (s, opts={day:"numeric",month:"short"}) => s ? new Intl.DateTimeFormat("it-IT",opts).format(new Date(`${s}T12:00:00`)) : "";
-let view="oggi", calendarMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1), toastTimer;
+let view="oggi", calendarMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1), toastTimer, taskTimerTicker;
 let reminderTimer;
 const toast = message => {const el=$("#toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2400);};
 async function enableNotifications(){if(!("Notification" in window))return false;try{const permission=Notification.permission==="default"?await Notification.requestPermission():Notification.permission;return permission==="granted";}catch{return false;}}
@@ -209,16 +198,18 @@ const profileName=()=>localStorage.getItem("spazio-profile-name")?.trim()||"";
 function updateProfileButton(){const button=$("#profile-button"),name=profileName();if(button){button.textContent=name?Array.from(name)[0].toLocaleUpperCase("it-IT"):"?";button.setAttribute("aria-label",name?`Profilo di ${name}`:"Imposta il tuo nome");button.title=name?`Profilo di ${name}`:"Imposta il tuo nome";}}
 function openProfile(required=false){const d=$("#profile-dialog");d.innerHTML=`<form id="profile-form"><div class="dialog-header"><h2>${required?"Benvenuto in Spazio":"Il tuo profilo"}</h2>${required?"":"<button type=\"button\" class=\"small-icon\" data-profile-close aria-label=\"Chiudi\">×</button>"}</div><div class="dialog-body"><p style="margin-top:0;font-size:12px;color:#777d74">${required?"Come ti chiami? Useremo il tuo nome per salutarti nella home.":"Modifica il nome che appare nel saluto della home."}</p><div class="form-field"><label for="profile-name">Il tuo nome</label><input id="profile-name" maxlength="80" required autocomplete="given-name" value="${esc(profileName())}" placeholder="Scrivi il tuo nome"></div><p class="install-hint">Il nome viene salvato solo in questo browser.</p></div><div class="dialog-footer">${required?"":"<button type=\"button\" class=\"secondary-button\" data-profile-close>Annulla</button>"}<button class="primary-button" type="submit">${required?"Continua":"Salva"}</button></div></form>`;d.querySelectorAll("[data-profile-close]").forEach(b=>b.onclick=()=>d.close());d.oncancel=e=>{if(required)e.preventDefault();};$("#profile-form",d).onsubmit=e=>{e.preventDefault();const name=$("#profile-name",d).value.trim();if(!name)return;localStorage.setItem("spazio-profile-name",name);d.close();updateProfileButton();render();};d.showModal();setTimeout(()=>$("#profile-name",d)?.focus(),50);}
 async function shareApp(){const data={title:"Spazio",text:"Ti condivido il link della mia app Spazio. Avrai il tuo spazio privato: i miei appunti non vengono condivisi.",url:location.origin+location.pathname};try{if(navigator.share){await navigator.share(data);return;}await navigator.clipboard.writeText(data.url);toast("Link dell’app copiato. Ognuno avrà il proprio spazio privato.");}catch(error){if(error?.name==="AbortError")return;window.prompt("Copia questo link per condividerlo",data.url);}}
-const changeView = next => {view=next;document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===view));$("#view-breadcrumb").textContent={oggi:"Oggi",calendario:"Calendario",attivita:"Attività",note:"Appunti",registrazioni:"Registrazioni"}[view];render();};
+const changeView = next => {view=next;document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===view));$("#view-breadcrumb").textContent={oggi:"Oggi",calendario:"Calendario",attivita:"Attività",bacheca:"Bacheca",progetti:"Progetti",note:"Appunti",registrazioni:"Registrazioni"}[view];render();};
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>changeView(b.dataset.view)));
 
 async function render(){
-  const [notes,tasks,events,recordings]=await Promise.all(STORES.map(all));
+  const [notes,tasks,events,recordings,projects,timeEntries]=await Promise.all(STORES.map(all));
   $("#task-count").textContent=tasks.filter(t=>!t.done).length;
   const content=$("#content");
   if(view==="oggi") content.innerHTML=renderToday(notes,tasks,events,recordings);
-if(view==="calendario") content.innerHTML=renderCalendar(events,tasks);
-  if(view==="attivita") content.innerHTML=renderTasks(tasks);
+  if(view==="calendario") content.innerHTML=renderCalendar(events,tasks);
+  if(view==="attivita") content.innerHTML=renderTasks(tasks,projects);
+  if(view==="bacheca") content.innerHTML=renderKanban(tasks,projects);
+  if(view==="progetti") content.innerHTML=renderProjects(projects,tasks,timeEntries);
   if(view==="note") content.innerHTML=renderNotes(notes);
   if(view==="registrazioni") content.innerHTML=renderRecordings(recordings);
   updateProfileButton();
@@ -227,6 +218,9 @@ if(view==="calendario") content.innerHTML=renderCalendar(events,tasks);
 }
 const heading=(eyebrow,title,sub,action,label)=>`<div class="page-heading"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p>${sub}</p></div><button class="primary-button" data-action="${action}">＋ &nbsp;${label}</button></div>`;
 const empty=(icon,text)=>`<div class="empty-state"><div class="empty-icon">${icon}</div>${text}</div>`;
+const STATUS_LABELS={todo:"Da fare","in-progress":"In corso",done:"Completata"};
+const projectName=(projectId,projects)=>projects.find(project=>project.id===projectId)?.title||"Senza progetto";
+const timerControl=(task)=>`<span class="timer-value" data-time-spent="${Math.round(Number(task.timeSpentMs)||0)}" data-timer-start="${task.timerStartedAt?Date.parse(task.timerStartedAt):""}">${formatDuration(taskElapsedMs(task))}</span><button type="button" class="timer-button ${task.timerStartedAt?"is-running":""}" data-toggle-timer="${esc(task.id)}">${task.timerStartedAt?"■ Ferma":"▶ Avvia"}</button>`;
 const taskRows=(tasks,limit=20)=>{const list=tasks.filter(t=>!t.done).sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999")).slice(0,limit);return list.length?list.map(t=>`<div class="task-row"><button class="circle-check" data-toggle-task="${t.id}" aria-label="Completa attività"></button><span class="color-dot" style="${colorStyle(t.color)}" title="${COLOR_OPTIONS[t.color]?.label||"Nessun colore"}"></span><span class="task-text">${esc(t.title)}</span><span class="task-due">${t.due?fmtDate(t.due):""}</span></div>`).join(""):empty("✓","Nessuna attività in sospeso. Bello così.");};
 const eventRows=(events,date)=>{const list=events.filter(e=>eventOccursOn(e,date)).sort((a,b)=>(a.time||"").localeCompare(b.time||""));return list.length?list.map(e=>`<div class="event-row"><div class="event-time">${esc(e.time||"Tutto il giorno")}</div><div class="event-marker" style="background:${COLOR_OPTIONS[e.color]?.hex||"#d78d67"}"></div><div><div class="event-title">${esc(e.title)}</div><div class="event-caption">${esc(e.place||e.description||"")}</div></div></div>`).join(""):empty("◷","Nessun appuntamento in agenda.");};
 function renderToday(notes,tasks,events,recordings){const d=new Date();const weekday=new Intl.DateTimeFormat("it-IT",{weekday:"long"}).format(d);const month=new Intl.DateTimeFormat("it-IT",{month:"long",year:"numeric"}).format(d);const recent=notes.sort((a,b)=>b.updated.localeCompare(a.updated)).slice(0,3);const name=profileName();const greeting=name?`Buongiorno, ${esc(name)}`:"Buongiorno";return `${heading(`${weekday.toLocaleUpperCase("it-IT")}  ·  IL TUO SPAZIO`,greeting,"Ecco cosa c’è in programma.","note","Nuovo appunto")}<div class="dashboard-grid"><section class="card"><div class="card-heading"><h2>La tua giornata</h2><button class="subtle-link" data-go="calendario">Apri calendario →</button></div><div class="date-banner"><div class="date-number">${d.getDate()}</div><div class="date-detail"><strong>${esc(weekday[0].toUpperCase()+weekday.slice(1))}</strong><span>${esc(month[0].toUpperCase()+month.slice(1))}</span></div></div>${eventRows(events,today)}</section><section class="card"><div class="card-heading"><h2>Da fare</h2><button class="subtle-link" data-go="attivita">Tutte →</button></div>${taskRows(tasks,5)}<button class="subtle-link" data-action="task" style="margin-top:9px">＋ Aggiungi un’attività</button></section></div><div class="grid two-col"><section class="card"><div class="card-heading"><h2>Appunti recenti</h2><button class="subtle-link" data-go="note">Vedi tutti →</button></div>${recent.length?recent.map(n=>`<div class="note-row" data-edit="notes:${n.id}"><div class="note-icon">▤</div><div><div class="note-title">${esc(n.title)}</div><div class="note-preview">${esc(richText(n.body).slice(0,90)||"Ancora nessun testo…")}</div></div></div>`).join(""):empty("▤","I tuoi appunti appariranno qui.")}</section><section class="card"><div class="card-heading"><h2>Registrazioni e trascrizioni</h2><button class="subtle-link" data-go="registrazioni">Apri →</button></div>${recordings.length?`<div class="note-row"><div class="note-icon">◉</div><div><div class="note-title">${recordings.length} ${recordings.length===1?"registrazione":"registrazioni"}</div><div class="note-preview">Importa trascrizioni e audio delle riunioni Teams.</div></div></div>`:empty("◉","Importa l’audio o la trascrizione di una riunione Teams.")}</section></div>`;}
@@ -244,17 +238,102 @@ function renderCalendar(events,tasks){
   const label=new Intl.DateTimeFormat("it-IT",{month:"long",year:"numeric"}).format(first);
   return `${heading("PIANIFICA","Calendario","Appuntamenti e attività con scadenza nello stesso calendario.","event","Nuovo evento")}<div class="toolbar"><div class="month-nav"><button data-month="-1" aria-label="Mese precedente">‹</button><strong>${esc(label[0].toUpperCase()+label.slice(1))}</strong><button data-month="1" aria-label="Mese successivo">›</button></div><button class="secondary-button" data-month="today">Oggi</button><button class="secondary-button" data-action="task">＋ Nuova attività</button></div><div class="calendar">${["Lun","Mar","Mer","Gio","Ven","Sab","Dom"].map(x=>`<div class="weekday">${x}</div>`).join("")}${days.join("")}</div>`;
 }
-function renderTasks(tasks){const active=tasks.filter(t=>!t.done).sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999")),done=tasks.filter(t=>t.done);const rows=list=>list.length?`<div class="list-card">${list.map(t=>`<div class="list-entry"><button class="circle-check ${t.done?"done":""}" data-toggle-task="${t.id}">${t.done?"✓":""}</button><span class="color-dot" style="${colorStyle(t.color)}" title="${COLOR_OPTIONS[t.color]?.label||"Nessun colore"}"></span><div class="entry-main"><div class="entry-title ${t.done?"task-text done":""}">${esc(t.title)}</div><div class="entry-meta">${t.due?`Scadenza ${fmtDate(t.due,{day:"numeric",month:"long",year:"numeric"})}`:"Nessuna scadenza"}</div>${t.description?`<div class="rich-preview">${cleanRichHtml(t.description)}</div>`:""}</div><button class="small-icon" data-edit="tasks:${t.id}" aria-label="Modifica">✎</button><button class="small-icon" data-delete="tasks:${t.id}" aria-label="Elimina">×</button></div>`).join("")}</div>`:empty("✓",list===active?"Nessuna attività in sospeso.":"Ancora nessuna attività completata.");return `${heading("LE TUE COSE DA FARE","Attività","Piccoli passi, tutti nello stesso posto.","task","Nuova attività")}<h2 class="section-title" style="margin:23px 0 12px">Da fare <span class="tag">${active.length}</span></h2>${rows(active)}<h2 class="section-title" style="margin:26px 0 12px">Completate <span class="tag">${done.length}</span></h2>${rows(done)}`;}
+function renderTasks(tasks,projects=[]){
+  const active=tasks.filter(task=>taskStatus(task)!=="done").sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"));
+  const done=tasks.filter(task=>taskStatus(task)==="done");
+  const rows=list=>list.length?`<div class="list-card">${list.map(task=>`<div class="list-entry"><button class="circle-check ${taskStatus(task)==="done"?"done":""}" data-toggle-task="${esc(task.id)}" aria-label="Completa attività">${taskStatus(task)==="done"?"✓":""}</button><span class="color-dot" style="${colorStyle(task.color)}" title="${COLOR_OPTIONS[task.color]?.label||"Nessun colore"}"></span><div class="entry-main"><div class="entry-title ${taskStatus(task)==="done"?"task-text done":""}">${esc(task.title)}</div><div class="entry-meta">${task.due?`Scadenza ${fmtDate(task.due,{day:"numeric",month:"long",year:"numeric"})}`:"Nessuna scadenza"} · ${esc(projectName(task.projectId,projects))} · ${timerControl(task)}</div>${task.description?`<div class="rich-preview">${cleanRichHtml(task.description)}</div>`:""}</div><button class="small-icon" data-edit="tasks:${esc(task.id)}" aria-label="Modifica">✎</button><button class="small-icon" data-delete="tasks:${esc(task.id)}" aria-label="Elimina">×</button></div>`).join("")}</div>`:empty("✓",list===active?"Nessuna attività in sospeso.":"Ancora nessuna attività completata.");
+  return `${heading("LE TUE COSE DA FARE","Attività","Organizza le priorità, assegnale a un progetto e registra il tempo.","task","Nuova attività")}<div class="toolbar"><button class="secondary-button" data-go="bacheca">Apri bacheca Kanban →</button><button class="secondary-button" data-go="progetti">Apri progetti →</button></div><h2 class="section-title" style="margin:23px 0 12px">Da fare <span class="tag">${active.length}</span></h2>${rows(active)}<h2 class="section-title" style="margin:26px 0 12px">Completate <span class="tag">${done.length}</span></h2>${rows(done)}`;
+}
+function renderKanban(tasks,projects=[]){
+  const statuses=["todo","in-progress","done"];
+  const columns=statuses.map(status=>{
+    const list=tasks.filter(task=>taskStatus(task)===status);
+    const cards=list.length?list.map(task=>`<article class="kanban-card" draggable="true" data-kanban-card="${esc(task.id)}"><div class="kanban-card-top"><span class="color-dot" style="${colorStyle(task.color)}"></span><button class="small-icon" data-edit="tasks:${esc(task.id)}" aria-label="Modifica ${esc(task.title)}">✎</button></div><button class="kanban-title" data-edit="tasks:${esc(task.id)}">${esc(task.title)}</button><div class="entry-meta">${esc(projectName(task.projectId,projects))}${task.due?` · ${fmtDate(task.due,{day:"numeric",month:"short"})}`:""}</div><div class="kanban-card-footer">${timerControl(task)}<select aria-label="Sposta ${esc(task.title)}" data-task-status="${esc(task.id)}">${statuses.map(option=>`<option value="${option}" ${taskStatus(task)===option?"selected":""}>${STATUS_LABELS[option]}</option>`).join("")}</select></div></article>`).join(""):`<div class="kanban-empty">Trascina qui un’attività</div>`;
+    return `<section class="kanban-column" data-drop-status="${status}"><header><h2>${STATUS_LABELS[status]}</h2><span class="tag">${list.length}</span></header><div class="kanban-cards">${cards}</div></section>`;
+  }).join("");
+  return `${heading("AVANZAMENTO","Bacheca Kanban","Sposta le attività tra le fasi trascinandole oppure usa il menu accessibile su ogni scheda.","task","Nuova attività")}<div class="toolbar"><button class="secondary-button" data-go="attivita">Elenco attività</button><button class="secondary-button" data-go="progetti">Progetti e Gantt</button></div><div class="kanban-board">${columns}</div>`;
+}
+function renderProjects(projects,tasks,timeEntries=[]){
+  const cards=projects.length?projects.slice().sort((a,b)=>(b.updated||"").localeCompare(a.updated||"")).map(project=>{
+    const items=tasks.filter(task=>task.projectId===project.id);
+    const done=items.filter(task=>taskStatus(task)==="done").length;
+    const duration=items.reduce((sum,task)=>sum+taskElapsedMs(task),0);
+    const storedDuration=items.reduce((sum,task)=>sum+Math.max(0,Number(task.timeSpentMs)||0),0);
+    const activeTask=items.find(task=>task.timerStartedAt);
+    const gantt=buildGanttData(items);
+    const planned=gantt.rows.map(row=>`<div class="gantt-row"><span class="gantt-title">${esc(row.title)}</span><span class="gantt-dates">${fmtDate(row.startDate)}${row.startDate===row.endDate?"":` – ${fmtDate(row.endDate)}`}</span><div class="gantt-track"><span class="gantt-bar status-${row.status}" style="left:${row.left}%;width:${row.width}%" title="${esc(row.title)} · ${fmtDate(row.startDate)} – ${fmtDate(row.endDate)}"></span></div></div>`).join("");
+    const unplanned=items.filter(task=>!task.startDate&&!task.due).length;
+    const timeline=gantt.rows.length?`<div class="gantt-wrap"><div class="gantt-scale"><span>Inizio ${fmtDate(gantt.rangeStart,{day:"numeric",month:"short"})}</span><span>Fine ${fmtDate(gantt.rangeEnd,{day:"numeric",month:"short"})}</span></div>${planned}</div>${unplanned?`<div class="install-hint">${unplanned} ${unplanned===1?"attività senza date":"attività senza date"}: aggiungi inizio o scadenza per visualizzarle.</div>`:""}`:empty("▱","Aggiungi inizio o scadenza alle attività per vederle nel Gantt.");
+    return `<article class="project-card"><header class="project-card-header"><div><div class="eyebrow">PROGETTO</div><h2>${esc(project.title)}</h2><p>${esc(project.description||"Nessuna descrizione")}</p></div><div class="project-actions"><button class="small-icon" data-edit="projects:${esc(project.id)}" aria-label="Modifica progetto">✎</button><button class="small-icon" data-delete="projects:${esc(project.id)}" aria-label="Elimina progetto">×</button></div></header><div class="project-stats"><span>${done}/${items.length} attività completate</span><span><span class="timer-value" data-time-spent="${storedDuration}" data-timer-start="${activeTask?Date.parse(activeTask.timerStartedAt):""}">${formatDuration(duration)}</span> registrati</span></div><div class="project-progress"><span style="width:${items.length?done/items.length*100:0}%"></span></div><div class="gantt-heading"><h3>Programma</h3>${gantt.rows.length?`<span>${fmtDate(gantt.rangeStart)} – ${fmtDate(gantt.rangeEnd)}</span>`:""}</div>${timeline}<div class="project-footer"><button class="secondary-button" data-new-project-task="${esc(project.id)}">＋ Attività nel progetto</button><button class="subtle-link" data-go="bacheca">Apri bacheca →</button></div></article>`;
+  }).join(""):`<section class="card">${empty("▦","Crea un progetto per raccogliere attività, scadenze e ore nello stesso posto.")}</section>`;
+  const logged=tasks.reduce((sum,task)=>sum+taskElapsedMs(task),0);
+  return `${heading("LAVORO ORGANIZZATO","Progetti","Gestisci piccoli progetti, controlla il tempo e pianifica le attività con un Gantt leggero.","project","Nuovo progetto")}<div class="project-summary"><div><strong>${projects.length}</strong><span>${projects.length===1?"progetto":"progetti"}</span></div><div><strong>${tasks.length}</strong><span>${tasks.length===1?"attività":"attività"}</span></div><div><strong class="timer-value" data-time-spent="${tasks.reduce((sum,task)=>sum+Math.max(0,Number(task.timeSpentMs)||0),0)}" data-timer-start="${tasks.find(task=>task.timerStartedAt)?Date.parse(tasks.find(task=>task.timerStartedAt).timerStartedAt):""}">${formatDuration(logged)}</strong><span>tempo registrato</span></div><div><strong>${timeEntries.length}</strong><span>sessioni registrate</span></div></div><div class="project-list">${cards}</div>`;
+}
 function renderNotes(notes){notes.sort((a,b)=>b.updated.localeCompare(a.updated));return `${heading("IL TUO TACCUINO","Appunti","Idee, decisioni e pensieri raccolti in un unico posto.","note","Nuovo appunto")}<div class="toolbar"><input class="search-field" id="note-filter" placeholder="Cerca nei tuoi appunti…" aria-label="Cerca appunti"></div><div id="note-list">${noteList(notes)}</div>`;}
 function noteList(notes){return notes.length?`<div class="list-card">${notes.map(n=>`<div class="list-entry"><div class="note-icon">▤</div><div class="entry-main" data-edit="notes:${n.id}" style="cursor:pointer"><div class="entry-title">${esc(n.title)}</div><div class="entry-meta">Modificato ${fmtDate(n.updated.slice(0,10),{day:"numeric",month:"short"})}</div><div class="entry-preview">${esc(richText(n.body).slice(0,240))}</div></div><button class="small-icon" data-edit="notes:${n.id}" aria-label="Modifica">✎</button><button class="small-icon" data-delete="notes:${n.id}" aria-label="Elimina">×</button></div>`).join("")}</div>`:empty("▤","Nessun appunto ancora. Crea il primo.");}
 function renderRecordings(records){records.sort((a,b)=>b.created.localeCompare(a.created));return `${heading("RIUNIONI E IDEE","Registrazioni","Organizza audio e trascrizioni, comprese quelle di Teams.","import-record","＋ &nbsp;Importa file")}<div class="record-banner"><div><strong>Importa da Microsoft Teams</strong><p>Carica l’audio o il file di trascrizione (.vtt o .txt) scaricato da Teams.</p></div><button class="secondary-button" data-action="import-record">Scegli file</button></div><div class="card" style="margin-bottom:17px"><div class="card-heading"><h2>Registra un audio</h2><span id="recording-clock" class="recording-time"></span></div><p style="font-size:11px;color:#858980;margin:0 0 14px">Registra con il microfono. Su PC puoi aggiungere anche l’audio del computer, ad esempio quello di Teams.</p><label style="display:flex;align-items:center;gap:9px;font-size:11px;color:#555c53;margin:0 0 14px"><input type="checkbox" id="record-system-audio"> Includi anche l’audio del computer</label><button class="primary-button" id="record-start">● &nbsp;Avvia registrazione</button><button class="danger-button" id="record-stop" hidden>■ &nbsp;Termina registrazione</button><div class="install-hint">Per l’audio del computer, nella finestra di condivisione scegli lo schermo e attiva “Condividi audio di sistema”. Il video dello schermo non viene registrato. La disponibilità dipende da browser e dispositivo; su Android potrebbe non essere supportata.</div></div><div class="list-card">${records.length?records.map(r=>`<div class="list-entry"><div class="note-icon">◉</div><div class="entry-main"><div class="entry-title">${esc(r.title)}</div><div class="entry-meta">${fmtDate(r.created.slice(0,10),{day:"numeric",month:"long",year:"numeric"})} · ${r.source==="teams"?"Importato da Teams":r.source==="microphone"?"Registrazione microfono":r.source==="computer"?"Audio PC e microfono":"File importato"}</div>${r.blob?`<audio class="recording-audio" controls preload="none" src="${URL.createObjectURL(r.blob)}"></audio>`:""}${r.transcript?`<details style="margin-top:9px"><summary style="font-size:11px;color:#54715b;cursor:pointer">Apri trascrizione (${r.transcript.length.toLocaleString("it-IT")} caratteri)</summary><div class="record-text">${esc(r.transcript)}</div></details>`:`<div class="entry-meta">Trascrizione non disponibile. Puoi aggiungerla modificando la scheda.</div>`}</div><button class="small-icon" data-edit="recordings:${r.id}" aria-label="Modifica">✎</button><button class="small-icon" data-delete="recordings:${r.id}" aria-label="Elimina">×</button></div>`).join(""):empty("◉","Qui appariranno audio e trascrizioni. Per le riunioni Teams, scarica gli elementi da Teams e importali qui.")}</div><div class="file-drop">Puoi importare registrazioni audio/video o trascrizioni <label for="record-file">Scegli un file</label><input hidden id="record-file" type="file" accept="audio/*,video/*,.vtt,.txt,.srt"></div>`;}
+async function persistTaskTimer(task,entry=null){
+  await captureSpaceHistory(entry?"Prima della registrazione del tempo":"Prima dell’avvio del timer");
+  const database=await dbPromise;
+  await new Promise((resolve,reject)=>{
+    const stores=entry?["tasks","timeEntries"]:["tasks"];
+    const transaction=database.transaction(stores,"readwrite");
+    transaction.objectStore("tasks").put(task);
+    if(entry)transaction.objectStore("timeEntries").put(entry);
+    transaction.oncomplete=resolve;
+    transaction.onerror=()=>reject(transaction.error);
+    transaction.onabort=()=>reject(transaction.error||new Error("Aggiornamento timer interrotto"));
+  });
+  scheduleSpaceSyncSnapshot();
+}
+async function stopTaskTimer(task){
+  if(!task?.timerStartedAt)return task;
+  const started=Date.parse(task.timerStartedAt),ended=Date.now();
+  const durationMs=Number.isFinite(started)?Math.max(0,ended-started):0;
+  const startedAt=new Date(Number.isFinite(started)?started:ended).toISOString();
+  const updated={...task,timeSpentMs:Math.max(0,Number(task.timeSpentMs)||0)+durationMs,timerStartedAt:"",updated:new Date(ended).toISOString()};
+  const entry={id:`${task.id}:${startedAt}`,taskId:task.id,projectId:task.projectId||"",startedAt,endedAt:new Date(ended).toISOString(),durationMs};
+  await persistTaskTimer(updated,entry);
+  return updated;
+}
+async function toggleTaskTimer(id){
+  const tasks=await all("tasks"),task=tasks.find(item=>item.id===id);
+  if(!task)return;
+  try{
+    if(task.timerStartedAt){await stopTaskTimer(task);toast("Tempo registrato");}
+    else{
+      for(const running of tasks.filter(item=>item.timerStartedAt))await stopTaskTimer(running);
+      task.timerStartedAt=new Date().toISOString();
+      task.updated=new Date().toISOString();
+      if(taskStatus(task)!=="in-progress"){task.status="in-progress";task.done=false;}
+      await persistTaskTimer(task);
+      toast("Timer avviato. L’attività precedente è stata fermata se era in corso.");
+    }
+    await render();
+  }catch(error){toast(`Timer non aggiornato: ${String(error?.message||"errore").slice(0,90)}`);}
+}
+async function changeTaskStatus(id,status){
+  const task=(await all("tasks")).find(item=>item.id===id);
+  if(!task||!Object.hasOwn(STATUS_LABELS,status))return;
+  try{
+    task.status=status;task.done=status==="done";task.updated=new Date().toISOString();
+    if(status==="done"&&task.timerStartedAt)Object.assign(task,await stopTaskTimer(task));
+    await save("tasks",task);await render();
+  }catch(error){toast(`Stato non aggiornato: ${String(error?.message||"errore").slice(0,90)}`);}
+}
 function bindContent(){
   document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>changeView(b.dataset.go));
   document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{const a=b.dataset.action;if(a==='share-app')shareApp();else if(a==='import-record')$('#record-file')?.click();else openEntry(a);});
   document.querySelectorAll('[data-rich-command]').forEach(b=>{b.onmousedown=e=>e.preventDefault();b.onclick=e=>{e.preventDefault();const editor=b.closest('.rich-editor')?.querySelector('[contenteditable=true]');if(!editor)return;editor.focus();document.execCommand(b.dataset.richCommand,false,null);};});
   document.querySelectorAll('[data-rich-highlight]').forEach(b=>{b.onmousedown=e=>e.preventDefault();b.onclick=e=>{e.preventDefault();const editor=b.closest('.rich-editor')?.querySelector('[contenteditable=true]');if(!editor)return;editor.focus();document.execCommand('hiliteColor',false,HIGHLIGHT_COLORS[b.dataset.richHighlight]);}});
-  document.querySelectorAll('[data-toggle-task]').forEach(b=>b.onclick=async()=>{const t=(await all('tasks')).find(x=>x.id===b.dataset.toggleTask);if(t){t.done=!t.done;await save('tasks',t);render();}});
-  document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=async()=>{const [s,id]=b.dataset.delete.split(':');if(confirm('Eliminare questo elemento?')){if(s==='notes'||s==='tasks'){for(const file of (await all('attachments')).filter(a=>a.ownerStore===s&&a.ownerId===id))await remove('attachments',file.id);}await remove(s,id);toast('Elemento eliminato');render();}});
+  document.querySelectorAll('[data-toggle-task]').forEach(b=>b.onclick=async()=>{const task=(await all('tasks')).find(item=>item.id===b.dataset.toggleTask);if(task)await changeTaskStatus(task.id,taskStatus(task)==="done"?"todo":"done");});
+  document.querySelectorAll('[data-toggle-timer]').forEach(b=>b.onclick=()=>toggleTaskTimer(b.dataset.toggleTimer));
+  document.querySelectorAll('[data-task-status]').forEach(select=>select.onchange=()=>changeTaskStatus(select.dataset.taskStatus,select.value));
+  document.querySelectorAll('[data-kanban-card]').forEach(card=>card.ondragstart=event=>{event.dataTransfer?.setData("text/plain",card.dataset.kanbanCard);if(event.dataTransfer)event.dataTransfer.effectAllowed="move";card.classList.add("dragging");});
+  document.querySelectorAll('[data-kanban-card]').forEach(card=>card.ondragend=()=>card.classList.remove("dragging"));
+  document.querySelectorAll('[data-drop-status]').forEach(column=>{column.ondragover=event=>{event.preventDefault();column.classList.add("is-drop-target");};column.ondragleave=event=>{if(!column.contains(event.relatedTarget))column.classList.remove("is-drop-target");};column.ondrop=event=>{event.preventDefault();column.classList.remove("is-drop-target");const id=event.dataTransfer?.getData("text/plain");if(id)changeTaskStatus(id,column.dataset.dropStatus);};});
+  document.querySelectorAll('[data-new-project-task]').forEach(button=>button.onclick=()=>openEntry('task',null,null,button.dataset.newProjectTask));
+  document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=async()=>{const [s,id]=b.dataset.delete.split(':');if(!confirm('Eliminare questo elemento?'))return;if(s==='notes'||s==='tasks'){for(const file of (await all('attachments')).filter(a=>a.ownerStore===s&&a.ownerId===id))await remove('attachments',file.id);}if(s==='tasks'){for(const entry of (await all('timeEntries')).filter(item=>item.taskId===id))await remove('timeEntries',entry.id);}if(s==='projects'){for(const task of (await all('tasks')).filter(item=>item.projectId===id)){task.projectId="";await save('tasks',task);}for(const entry of (await all('timeEntries')).filter(item=>item.projectId===id)){entry.projectId="";await save('timeEntries',entry);}}await remove(s,id);toast('Elemento eliminato');render();});
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=e=>{e.stopPropagation();const [s,id]=b.dataset.edit.split(':');openEntry(s,id);});
   document.querySelectorAll('[data-month]').forEach(b=>b.onclick=()=>{if(b.dataset.month==='today')calendarMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1);else calendarMonth.setMonth(calendarMonth.getMonth()+Number(b.dataset.month));render();});
   document.querySelectorAll('[data-new-event]').forEach(b=>b.onclick=()=>openEntry('event',null,b.dataset.newEvent));
@@ -262,27 +341,35 @@ function bindContent(){
   const nf=$('#note-filter');if(nf)nf.oninput=async()=>{$('#note-list').innerHTML=noteList((await all('notes')).filter(n=>(n.title+' '+richText(n.body)).toLocaleLowerCase('it').includes(nf.value.toLocaleLowerCase('it'))));bindContent();};
   const rf=$('#record-file');if(rf)rf.onchange=importRecording;
   const start=$('#record-start'),stop=$('#record-stop');if(start)start.onclick=startRecording;if(stop)stop.onclick=stopRecording;
+  clearInterval(taskTimerTicker);
+  const timerValues=document.querySelectorAll('.timer-value[data-timer-start]');
+  const updateTimerLabels=()=>timerValues.forEach(element=>{const elapsed=Number(element.dataset.timeSpent)||0,start=Number(element.dataset.timerStart)||0;element.textContent=formatDuration(elapsed+(start?Math.max(0,Date.now()-start):0));});
+  updateTimerLabels();
+  if([...timerValues].some(element=>Number(element.dataset.timerStart)>0))taskTimerTicker=setInterval(updateTimerLabels,1000);
 }
 
-function openEntry(type,id=null,date=null){
+function openEntry(type,id=null,date=null,projectId=null){
   if(type==='notes')type='note';
   if(type==='tasks')type='task';
   if(type==='events')type='event';
-  const store=type==='event'?'events':type==='task'?'tasks':type==='note'?'notes':type==='recording'||type==='recordings'?'recordings':type;
+  if(type==='projects')type='project';
+  const store=type==='event'?'events':type==='task'?'tasks':type==='note'?'notes':type==='project'?'projects':type==='recording'||type==='recordings'?'recordings':type;
   const dialog=$('#entry-dialog');
   const load=id?all(store).then(rows=>rows.find(row=>row.id===id)):Promise.resolve(null);
   load.then(async item=>{
-    const isNew=!item,title=item?.title||'',labels={note:'appunto',task:'attività',event:'evento',recordings:'registrazione'},label=labels[type]||'elemento';
+    const isNew=!item,title=item?.title||'',labels={note:'appunto',task:'attività',event:'evento',project:'progetto',recordings:'registrazione'},label=labels[type]||'elemento';
     const supportsAttachments=type==='note'||type==='task';
     let attached=supportsAttachments?(await all('attachments')).filter(a=>a.ownerStore===store&&a.ownerId===id):[];
     const recordings=supportsAttachments?(await all('recordings')).filter(r=>r.blob):[];
+    const projects=type==='task'?await all('projects'):[];
     let staged=[],removed=new Set();
     const sizeText=n=>n<1024?`${n} B`:n<1048576?`${(n/1024).toFixed(1)} KB`:`${(n/1048576).toFixed(1)} MB`;
     const attachmentList=()=>{const rows=[...attached.filter(a=>!removed.has(a.id)).map(a=>`<div class="attachment-row"><span>📎 ${esc(a.name)} <small>${sizeText(a.size||a.blob?.size||0)}</small></span><span><button type="button" data-download-file="${a.id}" aria-label="Scarica ${esc(a.name)}">↓</button><button type="button" data-remove-file="${a.id}" aria-label="Rimuovi ${esc(a.name)}">×</button></span></div>`),...staged.map((a,i)=>`<div class="attachment-row"><span>📎 ${esc(a.name)} <small>${sizeText(a.size||a.blob?.size||0)}</small></span><button type="button" data-remove-file="pending-${i}" aria-label="Rimuovi ${esc(a.name)}">×</button></div>`)];return rows.length?rows.join(""):`<div class="install-hint">Nessun allegato aggiunto.</div>`;};
     const attachmentField=()=>supportsAttachments?`<div class="form-field"><label>Allegati</label><input id="f-attachments" type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,audio/*"><div class="install-hint">Puoi allegare documenti Office, PDF e file audio. I file vengono salvati nel browser.</div>${recordings.length?`<div class="form-row"><select id="f-recording-attachment"><option value="">Scegli una registrazione già presente…</option>${recordings.map(r=>`<option value="${r.id}">${esc(r.title)}</option>`).join("")}</select><button type="button" class="secondary-button" id="add-recording-attachment">Allega audio</button></div>`:""}<div id="attachment-list">${attachmentList()}</div></div>`:"";
     let fields=`<div class="form-field"><label for="f-title">Titolo</label><input id="f-title" required maxlength="180" value="${esc(title)}" placeholder="Dai un titolo"></div>`;
     if(type==='note')fields+=`<div class="form-field"><label>Contenuto</label>${richEditor('f-body',item?.body||'','Scrivi il tuo appunto…')}</div>${attachmentField()}`;
-    if(type==='task')fields+=`<div class="form-row"><div class="form-field"><label for="f-due">Scadenza</label><input id="f-due" type="date" value="${esc(item?.due||date||'')}"></div><div>${colorField(item?.color)}</div></div><div class="form-field"><label>Dettagli</label>${richEditor('f-description-editor',item?.description||'','Aggiungi dettagli all’attività…')}</div><div class="form-field"><label for="f-reminder">Promemoria</label><input id="f-reminder" type="datetime-local" value="${esc(reminderInputValue(item?.reminderAt))}"><div class="install-hint">Consenti le notifiche del browser. L’avviso arriva con l’app aperta; se era chiusa, viene recuperato quando la riapri.</div></div>${attachmentField()}`;
+    if(type==='task')fields+=`<div class="form-row"><div class="form-field"><label for="f-start-date">Inizio previsto</label><input id="f-start-date" type="date" value="${esc(item?.startDate||'')}"></div><div class="form-field"><label for="f-due">Scadenza</label><input id="f-due" type="date" value="${esc(item?.due||date||'')}"></div></div><div class="form-row"><div class="form-field"><label for="f-project">Progetto</label><select id="f-project"><option value="">Senza progetto</option>${projects.map(project=>`<option value="${esc(project.id)}" ${(item?.projectId||projectId)===project.id?"selected":""}>${esc(project.title)}</option>`).join("")}</select></div><div class="form-field"><label for="f-status">Stato</label><select id="f-status">${Object.entries(STATUS_LABELS).map(([key,label])=>`<option value="${key}" ${taskStatus(item||{})===key?"selected":""}>${label}</option>`).join("")}</select></div></div><div class="form-row"><div>${colorField(item?.color)}</div><div class="form-field"><label>Tempo registrato</label><div class="form-readonly">${formatDuration(taskElapsedMs(item||{}))}</div></div></div><div class="form-field"><label>Dettagli</label>${richEditor('f-description-editor',item?.description||'','Aggiungi dettagli all’attività…')}</div><div class="form-field"><label for="f-reminder">Promemoria</label><input id="f-reminder" type="datetime-local" value="${esc(reminderInputValue(item?.reminderAt))}"><div class="install-hint">Consenti le notifiche del browser. L’avviso arriva con l’app aperta; se era chiusa, viene recuperato quando la riapri.</div></div>${attachmentField()}`;
+    if(type==='project')fields+=`<div class="form-field"><label for="f-project-description">Descrizione</label><textarea id="f-project-description" maxlength="1200" placeholder="Obiettivo e contesto del progetto">${esc(item?.description||'')}</textarea></div><div class="form-row"><div class="form-field"><label for="f-project-start">Data di inizio</label><input id="f-project-start" type="date" value="${esc(item?.startDate||'')}"></div><div class="form-field"><label for="f-project-due">Scadenza indicativa</label><input id="f-project-due" type="date" value="${esc(item?.due||'')}"></div></div>`;
     if(type==='event')fields+=`<div class="form-row"><div class="form-field"><label for="f-start-date">Dal giorno</label><input id="f-start-date" type="date" required value="${esc(eventStarts(item||{})||date||today)}"></div><div class="form-field"><label for="f-end-date">Al giorno</label><input id="f-end-date" type="date" required value="${esc(eventEnds(item||{})||date||today)}"></div></div><div class="form-row"><div class="form-field"><label for="f-time">Ora</label><input id="f-time" type="time" value="${esc(item?.time||'')}"></div><div>${colorField(item?.color)}</div></div><div class="form-field"><label for="f-description">Luogo o note</label><input id="f-description" value="${esc(item?.place||item?.description||'')}" placeholder="Facoltativo"></div><div class="form-field"><label for="f-reminder">Promemoria</label><input id="f-reminder" type="datetime-local" value="${esc(reminderInputValue(item?.reminderAt))}"><div class="install-hint">Consenti le notifiche del browser. L’avviso arriva con l’app aperta; se era chiusa, viene recuperato quando la riapri.</div></div>`;
     if(type==='recordings')fields+=`<div class="form-field"><label for="f-body">Trascrizione</label><textarea id="f-body" placeholder="Incolla o correggi la trascrizione…">${esc(item?.transcript||'')}</textarea><div class="install-hint">Le trascrizioni lunghe vengono salvate nel browser. Il testo deve arrivare da Teams o da un servizio di trascrizione.</div></div>`;
     dialog.innerHTML=`<form id="entry-form"><div class="dialog-header"><h2>${isNew?'Nuovo ':'Modifica '}${label}</h2><button type="button" class="small-icon" data-close aria-label="Chiudi">×</button></div><div class="dialog-body">${fields}</div><div class="dialog-footer"><button type="button" class="secondary-button" data-close>Annulla</button><button class="primary-button" type="submit">Salva</button></div></form>`;
@@ -297,8 +384,9 @@ function openEntry(type,id=null,date=null){
       try{
         const saved={...(id?await all(store).then(rows=>rows.find(row=>row.id===id)):{}),id:id||uid(),title:$('#f-title').value.trim(),updated:new Date().toISOString()};
         if(type==='note')saved.body=cleanRichHtml($('#f-body').innerHTML);
-        if(type==='task'){saved.due=$('#f-due').value;saved.description=cleanRichHtml($('#f-description-editor').innerHTML);saved.done=saved.done||false;saved.color=$('#f-color').value;saved.reminderAt=$('#f-reminder').value||'';}
+        if(type==='task'){saved.startDate=$('#f-start-date').value;saved.due=$('#f-due').value;if(saved.startDate&&saved.due&&saved.due<saved.startDate){toast('La scadenza deve essere uguale o successiva alla data di inizio');submit.disabled=false;$('#f-due').focus();return;}saved.description=cleanRichHtml($('#f-description-editor').innerHTML);saved.status=$('#f-status').value;saved.done=saved.status==='done';saved.projectId=$('#f-project').value;saved.color=$('#f-color').value;saved.reminderAt=$('#f-reminder').value||'';}
         if(type==='event'){saved.startDate=$('#f-start-date').value;saved.endDate=$('#f-end-date').value;if(saved.endDate<saved.startDate){toast('La data finale deve essere uguale o successiva a quella iniziale');submit.disabled=false;$('#f-end-date').focus();return;}saved.date=saved.startDate;saved.time=$('#f-time').value;saved.place=$('#f-description').value;saved.color=$('#f-color').value;saved.reminderAt=$('#f-reminder').value||'';}
+        if(type==='project'){saved.description=$('#f-project-description').value.trim();saved.startDate=$('#f-project-start').value;saved.due=$('#f-project-due').value;if(saved.startDate&&saved.due&&saved.due<saved.startDate){toast('La scadenza del progetto deve essere successiva alla data di inizio');submit.disabled=false;$('#f-project-due').focus();return;}}
         if(type==='recordings')saved.transcript=$('#f-body').value;
         if(!saved.title){submit.disabled=false;$('#f-title').focus();return;}
         saved.created=saved.created||new Date().toISOString();if(saved.reminderAt&&saved.reminderAt!==item?.reminderAt)saved.reminderSent=false;let notificationsAllowed=true;if(saved.reminderAt&&(!('Notification'in window)||Notification.permission!=='granted'))notificationsAllowed=await enableNotifications();await save(store,saved);for(const attachmentId of removed)await remove('attachments',attachmentId);for(const file of staged)await save('attachments',{id:uid(),ownerStore:store,ownerId:saved.id,name:file.name,type:file.type||'application/octet-stream',size:file.size||file.blob.size,blob:file.blob,sourceRecordingId:file.sourceRecordingId||null,created:new Date().toISOString()});dialog.close();toast(saved.reminderAt&&!notificationsAllowed?'Salvato. Per le notifiche, consenti l’accesso nelle impostazioni del browser.':'Salvato');render();
@@ -377,7 +465,7 @@ async function beforeRemoteSpaceLoad(remoteItem) {
   const hasLocalData = DATA_STORES.some(name => current[name].length > 0);
   if (!hasLocalData) return true;
   const title = remoteItem?.title || "lo Spazio online";
-  if (!window.confirm(`Scaricare “${title}” sostituirà appunti, attività, eventi, registrazioni e allegati presenti su questo dispositivo. Vuoi continuare?`)) return false;
+  if (!window.confirm(`Scaricare “${title}” sostituirà appunti, attività, progetti, registrazioni, tempi registrati, eventi e allegati presenti su questo dispositivo. Vuoi continuare?`)) return false;
   if (estimateHistoryBytes(current) > HISTORY_VERSION_BYTES) {
     window.alert("I dati locali sono troppo grandi per essere conservati nella cronologia. Esporta una copia prima di sostituirli.");
     return false;
@@ -413,7 +501,7 @@ draftSyncUI = installDraftSyncUI({
   beforeSelector: "#history-button",
   buttonClass: "secondary-button",
   onlineHeading: "SPAZIO ONLINE",
-  descriptionText: "Quando attivi la sync viene caricato l’intero spazio: appunti, attività, eventi, registrazioni, allegati e nome del profilo.",
+  descriptionText: "Quando attivi la sync viene caricato l’intero spazio: appunti, attività, progetti, tempi registrati, eventi, registrazioni, allegati e nome del profilo.",
   currentActionText: "Abilita e sincronizza il mio Spazio",
   syncAllText: "Sincronizza Spazio",
   emptyOnlineText: "Non ci sono ancora copie di Spazio online per questo account."
@@ -428,7 +516,9 @@ const seedSpace = async ({name}, kind) => {
   const now=new Date().toISOString(),due=localDate(new Date(Date.now()+86400000)),today=localDate(new Date());
   if(kind==="demo"||kind==="weekly"){
     const tasks=kind==="demo"?[{title:"Scegli una priorità",due:today,color:"green"},{title:"Raccogli le idee del team",due,color:"blue"},{title:"Rivedi il piano della settimana",due:localDate(new Date(Date.now()+3*86400000)),color:"purple"}]:[{title:"Definisci tre priorità",due:today,color:"green"},{title:"Dedica un blocco al lavoro concentrato",due,color:"blue"},{title:"Fai il punto sui risultati",due:localDate(new Date(Date.now()+5*86400000)),color:"purple"}];
-    for(const task of tasks)await save("tasks",{id:uid(),...task,description:"",done:false,created:now,updated:now});
+    const projectId=kind==="demo"?uid():"";
+    if(projectId)await save("projects",{id:projectId,title:"Progetto di esempio",description:"Un progetto dimostrativo per provare le attività, la bacheca e il Gantt.",startDate:today,due:localDate(new Date(Date.now()+7*86400000)),created:now,updated:now});
+    for(const task of tasks)await save("tasks",{id:uid(),...task,projectId,status:"todo",startDate:today,description:"",done:false,timeSpentMs:0,created:now,updated:now});
     await save("events",{id:uid(),title:kind==="demo"?"Punto della settimana":"Revisione settimanale",startDate:due,endDate:due,date:due,time:"10:00",place:"",description:"",color:"orange",created:now,updated:now});
   }
   if(kind==="demo")await save("notes",{id:uid(),title:"Idee e decisioni",body:"<h2>Obiettivo</h2><p>Qual è la cosa più importante da concludere?</p><h2>Decisioni</h2><ul><li>Una decisione da annotare</li><li>Una persona da coinvolgere</li></ul>",created:now,updated:now});
@@ -451,8 +541,10 @@ installLaunchScreen({
   onResume:startSpaceWithName
 });
 installTutorial('Spazio', [
-  'Usa il menu laterale per passare da Oggi, Calendario, Attività, Appunti e Registrazioni.',
-  'Crea note e attività dal pulsante Nuovo; puoi formattare il testo e allegare file compatibili.',
+  'Usa il menu laterale per passare da Oggi, Calendario, Attività, Bacheca Kanban, Progetti, Appunti e Registrazioni.',
+  'Crea progetti e attività; assegna un’attività a un progetto, impostane le date e spostala tra Da fare, In corso e Completate.',
+  'Avvia il timer su un’attività per registrare il tempo. Se ne avvii un altro, il timer precedente viene fermato e salvato.',
+  'La vista Progetti mostra avanzamento, ore registrate e un Gantt leggero basato su date di inizio e scadenza.',
   'Nel Calendario puoi organizzare eventi con date, orari e promemoria. Le notifiche dipendono dai permessi del dispositivo.',
   'Importa una trascrizione oppure registra audio dal microfono; l’audio del computer è disponibile solo se il browser lo consente.',
   'Esporta i tuoi dati per trasferirli o conservarne una copia. I contenuti restano in locale su questo dispositivo.'

@@ -11,7 +11,11 @@ Dashboard privata per aprire le demo browser della suite Studio.
 - Studio Fogli: fogli di calcolo, formule, filtri, grafici e import/export CSV/XLSX.
 - Studio Presentazioni: modifica di slide e import/export PPTX di base.
 - Studio Social: calendario editoriale, bozze, profili, campagne e libreria media.
-- Studio Spazio: note, attività, calendario e allegati.
+- Studio Spazio: note, attività, calendario, progetti, bacheca Kanban, tempo tracciato e allegati.
+
+## Proposte non ancora collegate
+
+Quick Tools (priorità 8/10), Meeting Studio (8/10), Design Studio (8/10) e Audio Studio (7/10) sono in roadmap e non sono ancora disponibili nella dashboard. Il loro perimetro incrementale è documentato nel [`piano della suite`](../../PRODUCT_SUITE.md).
 
 Le app disponibili si aprono in una nuova scheda. Preferiti e aperture recenti sono salvati nel browser locale.
 
