@@ -6,6 +6,7 @@ Editor locale per fogli di calcolo, realizzato con Electron e Vite.
 
 - Celle modificabili, più fogli, rinomina, inserimento di righe e colonne.
 - Formule locali con nomi italiani: funzioni matematiche, statistiche, logiche, testo, date, ricerca e rendite finanziarie. CERCA.VERT e CERCA.ORIZZ usano l'ordine degli argomenti Excel, supportano la ricerca esatta o approssimata e si traducono nei nomi standard durante import/export XLSX; sono disponibili anche CERCA.X, CONFRONTA.X, INDICE, CONFRONTA, SOMMA.PIÙ.SE, CONTA.PIÙ.SE, SOMMA.Q, DEV.ST.C/P, VAR.C/P, RANGO.UG, INC.PERCENTILE/QUARTILE, MODA.SNGL, RATA, VA, VAL.FUT e NUM.RATE.
+- ARROTONDA, ARROTONDA.PER.ECC, ARROTONDA.PER.DIF e TRONCA supportano le cifre negative e il comportamento sui numeri negativi previsto da Excel.
 - Formattazione: font, dimensioni, grassetto/corsivo, colori, allineamento, formato numero e copia formato.
 - Filtri per colonna, ricerca, note, collegamenti, rimozione duplicati, regole condizionali e oggetti visuali locali.
 - Grafici a colonne, barre, linee, torta e anello, oltre a riepiloghi per categoria.
