@@ -239,6 +239,11 @@ try {
   await evaluate("document.querySelectorAll('#slideList .slide-card')[1]?.click()");
   const reopenedSecondSlideText = await evaluate("document.querySelector('#slideStage .slide-object.text')?.innerText || ''");
   assert.ok(reopenedSecondSlideText.includes(secondSlideMarker), "La seconda slide deve riaprirsi con il testo originale.");
+  await evaluate("(() => { const toast = document.querySelector('#toast'); new MutationObserver(() => { const message = toast?.textContent?.trim(); if (message) window.__officePptxToast = message; }).observe(toast, { childList: true, characterData: true, subtree: true }); window.__officePptxToast = ''; })()");
+  await reimportFile("#pptxInput", join(repoRoot, "test", "fixtures", "office-samples", "openxml-2d-area-chart.pptx"));
+  const officeSample = await evaluate("(async () => { for (let attempt = 0; attempt < 120; attempt++) { const slides = document.querySelectorAll('#slideList .slide-card').length; if (slides === 3 && window.__officePptxToast) return { slides, toast: window.__officePptxToast }; await new Promise(resolve => setTimeout(resolve, 100)); } return { slides: document.querySelectorAll('#slideList .slide-card').length, toast: window.__officePptxToast || '' }; })()");
+  assert.equal(officeSample.slides, 3, "Il campione PPTX Strict deve aprirsi nell’interfaccia con tutte e tre le slide.");
+  assert.match(officeSample.toast, /Grafici|16:9/, "L’interfaccia deve avvisare dei grafici e del formato non panoramico del campione Strict.");
   console.log("Studio Presentazioni PPTX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);

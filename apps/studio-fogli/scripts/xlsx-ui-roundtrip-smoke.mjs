@@ -238,6 +238,13 @@ try {
   const reopenedFormula = await evaluate("document.querySelector('#formulaInput')?.value || ''");
   assert.equal(reopenedFormulaValue, "5", "Il valore calcolato deve sopravvivere al round-trip UI.");
   assert.equal(reopenedFormula, editedMarker, "La barra della formula deve mantenere la cella modificata selezionata dopo la riapertura.");
+  await evaluate("(() => { const toast = document.querySelector('#toast'); new MutationObserver(() => { const message = toast?.textContent?.trim(); if (message) window.__officeXlsxToast = message; }).observe(toast, { childList: true, characterData: true, subtree: true }); window.__officeXlsxToast = ''; })()");
+  await reimportFile("#fileInput", join(repoRoot, "test", "fixtures", "office-samples", "microsoft-sales-template.xlsx"));
+  const officeSample = await evaluate("(async () => { const readSheets = () => Array.from(document.querySelectorAll('#sheetList .sheet-tab'), tab => tab.children[1]?.textContent.trim() || ''); for (let attempt = 0; attempt < 120; attempt++) { const sheets = readSheets(); if (sheets.length === 3 && window.__officeXlsxToast) return { sheets, toast: window.__officeXlsxToast }; await new Promise(resolve => setTimeout(resolve, 100)); } return { sheets: readSheets(), toast: window.__officeXlsxToast || '' }; })()");
+  assert.deepEqual(officeSample.sheets, ["Template", "Output", "Sheet1"], "Il campione Office XLSX deve aprirsi nell’interfaccia con tutti e tre i fogli.");
+  assert.match(officeSample.toast, /avvisi|Verifica prima di esportare/i, "L’interfaccia deve segnalare le parti avanzate del campione Office.");
+  const conversionWarning = await evaluate("(async () => { window.__officeXlsxExportWarning = ''; window.confirm = message => { window.__officeXlsxExportWarning = message; return false; }; document.querySelector('#xlsxButton').click(); for (let attempt = 0; attempt < 100; attempt++) { if (window.__officeXlsxExportWarning) break; await new Promise(resolve => setTimeout(resolve, 50)); } return window.__officeXlsxExportWarning; })()");
+  assert.match(conversionWarning, /formattazione condizionale|tabelle Excel|grafici/i, "Prima di esportare il campione XLSX la UI deve mostrare i dettagli della conversione.");
   console.log("Studio Fogli XLSX UI round-trip: passed");
 } catch (error) {
   console.error(stderr);
