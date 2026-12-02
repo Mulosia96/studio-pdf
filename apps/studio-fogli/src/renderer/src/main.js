@@ -90,12 +90,12 @@ function tableWorkbook(name, headers, rows, sheetName = 'Dati') {
   return { documentId: crypto.randomUUID(), name, active: 0, sheets: [{ name: sheetName, rows: ROWS, cols: COLS, cells }] };
 }
 
-function applyWorkbook(workbook) {
+function applyWorkbook(workbook, { persistChanges = true } = {}) {
   Object.assign(state, structuredClone(workbook));
   state.conversionWarnings = workbook.conversionWarnings || [];
   selectedAddress = 'A1';
   selectionAnchor = 'A1';
-  persist();
+  if (persistChanges) persist();
   render();
 }
 
@@ -132,6 +132,51 @@ function flushDraftSave() {
   }).catch((error) => { setStatus(error.message || 'Salvataggio non riuscito. Esporta una copia.'); });
   inFlightDraftSave = savePromise;
   return savePromise;
+}
+
+
+async function openVersionHistory() {
+  await flushDraftSave();
+  const dialog = $('#historyDialog');
+  const list = $('#historyList');
+  list.replaceChildren();
+  const versions = await draftStore.listHistory(state.documentId);
+  if (!versions.length) {
+    const empty = document.createElement('p');
+    empty.className = 'history-empty';
+    empty.textContent = 'Le versioni precedenti compariranno dopo il prossimo salvataggio.';
+    list.append(empty);
+  }
+  for (const version of versions) {
+    const entry = document.createElement('article');
+    entry.className = 'history-entry';
+    const details = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = version.title || state.name || 'Senza titolo';
+    const date = document.createElement('span');
+    const savedAt = new Date(version.savedAt);
+    date.textContent = `Revisione ${version.revision} · ${Number.isNaN(savedAt.getTime()) ? 'data non disponibile' : new Intl.DateTimeFormat('it-IT', { dateStyle: 'medium', timeStyle: 'short' }).format(savedAt)}`;
+    details.append(title, date);
+    const restore = document.createElement('button');
+    restore.type = 'button';
+    restore.className = 'button quiet';
+    restore.textContent = 'Ripristina';
+    restore.addEventListener('click', async () => {
+      if (!confirm(`Ripristinare la revisione ${version.revision}? La versione corrente verrà conservata.`)) return;
+      try {
+        const workbook = await draftStore.restoreHistory(state.documentId, version.revision);
+        if (!workbook) throw new Error('Questa versione non è più disponibile.');
+        dialog.close();
+        applyWorkbook(workbook, { persistChanges: false });
+        setStatus(`Revisione ${version.revision} ripristinata. La versione precedente è stata conservata.`);
+      } catch (error) {
+        flash(error.message || 'Ripristino della versione non riuscito.');
+      }
+    });
+    entry.append(details, restore);
+    list.append(entry);
+  }
+  if (!dialog.open) dialog.showModal();
 }
 
 function applyPageLayout() {
@@ -1032,6 +1077,7 @@ $('#csvButton').addEventListener('click', exportCsv);
 $('#addSheet').addEventListener('click', addSheet);
 $('#undoButton').addEventListener('click', undo);
 $('#redoButton').addEventListener('click', redo);
+$('#historyButton').addEventListener('click', () => { void openVersionHistory(); });
 $('#boldButton').addEventListener('click', () => applyStyle({ bold: !getCell(selectedAddress).style?.bold }));
 $('#italicButton').addEventListener('click', () => applyStyle({ italic: !getCell(selectedAddress).style?.italic }));
 $('#fillColor').addEventListener('input', (event) => applyStyle({ fill: event.target.value.toUpperCase() }));
