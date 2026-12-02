@@ -134,6 +134,16 @@ try {
   throw error;
 } finally {
   socket?.close();
-  child.kill("SIGTERM");
+  if (child.exitCode === null && child.signalCode === null) {
+    const exited = new Promise(resolveExit => child.once("exit", resolveExit));
+    child.kill("SIGTERM");
+    await Promise.race([exited, delay(5000)]);
+    if (child.exitCode === null && child.signalCode === null) {
+      const forcedExit = new Promise(resolveExit => child.once("exit", resolveExit));
+      child.kill("SIGKILL");
+      await forcedExit;
+    }
+  }
+  await delay(250);
   await rm(userData, { recursive: true, force: true });
 }
