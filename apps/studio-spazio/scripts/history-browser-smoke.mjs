@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -9,7 +10,11 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const appRoot = join(repoRoot, "apps", "studio-spazio");
-const electron = process.env.ELECTRON_BINARY || join(appRoot, "node_modules", ".bin", "electron");
+const electronCandidates = process.env.ELECTRON_BINARY ? [process.env.ELECTRON_BINARY] : process.platform === "win32"
+  ? [join(appRoot, "node_modules", "electron", "dist", "electron.exe"), join(repoRoot, "node_modules", "electron", "dist", "electron.exe"), join(appRoot, "node_modules", ".bin", "electron.cmd"), join(repoRoot, "node_modules", ".bin", "electron.cmd")]
+  : [join(appRoot, "node_modules", ".bin", "electron"), join(repoRoot, "node_modules", ".bin", "electron")];
+const electron = electronCandidates.find(existsSync) || electronCandidates[0];
+if (!electron || !existsSync(electron)) throw new Error("Electron non è installato. Esegui pnpm install o imposta ELECTRON_BINARY.");
 const userData = await mkdtemp(join(tmpdir(), "studio-spazio-history-"));
 const portProbe = createServer();
 await new Promise((resolveListen, reject) => {
