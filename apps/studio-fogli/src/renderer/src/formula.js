@@ -71,6 +71,9 @@ function tokenize(source) {
 }
 
 const isRange = (value) => Boolean(value && typeof value === 'object' && value.__studioRange);
+const FORMULA_EMPTY_TEXT = Object.freeze({ toString: () => '' });
+const isFormulaEmptyText = (value) => value === FORMULA_EMPTY_TEXT;
+const formulaTruthy = (value) => !isFormulaEmptyText(value) && Boolean(value);
 const flatten = (values) => values.flat(Infinity).flatMap((value) => isRange(value) ? flatten(value.values) : [value]);
 
 function numberValue(value) {
@@ -127,7 +130,7 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
         if (!eat(')')) return '#VALUE!';
         return condition;
       }
-      if (condition) {
+      if (formulaTruthy(condition)) {
         const whenTrue = atArgumentEnd() ? null : comparison();
         if (eatSeparator()) {
           skipArgument();
@@ -181,7 +184,8 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
       if (!String(value).startsWith('=')) return value === '' ? (preserveBlank ? '' : 0) : value;
       const next = new Set(stack);
       next.add(address);
-      return evaluateFormula(value, sheet, next);
+      const result = evaluateFormula(value, sheet, next);
+      return preserveBlank && result === '' ? FORMULA_EMPTY_TEXT : result;
     };
     const primary = () => {
       if (eat('(')) {
@@ -192,7 +196,8 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
       const token = peek();
       if (!token) throw new Error('#VALUE!');
       cursor++;
-      if (token.type === 'number' || token.type === 'string') return token.value;
+      if (token.type === 'number') return token.value;
+      if (token.type === 'string') return token.value === '' && functionArgumentDepth > 0 ? FORMULA_EMPTY_TEXT : token.value;
       if (token.type === 'cell') {
         if (eat(':')) {
           const end = peek();
@@ -274,6 +279,7 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
     };
     const result = comparison();
     if (cursor !== tokens.length) return '#VALUE!';
+    if (isFormulaEmptyText(result)) return '';
     if (typeof result === 'number' && !Number.isFinite(result)) return '#NUM!';
     return result;
   } catch (error) {
@@ -287,7 +293,7 @@ function callFunction(name, args) {
   const error = values.find((value) => typeof value === 'string' && value.startsWith('#'));
   const errorAwareFunctions = new Set(['IFERROR', 'IFNA', 'ISERROR', 'ISERR', 'ISNA', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL', 'ISNONTEXT', 'COUNT', 'COUNTA', 'COUNTBLANK']);
   if (error && !errorAwareFunctions.has(name)) return error;
-  const numbers = values.filter((value) => value !== '' && value != null).map(numberValue).filter(Number.isFinite);
+  const numbers = values.filter((value) => value !== '' && value != null && !isFormulaEmptyText(value)).map(numberValue).filter(Number.isFinite);
   const range = args[0];
   const matrix = isRange(range) ? range.values : Array.isArray(range)
     ? (Array.isArray(range[0]) ? range : [range])
@@ -378,9 +384,9 @@ function callFunction(name, args) {
   switch (name) {
     case 'SUM': return numbers.reduce((sum, value) => sum + value, 0);
     case 'AVERAGE': return numbers.length ? numbers.reduce((sum, value) => sum + value, 0) / numbers.length : '#DIV/0!';
-    case 'COUNT': return values.filter((value) => value !== '' && Number.isFinite(numberValue(value))).length;
+    case 'COUNT': return values.filter((value) => value !== '' && !isFormulaEmptyText(value) && Number.isFinite(numberValue(value))).length;
     case 'COUNTA': return values.filter((value) => value !== '' && value != null).length;
-    case 'COUNTBLANK': return flatten([args[0]]).filter((value) => value === '' || value == null).length;
+    case 'COUNTBLANK': return flatten([args[0]]).filter((value) => value === '' || value == null || isFormulaEmptyText(value)).length;
     case 'AVERAGEA': {
       const entries = flatten(args);
       if (!entries.length) return '#DIV/0!';
@@ -536,18 +542,18 @@ function callFunction(name, args) {
       }, 1)).reduce((sum, value) => sum + value, 0);
     }
     case 'PI': return Math.PI;
-    case 'AND': return args.every(Boolean);
-    case 'OR': return args.some(Boolean);
-    case 'NOT': return !args[0];
+    case 'AND': return args.every(formulaTruthy);
+    case 'OR': return args.some(formulaTruthy);
+    case 'NOT': return !formulaTruthy(args[0]);
     case 'IFERROR': return typeof args[0] === 'string' && args[0].startsWith('#') ? args[1] ?? '' : args[0];
     case 'IFNA': return args[0] === '#N/A' ? args[1] ?? '' : args[0];
     case 'ISERROR': return typeof args[0] === 'string' && args[0].startsWith('#');
     case 'ISERR': return typeof args[0] === 'string' && args[0].startsWith('#') && args[0] !== '#N/A';
     case 'ISNA': return args[0] === '#N/A';
     case 'ISNUMBER': return typeof args[0] === 'number' && Number.isFinite(args[0]);
-    case 'ISTEXT': return typeof args[0] === 'string' && !args[0].startsWith('#');
+    case 'ISTEXT': return isFormulaEmptyText(args[0]) || typeof args[0] === 'string' && !args[0].startsWith('#');
     case 'ISLOGICAL': return typeof args[0] === 'boolean';
-    case 'ISNONTEXT': return !(typeof args[0] === 'string' && !args[0].startsWith('#'));
+    case 'ISNONTEXT': return !(isFormulaEmptyText(args[0]) || typeof args[0] === 'string' && !args[0].startsWith('#'));
     case 'ISEVEN': case 'ISODD': {
       const value = numberValue(args[0]);
       if (!Number.isFinite(value)) return '#VALUE!';
@@ -710,7 +716,7 @@ function callFunction(name, args) {
     case 'TEXTJOIN': {
       if (args.length < 3) return '#VALUE!';
       const delimiter = String(args[0] ?? ''), ignoreEmpty = Boolean(args[1]);
-      const joined = flatten(args.slice(2)).filter((value) => !ignoreEmpty || value !== '' && value != null).map((value) => String(value ?? ''));
+      const joined = flatten(args.slice(2)).filter((value) => !ignoreEmpty || value !== '' && value != null && !isFormulaEmptyText(value)).map((value) => String(value ?? ''));
       const result = joined.join(delimiter);
       return Array.from(result).length > 32767 ? '#VALUE!' : result;
     }

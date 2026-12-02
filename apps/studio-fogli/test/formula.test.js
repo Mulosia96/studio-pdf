@@ -93,11 +93,15 @@ test('MATR.SOMMA.PRODOTTO controlla la forma degli intervalli e ignora le voci n
   assert.equal(evaluateFormula('=MATR.SOMMA.PRODOTTO()', data), '#VALUE!');
 });
 
-test('CONTA.NUMERI ignora gli errori, CONTA.VALORI li conta e CONTA.VUOTE continua a contare i vuoti', () => {
-  const data = { cells: { A1: { raw: '=NON.DISP()' }, A3: { raw: 'testo' } } };
-  assert.equal(evaluateFormula('=CONTA.NUMERI(A1:A3)', data), 0);
-  assert.equal(evaluateFormula('=CONTA.VALORI(A1:A3)', data), 2);
-  assert.equal(evaluateFormula('=CONTA.VUOTE(A1:A3)', data), 1);
+test('i conteggi distinguono gli errori, le formule di testo vuoto e le celle vuote', () => {
+  const data = { cells: { A1: { raw: '=NON.DISP()' }, A2: { raw: '=SE(VERO;"";"altro")' }, A4: { raw: 'testo' } } };
+  assert.equal(evaluateFormula('=CONTA.NUMERI(A1:A4)', data), 0);
+  assert.equal(evaluateFormula('=CONTA.VALORI(A1:A4)', data), 3);
+  assert.equal(evaluateFormula('=CONTA.VUOTE(A1:A4)', data), 2);
+  assert.equal(evaluateFormula('=CONTA.VALORI("")', data), 1);
+  assert.equal(evaluateFormula('=CONTA.VUOTE("")', data), 1);
+  assert.equal(evaluateFormula('=SE(A2;1;2)', data), 2);
+  assert.equal(evaluateFormula('=TESTO.UNISCI(",";VERO;A2:A3)', data), '');
 });
 
 test('INDICE valida gli indici senza clamping e accetta righe o colonne bidimensionali', () => {
