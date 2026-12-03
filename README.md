@@ -21,7 +21,7 @@ Il repository contiene Studio PDF e gli altri prodotti desktop della suite Studi
 - Perimetro e roadmap incrementale, comprese le quattro nuove proposte: [`PRODUCT_SUITE.md`](PRODUCT_SUITE.md).
 - Architettura local-first e fasi della sincronizzazione: [`docs/architettura-suite-local-first.md`](docs/architettura-suite-local-first.md).
 
-Le app della suite sono sviluppate come prodotti separati. I quattro prototipi aggiunti sono collegati alla dashboard web privata; le loro build desktop sono riuscite in locale, ma gli installer Windows/macOS e i flussi su dispositivi reali devono ancora essere convalidati. Le funzioni non disponibili e i limiti sono indicati nel README di ciascun progetto.
+Le app della suite sono sviluppate come prodotti separati. I quattro nuovi prototipi sono collegati alla dashboard web privata e hanno installer Windows x64/NSIS non firmati generati in locale. Non sono ancora stati installati su dispositivi puliti; i pacchetti macOS non sono stati generati. Un workflow manuale per Windows e macOS è in `.github/workflows/studio-new-products-release.yml`. Le funzioni non disponibili e i limiti sono indicati nel README di ciascun progetto.
 
 Prototipo desktop locale, in italiano, per Windows e macOS. La prima release valida il nucleo del prodotto PDF: lettura, organizzazione e revisione di documenti senza account e senza invio dei file a un servizio cloud.
 
