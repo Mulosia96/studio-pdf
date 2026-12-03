@@ -4,7 +4,7 @@
 
 Costruire applicazioni desktop per Windows e macOS e prodotti accessibili online, destinati a persone, professionisti e piccole imprese. I file sono salvati sul dispositivo per impostazione predefinita. Le funzioni online saranno indicate chiaramente prima che un documento lasci il dispositivo.
 
-La suite comprende Studio Dashboard e dodici prodotti: PDF, Immagini, Video, Documenti, Fogli, Presentazioni, Social, Spazio, Quick Tools, Meeting Studio, Design Studio e Audio Studio. I quattro prodotti aggiunti alla roadmap hanno ora prototipi desktop/PWA compilabili in locale; restano da verificare nei flussi reali e da distribuire online o come installer. Il progetto desktop Studio PDF è nella radice di questo repository; la demo web ospitata è distribuita separatamente. La compatibilità con i formati esistenti è un requisito di interoperabilità, non una promessa di replica completa di Photoshop, Premiere, Word, Excel, PowerPoint o Acrobat.
+La suite comprende Studio Dashboard e dodici prodotti: PDF, Immagini, Video, Documenti, Fogli, Presentazioni, Social, Spazio, Quick Tools, Meeting Studio, Design Studio e Audio Studio. I quattro prodotti aggiunti hanno demo private collegate, build locali e installer Windows x64/NSIS non firmati. Restano da provare su dispositivi puliti e da pacchettizzare su macOS; il workflow Mac è predisposto ma non eseguito. Il progetto desktop Studio PDF è nella radice di questo repository; la demo web ospitata è distribuita separatamente. La compatibilità con i formati esistenti è un requisito di interoperabilità, non una promessa di replica completa di Photoshop, Premiere, Word, Excel, PowerPoint o Acrobat.
 
 ## Prodotti e primo perimetro
 
@@ -19,10 +19,10 @@ La suite comprende Studio Dashboard e dodici prodotti: PDF, Immagini, Video, Doc
 | Studio Social | Pianificare contenuti social | Calendario editoriale, bozze e organizzazione locale dei contenuti |
 | Studio Spazio | Organizzare lavoro e informazioni personali o di piccoli team | To-do, calendario, bacheca Kanban, note e promemoria, tempo tracciato, Gantt semplificato e gestione di piccoli progetti |
 | Studio PDF | Leggere, annotare e organizzare PDF | App desktop locale con OCR, note, firma e livelli sovrapposti per testo/immagini; il testo preesistente non è ancora modificabile come oggetto PDF nativo |
-| **Quick Tools** · priorità 8/10 · prototipo locale | Risolvere operazioni quotidiane veloci | QR 1–4-L e Code 39, percentuali/IVA/sconti, giorni lavorativi, link UTM, password, colori HEX/RGB/HSL, screenshot/registrazione via browser e diagrammi SVG |
-| **Meeting Studio** · priorità 8/10 · prototipo locale | Trasformare riunioni in risultati condivisibili | Registrazione microfono, dettatura browser con consenso, verbali modificabili, suggerimenti deterministici di azioni/decisioni, email di follow-up ed export Markdown |
-| **Design Studio** · priorità 8/10 · prototipo locale | Creare materiali grafici pronti per la comunicazione | Template post, flyer, banner/copertine, biglietti da visita e infografiche; testo/forme/immagini, brand kit, firma HTML, export SVG/PNG |
-| **Audio Studio** · priorità 7/10 · prototipo locale | Registrare e rifinire audio | Registrazione, import, taglio e unione di clip, filtro passa-alto basilare, normalizzazione, export WAV, dettatura browser e sintesi con voci installate |
+| **Quick Tools** · priorità 8/10 · demo privata | Risolvere operazioni quotidiane veloci | QR 1–4-L e Code 39, percentuali/IVA/sconti, giorni lavorativi, link UTM, password, colori HEX/RGB/HSL, screenshot/registrazione browser e diagrammi SVG; installer Windows x64 non firmato |
+| **Meeting Studio** · priorità 8/10 · demo privata | Trasformare riunioni in risultati condivisibili | Registrazione microfono, dettatura browser con consenso, verbali modificabili, suggerimenti di azioni/decisioni, email di follow-up ed export Markdown; installer Windows x64 non firmato |
+| **Design Studio** · priorità 8/10 · demo privata | Creare materiali grafici pronti per la comunicazione | Template post, flyer, banner/copertine, biglietti e infografiche; testo/forme/immagini, brand kit, firma HTML ed export SVG/PNG; installer Windows x64 non firmato |
+| **Audio Studio** · priorità 7/10 · demo privata | Registrare e rifinire audio | Registrazione, import, taglio e unione clip, filtro passa-alto basilare, normalizzazione, WAV, dettatura browser e sintesi vocale; installer Windows x64 non firmato |
 
 ## Principi condivisi
 
@@ -51,14 +51,14 @@ Ogni MVP deve aprire un file reale, eseguire il flusso principale, permettere di
 
 ### Nuovi prodotti e stato
 
-I quattro prodotti ampliano la suite e dispongono di prototipi locali compilabili, collegati alla dashboard web privata. Non hanno ancora installer distribuiti o flussi convalidati su dispositivi reali. La priorità indica il valore iniziale stimato su una scala da 1 a 10.
+I quattro prodotti ampliano la suite e sono raggiungibili dalla dashboard web privata. Gli installer Windows x64/NSIS sono stati creati in locale e non sono firmati; macOS resta da creare su runner Mac. Nessun nuovo installer è stato ancora provato con un’installazione pulita. La priorità indica il valore iniziale stimato su una scala da 1 a 10.
 
 | Prodotto | Priorità | Complessità | Valore iniziale | Flusso presente | Prossimo passo |
 |---|---:|---|---|---|---|
-| Quick Tools | 8/10 | Bassa-media | Alto e trasversale | Otto utility, PWA e desktop | Convalidare i QR/barcode e i flussi di cattura; valutare QR standard più ampi |
-| Design Studio | 8/10 | Media | Alto per utenti e aziende | Template SVG, oggetti trascinabili, immagini, brand kit, firma HTML | Verificare export PNG/SVG, accessibilità e progetti con immagini grandi |
-| Meeting Studio | 8/10 | Alta | Alto per team | Registrazione, note, verbali, archivio, follow-up, dettatura opt-in | Convalidare registrazione browser, gestione consenso e dettatura su dispositivi supportati |
-| Audio Studio | 7/10 | Alta | Medio-alto | Record/import, taglio, sequenza, normalizzazione, WAV, dettatura e TTS | Convalidare qualità audio e memoria; valutare codec e denoise più evoluti |
+| Quick Tools | 8/10 | Bassa-media | Alto e trasversale | Otto utility, PWA, demo privata e installer Windows x64 non firmato | Provare installer, QR/barcode e cattura; valutare QR standard più ampi |
+| Design Studio | 8/10 | Media | Alto per utenti e aziende | Template SVG, oggetti trascinabili, immagini, brand kit, firma HTML, installer Windows non firmato | Provare installer, export PNG/SVG, accessibilità e progetti con immagini grandi |
+| Meeting Studio | 8/10 | Alta | Alto per team | Registrazione, note, verbali, archivio, follow-up, dettatura opt-in e installer Windows non firmato | Provare installer, registrazione, consenso e dettatura sui dispositivi supportati |
+| Audio Studio | 7/10 | Alta | Medio-alto | Registrazione/import, taglio, sequenza, normalizzazione, WAV, dettatura, TTS e installer Windows non firmato | Provare installer, qualità audio e memoria; valutare codec e denoise più evoluti |
 
 Ordine raccomandato: convalidare Quick Tools, poi Design Studio come estensione visiva riutilizzabile, Audio Studio per consolidare la pipeline media e Meeting Studio dopo la convalida di trascrizione, privacy e flussi di consenso. Il lavoro su Spazio procede in parallelo e riutilizza le funzioni già presenti.
 
