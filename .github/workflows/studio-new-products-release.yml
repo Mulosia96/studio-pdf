@@ -21,37 +21,19 @@ permissions:
 jobs:
   package:
     name: ${{ matrix.product }} (${{ matrix.target }})
-    if: inputs.product == 'all' || inputs.product == matrix.product
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
+        product: >-
+          ${{ fromJSON(inputs.product == 'all' && '["quick-tools","design","audio","meeting"]' || format('["{0}"]', inputs.product)) }}
+        target: [win, mac]
         include:
-          - product: quick-tools
+          - target: win
             runner: windows-latest
-            target: win
-          - product: design
-            runner: windows-latest
-            target: win
-          - product: audio
-            runner: windows-latest
-            target: win
-          - product: meeting
-            runner: windows-latest
-            target: win
-          - product: quick-tools
+          - target: mac
             runner: macos-latest
-            target: mac
-          - product: design
-            runner: macos-latest
-            target: mac
-          - product: audio
-            runner: macos-latest
-            target: mac
-          - product: meeting
-            runner: macos-latest
-            target: mac
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
