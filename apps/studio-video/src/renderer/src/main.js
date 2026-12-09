@@ -4,8 +4,6 @@ import '../../../../../packages/studio-core/src/studio-ui.css';
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { toBlobURL } from '@ffmpeg/util';
 import { createTimelineModel, formatTime } from './timeline-model.js';
-import ffmpegCoreURL from './vendor/ffmpeg-core.js?url';
-import ffmpegWasmURL from './vendor/ffmpeg-core.wasm?url';
 import { installTutorial } from './tutorial.js';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
@@ -870,11 +868,10 @@ async function convertToMp4(webmBlob) {
   if (!state.ffmpeg) {
     state.ffmpeg = new FFmpeg();
     state.ffmpeg.on('progress', ({ progress }) => exportProgress(82 + clamp(progress, 0, 1) * 17, 'Conversione MP4 in corso…'));
-    const desktopBuild = Boolean(window.studioVideo?.saveExport);
     const coreBase = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd';
     await state.ffmpeg.load({
-      coreURL: await toBlobURL(desktopBuild ? ffmpegCoreURL : `${coreBase}/ffmpeg-core.js`, 'text/javascript'),
-      wasmURL: await toBlobURL(desktopBuild ? ffmpegWasmURL : `${coreBase}/ffmpeg-core.wasm`, 'application/wasm')
+      coreURL: await toBlobURL(`${coreBase}/ffmpeg-core.js`, 'text/javascript'),
+      wasmURL: await toBlobURL(`${coreBase}/ffmpeg-core.wasm`, 'application/wasm')
     });
   }
   if (state.exportCancelled) throw new DOMException('Esportazione annullata', 'AbortError');
