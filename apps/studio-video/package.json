@@ -11,7 +11,7 @@
   "main": "./out/main/index.js",
   "scripts": {
     "prepare:ffmpeg": "node scripts/prepare-ffmpeg-assets.mjs",
-    "build": "node ../../scripts/prepare-offline-shell.mjs video && pnpm run prepare:ffmpeg && electron-vite build",
+    "build": "node ../../scripts/prepare-offline-shell.mjs video && electron-vite build",
     "test": "node --test",
     "dev": "node ../../scripts/serve-product-web.mjs video"
   },
