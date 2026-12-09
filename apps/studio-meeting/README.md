@@ -13,9 +13,4 @@ Workspace locale per registrare riunioni, preparare verbali, tenere trascrizioni
 
 Le registrazioni non vengono salvate dentro l’archivio: vengono scaricate come file separato. Le note restano su questo dispositivo. Informare i partecipanti e ottenere i consensi richiesti prima di registrare è responsabilità di chi organizza la riunione.
 
-```sh
-pnpm --filter studio-meeting dev
-pnpm --filter studio-meeting build
-pnpm --filter studio-meeting dist:win
-pnpm --filter studio-meeting dist:mac
-```
+Per provare la web app in locale: `pnpm --filter studio-meeting dev`. Per creare la suite web completa: `pnpm run build:web`.

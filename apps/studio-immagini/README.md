@@ -1,8 +1,8 @@
 # Studio Immagini 0.1.0
 
-Prima app desktop della suite Studio dopo Studio PDF. Editor raster locale per Windows e macOS, con livelli per immagini, testo e forme.
+Editor raster web local-first con livelli per immagini, testo e forme.
 
-Demo browser privata: [apri Studio Immagini](https://studio-immagini-demo.smokyaloes9.chatgpt.site/).
+Apri Studio Immagini dalla [dashboard privata Studio Suite](https://studio-suite-dashboard.smokyaloes9.chatgpt.site/).
 
 ## Flussi inclusi
 
@@ -20,14 +20,13 @@ Demo browser privata: [apri Studio Immagini](https://studio-immagini-demo.smokya
 
 Il progetto usa il decoder del browser per i formati comuni e decoder locali per TIFF e HEIC/HEIF. Per GIF animate viene usato il primo fotogramma. La rimozione sfondo usa Transformers.js e MODNet in locale; al primo utilizzo scarica il runtime e il modello, mentre l’immagine resta sul dispositivo. MODNet è orientato soprattutto ai ritratti. L’editor è una prima versione raster: non apre ancora i livelli nativi di PSD, file RAW o progetti di altri editor.
 
-## Avvio e pacchetti
+## Avvio web
 
 Richiede Node.js 22.12 o superiore e pnpm.
 
 ```powershell
 pnpm install
-pnpm dev
-pnpm dist:win
+pnpm --filter studio-immagini dev
 ```
 
-Per creare il pacchetto macOS, eseguire `pnpm dist:mac` su un Mac. Distribuzione e aggiornamenti richiedono firma e notarizzazione specifiche per ciascuna piattaforma.
+L’importazione usa il selettore file del browser e l’esportazione scarica l’immagine sul dispositivo. La suite non distribuisce installer per Windows o macOS.

@@ -1,6 +1,6 @@
 # Audio Studio
 
-Editor audio locale per registrazioni e montaggi semplici. Importa clip audio, registra il microfono, taglia i punti iniziali/finali, riordina e unisce clip, normalizza il picco, applica un filtro passa-alto basilare, ed esporta WAV PCM 16 bit. Include dettatura in tempo reale con consenso esplicito e sintesi vocale usando le voci del browser/sistema.
+Editor audio web per registrazioni e montaggi semplici. Importa clip audio, registra il microfono, taglia i punti iniziali/finali, riordina e unisce clip, normalizza il picco, applica un filtro passa-alto basilare, ed esporta WAV PCM 16 bit. Include dettatura in tempo reale con consenso esplicito e sintesi vocale usando le voci del browser.
 
 ## Limiti
 
@@ -11,9 +11,4 @@ Editor audio locale per registrazioni e montaggi semplici. Importa clip audio, r
 - La dettatura dipende dall’API SpeechRecognition del browser e dal microfono. Può elaborare audio con un provider del browser; l’utente deve accettarlo esplicitamente. Non è un trascrittore garantito offline.
 - La sintesi usa le voci installate e viene riprodotta, ma non esportata in un file: i browser non offrono un’API standard per salvare tale flusso.
 
-```sh
-pnpm --filter studio-audio dev
-pnpm --filter studio-audio build
-pnpm --filter studio-audio dist:win
-pnpm --filter studio-audio dist:mac
-```
+Per provare la web app in locale: `pnpm --filter studio-audio dev`. Per creare la suite web completa: `pnpm run build:web`; non sono previsti pacchetti o installer per sistema operativo.

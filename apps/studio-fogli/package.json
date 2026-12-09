@@ -3,18 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@11.25.0",
-  "description": "Editor di fogli di calcolo locale per Windows e macOS",
+  "description": "Editor di fogli di calcolo web local-first",
   "engines": {
     "node": ">=22.12.0"
   },
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "node ../../scripts/prepare-offline-shell.mjs fogli && electron-vite dev",
     "build": "node ../../scripts/prepare-offline-shell.mjs fogli && electron-vite build",
     "test": "node --test",
-    "dist:win": "pnpm run build && electron-builder --win nsis --publish never",
-    "dist:mac": "pnpm run build && electron-builder --mac dmg zip --publish never"
+    "dev": "node ../../scripts/serve-product-web.mjs fogli"
   },
   "dependencies": {
     "jszip": "3.10.2"
@@ -22,36 +20,6 @@
   "devDependencies": {
     "@xmldom/xmldom": "0.8.15",
     "electron": "45.5.0",
-    "electron-builder": "^26.0.0",
     "electron-vite": "6.0.0"
-  },
-  "build": {
-    "appId": "com.studio.fogli.desktop",
-    "productName": "Studio Fogli",
-    "asar": true,
-    "files": [
-      "out/**/*",
-      "package.json",
-      "!node_modules/**/*"
-    ],
-    "directories": {
-      "output": "release"
-    },
-    "win": {
-      "target": [
-        "nsis"
-      ]
-    },
-    "mac": {
-      "target": [
-        "dmg",
-        "zip"
-      ],
-      "category": "public.app-category.productivity"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
-    }
   }
 }

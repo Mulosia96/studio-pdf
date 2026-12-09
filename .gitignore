@@ -28,3 +28,4 @@ Thumbs.db
 *.dmg
 *.blockmap
 *.log
+.tmp-electron-download/

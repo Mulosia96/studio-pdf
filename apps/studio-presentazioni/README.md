@@ -1,6 +1,6 @@
 # Studio Presentazioni
 
-Editor visuale locale di presentazioni per Windows e macOS.
+Editor visuale web local-first di presentazioni.
 
 ## Disponibile nella beta
 
@@ -19,11 +19,6 @@ Editor visuale locale di presentazioni per Windows e macOS.
 
     pnpm install
     pnpm --filter studio-presentazioni dev
-
-Per creare gli installer Windows o macOS:
-
-    pnpm --filter studio-presentazioni dist:win
-    pnpm --filter studio-presentazioni dist:mac
 
 ## Compatibilità
 

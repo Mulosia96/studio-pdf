@@ -35,9 +35,6 @@ importers:
       electron:
         specifier: 45.5.0
         version: 45.5.0(supports-color@7.2.0)
-      electron-builder:
-        specifier: ^26.0.0
-        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@7.2.0)
       electron-vite:
         specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))
@@ -57,9 +54,6 @@ importers:
       electron:
         specifier: 45.5.0
         version: 45.5.0(supports-color@7.2.0)
-      electron-builder:
-        specifier: ^26.0.0
-        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@7.2.0)
       electron-vite:
         specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))
@@ -76,9 +70,6 @@ importers:
       electron:
         specifier: 45.5.0
         version: 45.5.0(supports-color@7.2.0)
-      electron-builder:
-        specifier: ^26.0.0
-        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@7.2.0)
       electron-vite:
         specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))
@@ -95,9 +86,6 @@ importers:
       electron:
         specifier: 45.5.0
         version: 45.5.0(supports-color@7.2.0)
-      electron-builder:
-        specifier: ^26.0.0
-        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@7.2.0)
       electron-vite:
         specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))
@@ -114,9 +102,6 @@ importers:
       electron:
         specifier: 45.5.0
         version: 45.5.0(supports-color@7.2.0)
-      electron-builder:
-        specifier: ^26.0.0
-        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@7.2.0)
       electron-vite:
         specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))
@@ -126,9 +111,6 @@ importers:
       electron:
         specifier: 45.5.0
         version: 45.5.0(supports-color@7.2.0)
-      electron-builder:
-        specifier: ^26.0.0
-        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@7.2.0)
       electron-vite:
         specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))
@@ -138,9 +120,6 @@ importers:
       electron:
         specifier: 45.5.0
         version: 45.5.0(supports-color@7.2.0)
-      electron-builder:
-        specifier: ^26.0.0
-        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@7.2.0)
       electron-vite:
         specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))
@@ -160,9 +139,6 @@ importers:
       electron:
         specifier: 45.5.0
         version: 45.5.0(supports-color@7.2.0)
-      electron-builder:
-        specifier: ^26.0.0
-        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@7.2.0)
       electron-vite:
         specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))
@@ -172,9 +148,6 @@ importers:
       electron:
         specifier: 45.5.0
         version: 45.5.0(supports-color@7.2.0)
-      electron-builder:
-        specifier: ^26.0.0
-        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@7.2.0)
       electron-vite:
         specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))
@@ -184,9 +157,6 @@ importers:
       electron:
         specifier: 45.5.0
         version: 45.5.0(supports-color@7.2.0)
-      electron-builder:
-        specifier: ^26.0.0
-        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@7.2.0)
       electron-vite:
         specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))
@@ -196,9 +166,6 @@ importers:
       electron:
         specifier: 45.5.0
         version: 45.5.0(supports-color@7.2.0)
-      electron-builder:
-        specifier: ^26.0.0
-        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@7.2.0)
       electron-vite:
         specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))
@@ -208,9 +175,6 @@ importers:
       electron:
         specifier: 45.5.0
         version: 45.5.0(supports-color@7.2.0)
-      electron-builder:
-        specifier: ^26.0.0
-        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@7.2.0)
       electron-vite:
         specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))

@@ -1,6 +1,6 @@
 # Quick Tools
 
-Quick Tools raccoglie utility quotidiane in una piccola app Electron per Windows/macOS e in una web app statica installabile come PWA. Calcoli, codici, diagrammi e conversione colore vengono elaborati localmente; i campi UTM e gli ultimi contenuti di QR/diagrammi restano nel localStorage del browser usato.
+Quick Tools raccoglie utility quotidiane in una web app statica. Calcoli, codici, diagrammi e conversione colore vengono elaborati localmente; i campi UTM e gli ultimi contenuti di QR/diagrammi restano nel localStorage del browser usato.
 
 ## Funzioni MVP
 
@@ -24,8 +24,6 @@ Il generatore QR supporta il livello di correzione L e le prime quattro versioni
 ```sh
 pnpm --filter studio-quick-tools dev
 pnpm --filter studio-quick-tools build
-pnpm --filter studio-quick-tools dist:win
-pnpm --filter studio-quick-tools dist:mac
 ```
 
-La build macOS e la notarizzazione vanno eseguite e verificate su un Mac. La PWA usa la shell offline condivisa; la distribuzione web richiede una origine HTTPS.
+La PWA usa la shell offline condivisa; la distribuzione web richiede una origine HTTPS. La suite non distribuisce installer per sistemi operativi.

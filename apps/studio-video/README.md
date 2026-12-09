@@ -1,8 +1,8 @@
 # Studio Video 0.2.0
 
-Editor video locale per Windows e macOS. Questa versione aggiunge progetti portabili, export MP4, formati social e controlli audio per clip.
+Editor video web local-first. Questa versione aggiunge progetti portabili, export MP4, formati social e controlli audio per clip.
 
-Demo browser privata: [apri Studio Video](https://studio-video-demo.smokyaloes9.chatgpt.site/).
+Apri Studio Video dalla [dashboard privata Studio Suite](https://studio-suite-dashboard.smokyaloes9.chatgpt.site/).
 
 ## Funzioni
 
@@ -20,7 +20,7 @@ Demo browser privata: [apri Studio Video](https://studio-video-demo.smokyaloes9.
 
 ## Formati e limiti
 
-La lettura dei codec dipende da Chromium e dai codec disponibili sul dispositivo. Nell’app desktop l’esportazione MP4 usa il core FFmpeg WebAssembly incluso (circa 32 MB); la demo browser lo scarica dalla [CDN jsDelivr](https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.js) al primo export per rispettare il limite di dimensione del servizio. La demo invia alla CDN solo la richiesta del convertitore; i video non vengono caricati e restano nel browser. La conversione richiede memoria proporzionale alla durata e può essere più lenta dell’accelerazione hardware. L’export registra le clip in tempo reale prima di convertire il risultato.
+La lettura dei codec dipende dal browser e dai codec disponibili sul dispositivo. L’esportazione MP4 scarica il core FFmpeg WebAssembly dalla [CDN jsDelivr](https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.js) al primo export; la richiesta riguarda solo il convertitore, i video non vengono caricati e restano nel browser. La conversione richiede memoria proporzionale alla durata e può essere più lenta dell’accelerazione hardware. L’export registra le clip in tempo reale prima di convertire il risultato.
 
 Il progetto `.svproj` include tutti i video e usa codifica Base64, quindi può essere circa un terzo più grande dei file sorgenti e richiedere memoria aggiuntiva durante salvataggio o apertura. Non è ancora un formato compresso.
 
@@ -30,14 +30,13 @@ Il progetto `.svproj` include tutti i video e usa codifica Base64, quindi può e
 
 Questa scelta di dipendenza va tenuta presente prima di una distribuzione proprietaria. La disponibilità dei codec e gli obblighi sulle licenze dei codec e dei brevetti dipendono dalla build e dal territorio.
 
-## Sviluppo e pacchetti
+## Sviluppo web
 
 Prerequisiti: Node.js 22.12 o superiore e pnpm.
 
 ```powershell
 pnpm install
-pnpm dev
-pnpm dist:win
+pnpm --filter studio-video dev
 ```
 
-Per generare il pacchetto macOS, eseguire `pnpm dist:mac` su un Mac. Il workflow [`studio-video-desktop.yml`](../../.github/workflows/studio-video-desktop.yml) prepara pacchetti Windows e macOS su runner nativi e pubblica gli artefatti temporanei di build. Gli installer generati dal workflow non sono firmati; per una distribuzione attendibile servono certificati Windows e firma/notarizzazione Apple.
+La suite completa si crea con `pnpm run build:web`; non sono previsti installer per sistemi operativi.

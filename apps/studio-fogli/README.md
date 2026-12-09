@@ -1,6 +1,6 @@
 # Studio Fogli
 
-Editor locale per fogli di calcolo, realizzato con Electron e Vite.
+Editor web local-first per fogli di calcolo. I file vengono letti nel browser e le esportazioni vengono scaricate sul dispositivo.
 
 ## Disponibile nella beta
 
@@ -21,10 +21,9 @@ Dalla radice del repository:
     pnpm install
     pnpm --filter studio-fogli dev
 
-Per generare gli installer:
+Per provare la web app in locale:
 
-    pnpm --filter studio-fogli dist:win
-    pnpm --filter studio-fogli dist:mac
+    pnpm --filter studio-fogli dev
 
 ## Compatibilità
 
