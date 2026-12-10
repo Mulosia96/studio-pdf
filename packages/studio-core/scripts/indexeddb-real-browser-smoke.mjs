@@ -65,7 +65,7 @@ const page = [
   "    suiteRecentCount: suiteRecent.length,",
   "    suiteHasDocumenti: suiteRecent.some(record => record.product === product && record.documentId === documentId),",
   "    suiteHasFogli: suiteRecent.some(record => record.product === 'fogli' && record.documentId === peerDocumentId),",
-  "    suiteMetadataOnly: suiteRecent.every(record => !Object.hasOwn(record, 'content'))",
+  "    suiteMetadataOnly: suiteRecent.every(record => !Object.hasOwn(record, 'content')),",
   "    restoredBody: restored?.body,",
   "    afterRestoreBody: afterRestore?.body",
   "  };",
