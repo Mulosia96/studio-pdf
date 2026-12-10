@@ -160,13 +160,15 @@ try {
   })()`);
   assert.equal(registrationReady?.active, true, `Studio Fogli deve registrare il service worker e precache il guscio web: ${JSON.stringify(registrationReady)}`);
 
+  const beforeControlledReload = await evaluate('performance.timeOrigin');
   await send('Page.reload');
-  const controlled = await waitFor(`Boolean(document.querySelector('#gridHost') && navigator.serviceWorker.controller)`);
+  const controlled = await waitFor(`performance.timeOrigin !== ${beforeControlledReload} && Boolean(document.querySelector('#gridHost [data-address="A1"]') && navigator.serviceWorker.controller)`);
   assert.equal(controlled, true, 'Il service worker deve controllare una visita successiva.');
 
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0, connectionType: 'none' });
+  const beforeOfflineReload = await evaluate('performance.timeOrigin');
   await send('Page.reload');
-  const offline = await waitFor(`document.querySelector('#gridHost') && navigator.serviceWorker.controller ? { loaded: true, title: document.title } : null`);
+  const offline = await waitFor(`performance.timeOrigin !== ${beforeOfflineReload} && document.querySelector('#gridHost [data-address="A1"]') && navigator.serviceWorker.controller ? { loaded: true, title: document.title } : null`);
   assert.equal(offline?.loaded, true, 'Foglio deve riaprirsi offline usando pagina e risorse in cache.');
   assert.equal(offline?.title, 'Studio Fogli', 'L’editor deve essere interattivo dopo il caricamento offline.');
 
