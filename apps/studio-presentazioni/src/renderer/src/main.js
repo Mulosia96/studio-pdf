@@ -1,9 +1,11 @@
-import { exportPptx, importPptx } from './pptx.js';
+import { exportPptx, getPptxSlideSize, importPptx } from './pptx.js';
 import { pptxExportWarning } from './pptx-roundtrip.js';
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js';
+import { installDraftSyncUI } from '../../../../../packages/studio-core/src/draft-sync-ui.js';
 import './style.css';
+import '../../../../../packages/studio-core/src/draft-sync-ui.css';
 import '../../../../../packages/studio-core/src/studio-ui.css';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js';
@@ -48,6 +50,7 @@ let dragSlideId = null;
 let draftSaveTimer = null;
 let pendingDraftSave = null;
 let inFlightDraftSave = Promise.resolve();
+let draftSyncUI = null;
 
 function loadState() {
   try {
@@ -96,6 +99,7 @@ function flushDraftSave() {
   const savePromise = draftStore.save(snapshot, { title: snapshot.name }).then((record) => {
     const time = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }).format(new Date(record.savedAt));
     if (state.documentId === snapshot.documentId) el.statusMessage.textContent = `Salvato sul dispositivo · salvataggio ${record.revision} · ${time}`;
+    draftSyncUI?.notifyLocalSave(record);
     return record;
   }).catch((error) => { el.statusMessage.textContent = error.message || 'Salvataggio locale non riuscito. Esporta una copia.'; });
   inFlightDraftSave = savePromise;
@@ -133,6 +137,7 @@ function escapeHtml(value) {
 }
 function render() {
   if (!activeSlide()) return;
+  fitSlideStage();
   el.projectName.value = state.name;
   el.slideCounter.textContent = 'Diapositiva ' + (state.slides.findIndex((slide) => slide.id === activeSlideId) + 1) + ' di ' + state.slides.length;
   el.backgroundColor.value = activeSlide().background || '#f4f7fb';
@@ -145,11 +150,13 @@ function render() {
 }
 function renderSlides() {
   el.slideList.innerHTML = '';
+  const dimensions = getPptxSlideSize(state);
   state.slides.forEach((slide, index) => {
     const card = document.createElement('button');
     card.className = 'slide-card' + (slide.id === activeSlideId ? ' active' : '');
     card.draggable = true;
     card.innerHTML = '<span class="slide-number">' + String(index + 1).padStart(2, '0') + '</span><span class="slide-thumb" style="background:' + escapeHtml(slide.background) + '"></span><span class="slide-name">' + escapeHtml(slide.objects.find((obj) => obj.type === 'text')?.text?.split('\n')[0] || 'Diapositiva ' + (index + 1)) + '</span>';
+    card.querySelector('.slide-thumb').style.aspectRatio = `${dimensions.width} / ${dimensions.height}`;
     card.addEventListener('click', () => {
       activeSlideId = slide.id;
       selectedObjectId = null;
@@ -228,6 +235,16 @@ function renderStage(host, slide, editable) {
     }
     host.append(node);
   });
+}
+function fitStage(host, maxWidth, maxHeight) {
+  const dimensions = getPptxSlideSize(state);
+  const width = Math.max(1, Math.min(maxWidth, maxHeight * dimensions.width / dimensions.height));
+  host.style.width = width + 'px';
+  host.style.aspectRatio = `${dimensions.width} / ${dimensions.height}`;
+}
+function fitSlideStage() {
+  const bounds = el.stageScroll.getBoundingClientRect();
+  fitStage(el.slideStage, Math.max(1, bounds.width - 48), Math.max(1, bounds.height - 48));
 }
 function startMove(event, object) {
   event.preventDefault();
@@ -352,6 +369,7 @@ function renderPresent() {
   const slide = state.slides[presentIndex];
   if (!slide) return;
   renderStage(el.presentStage, slide, false);
+  fitStage(el.presentStage, window.innerWidth * 0.92, window.innerHeight * 0.84);
   el.presentStage.className = `present-stage transition-${slide.transition || 'none'}`;
   el.presentCounter.textContent = (presentIndex + 1) + ' / ' + state.slides.length;
 }
@@ -512,8 +530,12 @@ window.addEventListener('keydown', (event) => {
   }
   if ((event.key === 'Delete' || event.key === 'Backspace') && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) $('removeObjectButton').click();
 });
+window.addEventListener('resize', () => {
+  fitSlideStage();
+  if (!el.presentOverlay.hidden) renderPresent();
+});
 render();
-installLaunchScreen({
+const slideLaunch = installLaunchScreen({
   id: 'slides', title: 'Dai forma alla tua presentazione',
   description: 'Apri un PPTX, esplora una demo, crea una slide vuota o scegli un modello da personalizzare.',
   actions: [
@@ -526,6 +548,15 @@ installLaunchScreen({
     { title: 'Aggiornamento team', description: 'Risultati, priorità e decisioni', icon: '▤', run: () => startPresentation(presentationTemplate('Aggiornamento team', [{ title: 'Aggiornamento del team', body: '[Periodo] · [Progetto]', notes: 'Dichiara il periodo di riferimento.' }, { title: 'Risultati raggiunti', body: '• [Risultato 1]\n• [Risultato 2]\n• [Impatto sul lavoro]', notes: 'Usa dati verificabili.' }, { title: 'Priorità e blocchi', body: 'Priorità: [attività]\nSupporto richiesto: [persona o decisione]', notes: 'Assegna un responsabile a ogni attività.' }])) },
     { title: 'Presentazione didattica', description: 'Spiega un tema in tre passaggi', icon: '✎', run: () => startPresentation(presentationTemplate('Presentazione didattica', [{ title: 'Il tema di oggi', body: '[Argomento] · [Destinatari]', notes: 'Inizia dalla domanda a cui risponderai.' }, { title: 'Concetto chiave', body: '[Spiegazione breve]\n\nEsempio: [caso concreto]', notes: 'Una sola idea per slide.' }, { title: 'Ricapitoliamo', body: '1. [Punto chiave]\n2. [Applicazione]\n3. [Domanda finale]', notes: 'Lascia uno spazio per le domande.' }])) }
   ]
+});
+draftSyncUI = installDraftSyncUI({
+  store: draftStore,
+  product: 'presentazioni',
+  getDocumentId: () => state.documentId,
+  flushLocalSave: flushDraftSave,
+  onDocumentLoaded: (loaded) => { restorePresentationHistory(loaded); slideLaunch.close(); },
+  onStatus: (message) => { el.statusMessage.textContent = message; },
+  beforeSelector: '#exportButton'
 });
 window.addEventListener('pagehide', flushDraftSave);
 installTutorial('Studio Presentazioni', [

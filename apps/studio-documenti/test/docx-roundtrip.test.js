@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import mammoth from 'mammoth';
 import { Document, ExternalHyperlink, Paragraph, Packer, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
-import { docxExportWarning, inspectDocxRoundTrip } from '../src/renderer/src/docx-roundtrip.js';
+import { createDocxPageProperties, docxExportWarning, inspectDocxRoundTrip, readDocxPageSettings } from '../src/renderer/src/docx-roundtrip.js';
 
 test('rileva le parti DOCX che non restano editabili nella copia ricostruita', async () => {
   const document = {
@@ -39,6 +39,42 @@ test('non segnala perdite specifiche in un DOCX lineare e conferma comunque la r
   assert.deepEqual(warnings, []);
   assert.match(docxExportWarning(warnings), /non conserva integralmente/);
   assert.match(docxExportWarning(warnings), /Continuare/);
+});
+
+test('importa formato pagina, orientamento e margini DOCX standard', async () => {
+  const document = {
+    _package: { load: async () => '<w:document><w:body><w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>' }
+  };
+
+  assert.deepEqual(await readDocxPageSettings(document), {
+    pageSize: 'A4', orientation: 'landscape', margins: 'narrow', warnings: []
+  });
+  assert.deepEqual(await inspectDocxRoundTrip(document), []);
+});
+
+test('genera proprietà DOCX nel formato richiesto per pagina, orientamento e margini', () => {
+  assert.deepEqual(createDocxPageProperties('A4', 'landscape', 'narrow'), {
+    size: { width: 11906, height: 16838, orientation: 'landscape' },
+    margin: { top: 720, right: 720, bottom: 720, left: 720 }
+  });
+  assert.deepEqual(createDocxPageProperties('Letter', 'portrait', 'wide'), {
+    size: { width: 12240, height: 15840, orientation: 'portrait' },
+    margin: { top: 2160, right: 2160, bottom: 2160, left: 2160 }
+  });
+});
+
+test('segnala formato e margini DOCX personalizzati che non verranno conservati', async () => {
+  const document = {
+    _package: { load: async () => '<w:document><w:body><w:sectPr><w:pgSz w:w="15000" w:h="19000" w:orient="landscape"/><w:pgMar w:top="800" w:right="1200" w:bottom="800" w:left="1600"/></w:sectPr></w:body></w:document>' }
+  };
+  const settings = await readDocxPageSettings(document);
+  const warnings = await inspectDocxRoundTrip(document);
+
+  assert.deepEqual({ pageSize: settings.pageSize, orientation: settings.orientation, margins: settings.margins }, {
+    pageSize: null, orientation: 'landscape', margins: null
+  });
+  assert.match(warnings.join(' '), /formato pagina DOCX/);
+  assert.match(warnings.join(' '), /margini personalizzati o asimmetrici/);
 });
 
 test('importa e ricrea testo, grassetto, hyperlink e tabella in una fixture DOCX', async () => {

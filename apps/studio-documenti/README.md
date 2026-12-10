@@ -1,6 +1,6 @@
 # Studio Documenti 0.2.0
 
-Editor desktop locale per Windows e macOS. I documenti e le bozze restano sul dispositivo.
+Editor web local-first. I documenti vengono elaborati nel browser e le bozze restano nel profilo locale.
 
 ## Strumenti
 
@@ -17,18 +17,16 @@ Editor desktop locale per Windows e macOS. I documenti e le bozze restano sul di
 - Bozza automatica locale in IndexedDB, riaperta al successivo avvio anche senza connessione.
 - Salvataggio automatico locale e scorciatoie per aprire, salvare, formattare e cercare.
 
-## Avvio e pacchetti
+## Avvio web
 
 Richiede Node.js 22.12+ e pnpm 11.25+.
 
 ```powershell
-pnpm install --filter studio-documenti --no-frozen-lockfile
-pnpm --dir apps/studio-documenti dev
-pnpm --dir apps/studio-documenti dist:win
-pnpm --dir apps/studio-documenti dist:mac
+pnpm install
+pnpm --filter studio-documenti dev
 ```
 
-La build macOS va eseguita su macOS. Per una distribuzione pubblica servono firma e notarizzazione Apple e un certificato di firma Windows.
+La web app non richiede installer. L’importazione apre il selettore file del browser; l’esportazione scarica una copia sul dispositivo.
 
 ## Interoperabilità DOCX
 
@@ -42,4 +40,4 @@ La compatibilità è migliorata, ma non equivale al round-trip completo di Word.
 - [Mammoth](https://github.com/mwilliamson/mammoth.js), BSD-2-Clause, come conversione di ripiego.
 - [docx](https://github.com/dolanmiu/docx), MIT, per creare file DOCX.
 
-Le librerie sono incluse nei pacchetti desktop e le versioni sono bloccate nel `package.json` e nel lockfile. I contenuti vengono elaborati localmente; il renderer disattiva gli altChunk HTML e rimuove le URL CSS durante l’importazione.
+Le librerie sono incluse nella build web e le versioni sono bloccate nel `package.json` e nel lockfile. I contenuti vengono elaborati localmente; il renderer disattiva gli altChunk HTML e rimuove le URL CSS durante l’importazione.

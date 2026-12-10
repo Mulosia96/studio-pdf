@@ -28,11 +28,15 @@ export function normalizeAddress(address) {
 
 export const FUNCTION_NAMES_IT = Object.freeze({
   SUM: 'SOMMA', PRODUCT: 'PRODOTTO', AVERAGE: 'MEDIA', COUNT: 'CONTA.NUMERI', COUNTA: 'CONTA.VALORI', COUNTBLANK: 'CONTA.VUOTE',
-  MIN: 'MIN', MAX: 'MAX', MEDIAN: 'MEDIANA', LARGE: 'GRANDE', SMALL: 'PICCOLO', COUNTIF: 'CONTA.SE', COUNTIFS: 'CONTA.PIÙ.SE',
-  SUMIF: 'SOMMA.SE', SUMIFS: 'SOMMA.PIÙ.SE', AVERAGEIF: 'MEDIA.SE', MAXIFS: 'MAX.PIÙ.SE', MINIFS: 'MIN.PIÙ.SE', SUMPRODUCT: 'MATR.SOMMA.PRODOTTO',
+  MIN: 'MIN', MAX: 'MAX', MEDIAN: 'MEDIANA', LARGE: 'GRANDE', SMALL: 'PICCOLO', SUMSQ: 'SOMMA.Q', AVERAGEA: 'MEDIA.VALORI',
+  'STDEV.S': 'DEV.ST.C', 'STDEV.P': 'DEV.ST.P', 'VAR.S': 'VAR.C', 'VAR.P': 'VAR.P', 'RANK.EQ': 'RANGO.UG',
+  'PERCENTILE.INC': 'INC.PERCENTILE', 'QUARTILE.INC': 'INC.QUARTILE', 'MODE.SNGL': 'MODA.SNGL',
+  PMT: 'RATA', PV: 'VA', FV: 'VAL.FUT', NPER: 'NUM.RATE',
+  COUNTIF: 'CONTA.SE', COUNTIFS: 'CONTA.PIÙ.SE',
+  SUMIF: 'SOMMA.SE', SUMIFS: 'SOMMA.PIÙ.SE', AVERAGEIF: 'MEDIA.SE', AVERAGEIFS: 'MEDIA.PIÙ.SE', MAXIFS: 'MAX.PIÙ.SE', MINIFS: 'MIN.PIÙ.SE', SUMPRODUCT: 'MATR.SOMMA.PRODOTTO',
   IF: 'SE', IFERROR: 'SE.ERRORE', IFNA: 'SE.ND', AND: 'E', OR: 'O', NOT: 'NON', TRUE: 'VERO', FALSE: 'FALSO',
-  ISERROR: 'VAL.ERRORE', ISERR: 'VAL.ERR', ISNA: 'VAL.NON.DISP', ISNUMBER: 'VAL.NUMERO', ISTEXT: 'VAL.TESTO', ISLOGICAL: 'VAL.LOGICO', ISNONTEXT: 'VAL.NON.TESTO', ISEVEN: 'ISEVEN', ISODD: 'ISODD', NA: 'NON.DISP',
-  VLOOKUP: 'CERCA.VERT', HLOOKUP: 'CERCA.ORIZZ', XLOOKUP: 'CERCA.X', XMATCH: 'CONFRONTA.X', INDEX: 'INDICE', MATCH: 'CONFRONTA',
+  ISERROR: 'VAL.ERRORE', ISERR: 'VAL.ERR', ISNA: 'VAL.NON.DISP', ISNUMBER: 'VAL.NUMERO', ISTEXT: 'VAL.TESTO', ISLOGICAL: 'VAL.LOGICO', ISNONTEXT: 'VAL.NON.TESTO', ISEVEN: 'VAL.PARI', ISODD: 'VAL.DISPARI', NA: 'NON.DISP',
+  LOOKUP: 'CERCA', VLOOKUP: 'CERCA.VERT', HLOOKUP: 'CERCA.ORIZZ', XLOOKUP: 'CERCA.X', XMATCH: 'CONFRONTA.X', INDEX: 'INDICE', MATCH: 'CONFRONTA',
   LEN: 'LUNGHEZZA', LEFT: 'SINISTRA', RIGHT: 'DESTRA', MID: 'STRINGA.ESTRAI', LOWER: 'MINUSC', UPPER: 'MAIUSC', PROPER: 'MAIUSC.INIZ',
   TRIM: 'ANNULLA.SPAZI', CONCAT: 'CONCAT', CONCATENATE: 'CONCATENA', TEXTJOIN: 'TESTO.UNISCI', SUBSTITUTE: 'SOSTITUISCI', REPLACE: 'RIMPIAZZA', FIND: 'TROVA', SEARCH: 'RICERCA', EXACT: 'IDENTICO', VALUE: 'VALORE',
   ABS: 'ASS', ROUND: 'ARROTONDA', ROUNDUP: 'ARROTONDA.PER.ECC', ROUNDDOWN: 'ARROTONDA.PER.DIF', TRUNC: 'TRONCA', MOD: 'RESTO', INT: 'INT', SIGN: 'SEGNO',
@@ -67,6 +71,9 @@ function tokenize(source) {
 }
 
 const isRange = (value) => Boolean(value && typeof value === 'object' && value.__studioRange);
+const FORMULA_EMPTY_TEXT = Object.freeze({ toString: () => '' });
+const isFormulaEmptyText = (value) => value === FORMULA_EMPTY_TEXT;
+const formulaTruthy = (value) => !isFormulaEmptyText(value) && Boolean(value);
 const flatten = (values) => values.flat(Infinity).flatMap((value) => isRange(value) ? flatten(value.values) : [value]);
 
 function numberValue(value) {
@@ -93,10 +100,67 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
   try {
     const tokens = tokenize(raw.slice(1));
     let cursor = 0;
+    let functionArgumentDepth = 0;
     const peek = () => tokens[cursor];
     const eat = (value) => {
-      if (peek()?.value === value) { cursor++; return true; }
+      if (peek()?.type === 'op' && peek()?.value === value) { cursor++; return true; }
       return false;
+    };
+    const eatSeparator = () => eat(',') || eat(';');
+    const atArgumentEnd = () => peek()?.type === 'op' && [',', ';', ')'].includes(peek()?.value);
+    const skipArgument = () => {
+      let depth = 0;
+      while (cursor < tokens.length) {
+        const token = peek();
+        const value = token?.value;
+        if (token?.type === 'op' && depth === 0 && [',', ';', ')'].includes(value)) return;
+        if (token?.type === 'op' && value === '(') depth++;
+        else if (token?.type === 'op' && value === ')') depth--;
+        cursor++;
+      }
+    };
+    const parseIf = () => {
+      if (eat(')')) return '#VALUE!';
+      const condition = atArgumentEnd() ? null : comparison();
+      if (!eatSeparator()) return '#VALUE!';
+      const conditionError = typeof condition === 'string' && condition.startsWith('#');
+      if (conditionError) {
+        skipArgument();
+        if (eatSeparator()) skipArgument();
+        if (!eat(')')) return '#VALUE!';
+        return condition;
+      }
+      if (formulaTruthy(condition)) {
+        const whenTrue = atArgumentEnd() ? null : comparison();
+        if (eatSeparator()) {
+          skipArgument();
+          if (!eat(')')) return '#VALUE!';
+        } else if (!eat(')')) return '#VALUE!';
+        return whenTrue ?? true;
+      }
+      skipArgument();
+      if (eatSeparator()) {
+        const whenFalse = atArgumentEnd() ? null : comparison();
+        if (!eat(')')) return '#VALUE!';
+        return whenFalse ?? false;
+      }
+      if (!eat(')')) return '#VALUE!';
+      return false;
+    };
+    const parseIfError = (functionName) => {
+      if (eat(')')) return '#VALUE!';
+      const value = atArgumentEnd() ? null : comparison();
+      if (!eatSeparator()) return '#VALUE!';
+      const shouldCatch = typeof value === 'string' && value.startsWith('#')
+        && (functionName === 'IFERROR' || value === '#N/A');
+      if (shouldCatch) {
+        const fallback = atArgumentEnd() ? null : comparison();
+        if (!eat(')')) return '#VALUE!';
+        return fallback ?? '';
+      }
+      skipArgument();
+      if (!eat(')')) return '#VALUE!';
+      return value ?? '';
     };
     const expand = (start, end) => {
       const a = parseAddress(start), b = parseAddress(end);
@@ -107,20 +171,21 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
       const values = [];
       for (let row = top; row <= bottom; row++) {
         const current = [];
-        for (let column = left; column <= right; column++) current.push(resolve(columnName(column) + row));
+        for (let column = left; column <= right; column++) current.push(resolve(columnName(column) + row, true));
         values.push(current);
       }
       return { __studioRange: true, values, rows: bottom - top + 1, cols: right - left + 1 };
     };
-    const resolve = (address) => {
+    const resolve = (address, preserveBlank = false) => {
       if (stack.has(address)) return '#CYCLE!';
       const cell = sheet.cells?.[address];
-      if (!cell) return 0;
+      if (!cell) return preserveBlank ? '' : 0;
       const value = cell.raw ?? '';
-      if (!String(value).startsWith('=')) return value === '' ? 0 : value;
+      if (!String(value).startsWith('=')) return value === '' ? (preserveBlank ? '' : 0) : value;
       const next = new Set(stack);
       next.add(address);
-      return evaluateFormula(value, sheet, next);
+      const result = evaluateFormula(value, sheet, next);
+      return preserveBlank && result === '' ? FORMULA_EMPTY_TEXT : result;
     };
     const primary = () => {
       if (eat('(')) {
@@ -131,7 +196,8 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
       const token = peek();
       if (!token) throw new Error('#VALUE!');
       cursor++;
-      if (token.type === 'number' || token.type === 'string') return token.value;
+      if (token.type === 'number') return token.value;
+      if (token.type === 'string') return token.value === '' && functionArgumentDepth > 0 ? FORMULA_EMPTY_TEXT : token.value;
       if (token.type === 'cell') {
         if (eat(':')) {
           const end = peek();
@@ -139,7 +205,7 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
           cursor++;
           return expand(token.value, end.value);
         }
-        return resolve(token.value);
+        return resolve(token.value, functionArgumentDepth > 0);
       }
       if (token.type === 'name') {
         if (['TRUE', 'FALSE', 'VERO', 'FALSO'].includes(token.value)) {
@@ -147,17 +213,25 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
           return token.value === 'TRUE' || token.value === 'VERO';
         }
         if (!eat('(')) throw new Error('#NAME?');
-        const args = [];
-        if (!eat(')')) {
-          while (true) {
-            if (peek()?.value === ',' || peek()?.value === ';') args.push(null);
-            else args.push(comparison());
-            if (eat(')')) break;
-            if (!eat(',') && !eat(';')) throw new Error('#VALUE!');
-            if (eat(')')) { args.push(null); break; }
+        const functionName = canonicalFunctionName(token.value);
+        functionArgumentDepth += 1;
+        try {
+          if (functionName === 'IF') return parseIf();
+          if (functionName === 'IFERROR' || functionName === 'IFNA') return parseIfError(functionName);
+          const args = [];
+          if (!eat(')')) {
+            while (true) {
+              if (peek()?.type === 'op' && [',', ';'].includes(peek()?.value)) args.push(null);
+              else args.push(comparison());
+              if (eat(')')) break;
+              if (!eat(',') && !eat(';')) throw new Error('#VALUE!');
+              if (eat(')')) { args.push(null); break; }
+            }
           }
+          return callFunction(token.value, args);
+        } finally {
+          functionArgumentDepth -= 1;
         }
-        return callFunction(token.value, args);
       }
       throw new Error('#VALUE!');
     };
@@ -173,7 +247,7 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
     };
     const multiply = () => {
       let value = power();
-      while (peek()?.value === '*' || peek()?.value === '/') {
+      while (peek()?.type === 'op' && (peek()?.value === '*' || peek()?.value === '/')) {
         const operator = tokens[cursor++].value;
         const right = numberValue(power());
         const left = numberValue(value);
@@ -183,7 +257,7 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
     };
     const add = () => {
       let value = multiply();
-      while (peek()?.value === '+' || peek()?.value === '-') {
+      while (peek()?.type === 'op' && (peek()?.value === '+' || peek()?.value === '-')) {
         const operator = tokens[cursor++].value;
         const right = numberValue(multiply()), left = numberValue(value);
         value = operator === '+' ? left + right : left - right;
@@ -197,7 +271,7 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
     };
     const comparison = () => {
       let value = concat();
-      while (['=', '<>', '<', '>', '<=', '>='].includes(peek()?.value)) {
+      while (peek()?.type === 'op' && ['=', '<>', '<', '>', '<=', '>='].includes(peek()?.value)) {
         const operator = tokens[cursor++].value;
         value = compare(value, concat(), operator);
       }
@@ -205,6 +279,7 @@ export function evaluateFormula(raw, sheet, stack = new Set()) {
     };
     const result = comparison();
     if (cursor !== tokens.length) return '#VALUE!';
+    if (isFormulaEmptyText(result)) return '';
     if (typeof result === 'number' && !Number.isFinite(result)) return '#NUM!';
     return result;
   } catch (error) {
@@ -216,15 +291,20 @@ function callFunction(name, args) {
   name = canonicalFunctionName(name);
   const values = flatten(args);
   const error = values.find((value) => typeof value === 'string' && value.startsWith('#'));
-  const errorAwareFunctions = new Set(['IFERROR', 'IFNA', 'ISERROR', 'ISERR', 'ISNA', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL', 'ISNONTEXT', 'ISEVEN', 'ISODD']);
+  const errorAwareFunctions = new Set(['IFERROR', 'IFNA', 'ISERROR', 'ISERR', 'ISNA', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL', 'ISNONTEXT', 'COUNT', 'COUNTA', 'COUNTBLANK']);
   if (error && !errorAwareFunctions.has(name)) return error;
-  const numbers = values.map(numberValue).filter(Number.isFinite);
+  const numbers = values.filter((value) => value !== '' && value != null && !isFormulaEmptyText(value)).map(numberValue).filter(Number.isFinite);
   const range = args[0];
-  const matrix = isRange(range) ? range.values : Array.isArray(range) ? range : null;
+  const matrix = isRange(range) ? range.values : Array.isArray(range)
+    ? (Array.isArray(range[0]) ? range : [range])
+    : null;
   const criterionMatches = (value, criterion) => {
     const expression = String(criterion ?? '');
     const match = /^(>=|<=|<>|>|<|=)(.*)$/.exec(expression);
-    if (!match) return String(value ?? '').toLocaleLowerCase() === expression.toLocaleLowerCase();
+    if (!match) {
+      if (/[*?~]/.test(expression)) return wildcardMatch(value, expression);
+      return String(value ?? '').toLocaleLowerCase() === expression.toLocaleLowerCase();
+    }
     const right = numberValue(match[2]);
     const left = numberValue(value);
     if (!Number.isFinite(left) || !Number.isFinite(right)) return ({ '=': String(value) === match[2], '<>': String(value) !== match[2] })[match[1]] || false;
@@ -269,46 +349,156 @@ function callFunction(name, args) {
     }
     return bestIndex;
   };
+  const statisticValues = (value) => flatten([value]).map(numberValue).filter(Number.isFinite);
+  const percentileInclusive = (source, percentile) => {
+    const sorted = [...source].sort((a, b) => a - b);
+    if (!sorted.length || !Number.isFinite(percentile) || percentile < 0 || percentile > 1) return '#NUM!';
+    const position = (sorted.length - 1) * percentile;
+    const lower = Math.floor(position), upper = Math.ceil(position);
+    return sorted[lower] + (sorted[upper] - sorted[lower]) * (position - lower);
+  };
+  const annuity = () => {
+    const rate = numeric(0, NaN), periods = numeric(1, NaN), type = numeric(4, 0);
+    if (!Number.isFinite(rate) || !Number.isFinite(periods) || periods <= 0 || rate <= -1 || ![0, 1].includes(type)) return null;
+    return { rate, periods, type, growth: (1 + rate) ** periods, paymentFactor: 1 + rate * type };
+  };
   const dateSerial = (date) => (date.getTime() - Date.UTC(1899, 11, 30)) / 86400000;
   const numeric = (index, fallback = 0) => numberValue(args[index] ?? fallback);
+  const roundAtDigits = (rawValue, rawDigits, mode) => {
+    const value = numberValue(rawValue), digitsValue = numberValue(rawDigits ?? 0);
+    if (!Number.isFinite(value) || !Number.isFinite(digitsValue)) return '#NUM!';
+    const digits = Math.trunc(digitsValue);
+    if (digits > 308 || digits < -308) return '#NUM!';
+    const scale = 10 ** digits;
+    const scaled = Math.abs(value) * Math.abs(scale);
+    if (!Number.isFinite(scale) || scale === 0 || !Number.isFinite(scaled)) return '#NUM!';
+    const tolerance = Number.EPSILON * Math.max(1, scaled) * 2;
+    const rounded = mode === 'nearest'
+      ? Math.floor(scaled + 0.5 + tolerance)
+      : mode === 'up'
+        ? Math.ceil(scaled - tolerance)
+        : Math.floor(scaled + tolerance);
+    const result = Math.sign(value) * (rounded / Math.abs(scale));
+    return Number.isFinite(result) ? result : '#NUM!';
+  };
   switch (name) {
     case 'SUM': return numbers.reduce((sum, value) => sum + value, 0);
     case 'AVERAGE': return numbers.length ? numbers.reduce((sum, value) => sum + value, 0) / numbers.length : '#DIV/0!';
-    case 'COUNT': return values.filter((value) => value !== '' && Number.isFinite(numberValue(value))).length;
+    case 'COUNT': return values.filter((value) => value !== '' && !isFormulaEmptyText(value) && Number.isFinite(numberValue(value))).length;
     case 'COUNTA': return values.filter((value) => value !== '' && value != null).length;
-    case 'COUNTBLANK': return flatten([args[0]]).filter((value) => value === '' || value == null).length;
+    case 'COUNTBLANK': return flatten([args[0]]).filter((value) => value === '' || value == null || isFormulaEmptyText(value)).length;
+    case 'AVERAGEA': {
+      const entries = flatten(args);
+      if (!entries.length) return '#DIV/0!';
+      const total = entries.reduce((sum, value) => sum + (typeof value === 'boolean' ? Number(value) : numberValue(value) || 0), 0);
+      return total / entries.length;
+    }
     case 'MIN': return numbers.length ? Math.min(...numbers) : 0;
     case 'MAX': return numbers.length ? Math.max(...numbers) : 0;
     case 'MEDIAN': { const sorted = numbers.sort((a, b) => a - b); const middle = Math.floor(sorted.length / 2); return sorted.length ? (sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2) : '#NUM!'; }
     case 'LARGE': { const sorted = [...numbers].sort((a, b) => b - a); return sorted[numeric(1, 1) - 1] ?? '#NUM!'; }
     case 'SMALL': { const sorted = [...numbers].sort((a, b) => a - b); return sorted[numeric(1, 1) - 1] ?? '#NUM!'; }
+    case 'SUMSQ': return numbers.reduce((sum, value) => sum + value * value, 0);
+    case 'STDEV.S': case 'STDEV.P': case 'VAR.S': case 'VAR.P': {
+      const source = statisticValues(args[0]);
+      const sample = name.endsWith('.S');
+      if (source.length < (sample ? 2 : 1)) return '#DIV/0!';
+      const average = source.reduce((sum, value) => sum + value, 0) / source.length;
+      const variance = source.reduce((sum, value) => sum + (value - average) ** 2, 0) / (source.length - (sample ? 1 : 0));
+      return name.startsWith('STDEV') ? Math.sqrt(variance) : variance;
+    }
+    case 'RANK.EQ': {
+      const target = numberValue(args[0]), source = statisticValues(args[1]);
+      if (!Number.isFinite(target) || !source.length) return '#N/A';
+      const ascending = numberValue(args[2] ?? 0) !== 0;
+      return 1 + source.filter((value) => ascending ? value < target : value > target).length;
+    }
+    case 'PERCENTILE.INC': return percentileInclusive(statisticValues(args[0]), numeric(1, NaN));
+    case 'QUARTILE.INC': {
+      const quartile = numeric(1, NaN);
+      return Number.isInteger(quartile) && quartile >= 0 && quartile <= 4
+        ? percentileInclusive(statisticValues(args[0]), quartile / 4)
+        : '#NUM!';
+    }
+    case 'MODE.SNGL': {
+      const counts = new Map();
+      let mode = null, maxCount = 1;
+      for (const value of statisticValues(args[0])) {
+        const count = (counts.get(value) || 0) + 1;
+        counts.set(value, count);
+        if (count > maxCount) { mode = value; maxCount = count; }
+      }
+      return mode ?? '#N/A';
+    }
+    case 'PMT': {
+      const terms = annuity(), present = numeric(2, NaN), future = numeric(3, 0);
+      if (!terms || !Number.isFinite(present) || !Number.isFinite(future)) return '#NUM!';
+      if (terms.rate === 0) return -(present + future) / terms.periods;
+      const denominator = terms.paymentFactor * (terms.growth - 1);
+      return denominator === 0 ? '#NUM!' : -(present * terms.growth + future) * terms.rate / denominator;
+    }
+    case 'PV': {
+      const terms = annuity(), payment = numeric(2, NaN), future = numeric(3, 0);
+      if (!terms || !Number.isFinite(payment) || !Number.isFinite(future)) return '#NUM!';
+      if (terms.rate === 0) return -(payment * terms.periods + future);
+      return -(payment * terms.paymentFactor * (terms.growth - 1) / terms.rate + future) / terms.growth;
+    }
+    case 'FV': {
+      const terms = annuity(), payment = numeric(2, NaN), present = numeric(3, 0);
+      if (!terms || !Number.isFinite(payment) || !Number.isFinite(present)) return '#NUM!';
+      if (terms.rate === 0) return -(present + payment * terms.periods);
+      return -(present * terms.growth + payment * terms.paymentFactor * (terms.growth - 1) / terms.rate);
+    }
+    case 'NPER': {
+      const rate = numeric(0, NaN), payment = numeric(1, NaN), present = numeric(2, NaN), future = numeric(3, 0), type = numeric(4, 0);
+      if (![rate, payment, present, future].every(Number.isFinite) || rate <= -1 || ![0, 1].includes(type)) return '#NUM!';
+      if (rate === 0) return payment === 0 ? '#NUM!' : -(present + future) / payment;
+      const paymentFactor = 1 + rate * type;
+      const numerator = payment * paymentFactor - future * rate;
+      const denominator = present * rate + payment * paymentFactor;
+      const ratio = numerator / denominator;
+      return Number.isFinite(ratio) && ratio > 0 ? Math.log(ratio) / Math.log(1 + rate) : '#NUM!';
+    }
     case 'AVERAGEIF': { const criteria = flatten([args[0]]), matched = criteria.map((value, index) => criterionMatches(value, args[1]) ? numberValue(flatten([args[2] ?? args[0]])[index]) : NaN).filter(Number.isFinite); return matched.length ? matched.reduce((sum, value) => sum + value, 0) / matched.length : '#DIV/0!'; }
-    case 'SUMIFS': case 'COUNTIFS': {
-      const base = flatten([name === 'SUMIFS' ? args[0] : null]);
+    case 'SUMIFS': case 'COUNTIFS': case 'AVERAGEIFS': {
+      const hasTarget = name !== 'COUNTIFS';
+      const target = hasTarget ? args[0] : null;
+      const criteriaStart = hasTarget ? 1 : 0;
+      if (args.length < criteriaStart + 2 || (args.length - criteriaStart) % 2 !== 0) return '#VALUE!';
       const ranges = [];
-      for (let index = name === 'SUMIFS' ? 1 : 0; index + 1 < args.length; index += 2) ranges.push({ values: flatten([args[index]]), criterion: args[index + 1] });
-      const length = name === 'SUMIFS' ? base.length : Math.min(...ranges.map((range) => range.values.length));
+      for (let index = criteriaStart; index + 1 < args.length; index += 2) {
+        ranges.push({ source: args[index], values: flatten([args[index]]), criterion: args[index + 1] });
+      }
       if (!ranges.length) return '#VALUE!';
+      const shape = (value) => isRange(value) ? `${value.rows}x${value.cols}` : '1x1';
+      const expectedShape = hasTarget ? shape(target) : shape(ranges[0].source);
+      if (ranges.some((range) => shape(range.source) !== expectedShape)) return '#VALUE!';
+      const values = hasTarget ? flatten([target]) : [];
+      if (hasTarget && values.length !== ranges[0].values.length) return '#VALUE!';
+      const length = hasTarget ? values.length : ranges[0].values.length;
       const matches = Array.from({ length }, (_, index) => ranges.every((range) => criterionMatches(range.values[index], range.criterion)) ? index : -1).filter((index) => index >= 0);
-      return name === 'COUNTIFS' ? matches.length : matches.reduce((sum, index) => sum + numberValue(base[index]), 0);
+      if (name === 'COUNTIFS') return matches.length;
+      const numericMatches = matches.map((index) => numberValue(values[index])).filter(Number.isFinite);
+      if (name === 'AVERAGEIFS') return numericMatches.length ? numericMatches.reduce((sum, value) => sum + value, 0) / numericMatches.length : '#DIV/0!';
+      return numericMatches.reduce((sum, value) => sum + value, 0);
     }
     case 'MAXIFS': case 'MINIFS': {
-      const target = flatten([args[0]]), ranges = [];
-      for (let index = 1; index + 1 < args.length; index += 2) ranges.push({ values: flatten([args[index]]), criterion: args[index + 1] });
+      if (args.length < 3 || (args.length - 1) % 2 !== 0) return '#VALUE!';
+      const targetRange = args[0], target = flatten([targetRange]), ranges = [];
+      for (let index = 1; index + 1 < args.length; index += 2) ranges.push({ source: args[index], values: flatten([args[index]]), criterion: args[index + 1] });
+      const shape = (value) => isRange(value) ? `${value.rows}x${value.cols}` : '1x1';
+      if (ranges.some((range) => shape(range.source) !== shape(targetRange))) return '#VALUE!';
       const matched = target.filter((_value, index) => ranges.every((range) => criterionMatches(range.values[index], range.criterion))).map(numberValue).filter(Number.isFinite);
       return matched.length ? (name === 'MAXIFS' ? Math.max(...matched) : Math.min(...matched)) : 0;
     }
     case 'ABS': return Math.abs(numberValue(args[0]));
-    case 'ROUND': {
-      const scale = 10 ** Math.max(0, Math.min(10, numberValue(args[1] ?? 0)));
-      return Math.round(numberValue(args[0]) * scale) / scale;
-    }
-    case 'ROUNDUP': { const scale = 10 ** Math.max(0, Math.min(10, numeric(1))); return Math.sign(numeric(0)) * Math.ceil(Math.abs(numeric(0)) * scale) / scale; }
-    case 'ROUNDDOWN': { const scale = 10 ** Math.max(0, Math.min(10, numeric(1))); return Math.sign(numeric(0)) * Math.floor(Math.abs(numeric(0)) * scale) / scale; }
+    case 'ROUND': return roundAtDigits(args[0], args[1], 'nearest');
+    case 'ROUNDUP': return roundAtDigits(args[0], args[1], 'up');
+    case 'ROUNDDOWN': return roundAtDigits(args[0], args[1], 'down');
     case 'PRODUCT': return numbers.reduce((product, value) => product * value, 1);
     case 'MOD': return numeric(1) === 0 ? '#DIV/0!' : numeric(0) % numeric(1);
     case 'INT': return Math.floor(numeric(0));
-    case 'TRUNC': { const factor = 10 ** Math.max(0, Math.min(10, numeric(1))); return Math.trunc(numeric(0) * factor) / factor; }
+    case 'TRUNC': return roundAtDigits(args[0], args[1], 'truncate');
     case 'SIGN': return Math.sign(numeric(0));
     case 'CEILING': return numeric(1) === 0 ? 0 : Math.ceil(numeric(0) / numeric(1)) * numeric(1);
     case 'FLOOR': return numeric(1) === 0 ? 0 : Math.floor(numeric(0) / numeric(1)) * numeric(1);
@@ -329,36 +519,84 @@ function callFunction(name, args) {
     case 'ATAN2': return Math.atan2(numeric(0), numeric(1));
     case 'RADIANS': return numeric(0) * Math.PI / 180;
     case 'DEGREES': return numeric(0) * 180 / Math.PI;
-    case 'SUMPRODUCT': { const arrays = args.map((arg) => flatten([arg])); if (!arrays.length) return 0; const length = Math.min(...arrays.map((array) => array.length)); return Array.from({ length }, (_, index) => arrays.reduce((product, array) => product * numberValue(array[index]), 1)).reduce((sum, value) => sum + value, 0); }
+    case 'SUMPRODUCT': {
+      if (!args.length || args.length > 255) return '#VALUE!';
+      const shapeOf = (value) => {
+        if (isRange(value)) return [value.rows, value.cols];
+        if (!Array.isArray(value)) return [1, 1];
+        const nested = Array.isArray(value[0]);
+        const rows = nested ? value.length : 1;
+        const cols = nested ? (value[0]?.length || 0) : value.length;
+        if (nested && value.some((row) => !Array.isArray(row) || row.length !== cols)) return null;
+        return [rows, cols];
+      };
+      const shapes = args.map(shapeOf);
+      if (shapes.some((shape) => !shape || !Number.isInteger(shape[0]) || !Number.isInteger(shape[1]) || shape[0] < 1 || shape[1] < 1)) return '#VALUE!';
+      if (shapes.some(([rows, cols]) => rows !== shapes[0][0] || cols !== shapes[0][1])) return '#VALUE!';
+      const arrays = args.map((arg) => flatten([arg]));
+      const length = shapes[0][0] * shapes[0][1];
+      if (arrays.some((array) => array.length !== length)) return '#VALUE!';
+      return Array.from({ length }, (_value, index) => arrays.reduce((product, array) => {
+        const numericValue = numberValue(array[index]);
+        return product * (Number.isFinite(numericValue) ? numericValue : 0);
+      }, 1)).reduce((sum, value) => sum + value, 0);
+    }
     case 'PI': return Math.PI;
-    case 'AND': return args.every(Boolean);
-    case 'OR': return args.some(Boolean);
-    case 'NOT': return !args[0];
+    case 'AND': return args.every(formulaTruthy);
+    case 'OR': return args.some(formulaTruthy);
+    case 'NOT': return !formulaTruthy(args[0]);
     case 'IFERROR': return typeof args[0] === 'string' && args[0].startsWith('#') ? args[1] ?? '' : args[0];
     case 'IFNA': return args[0] === '#N/A' ? args[1] ?? '' : args[0];
     case 'ISERROR': return typeof args[0] === 'string' && args[0].startsWith('#');
     case 'ISERR': return typeof args[0] === 'string' && args[0].startsWith('#') && args[0] !== '#N/A';
     case 'ISNA': return args[0] === '#N/A';
     case 'ISNUMBER': return typeof args[0] === 'number' && Number.isFinite(args[0]);
-    case 'ISTEXT': return typeof args[0] === 'string' && !args[0].startsWith('#');
+    case 'ISTEXT': return isFormulaEmptyText(args[0]) || typeof args[0] === 'string' && !args[0].startsWith('#');
     case 'ISLOGICAL': return typeof args[0] === 'boolean';
-    case 'ISNONTEXT': return !(typeof args[0] === 'string' && !args[0].startsWith('#'));
-    case 'ISEVEN': return Number.isFinite(numberValue(args[0])) && Math.trunc(numberValue(args[0])) % 2 === 0;
-    case 'ISODD': return Number.isFinite(numberValue(args[0])) && Math.abs(Math.trunc(numberValue(args[0])) % 2) === 1;
+    case 'ISNONTEXT': return !(isFormulaEmptyText(args[0]) || typeof args[0] === 'string' && !args[0].startsWith('#'));
+    case 'ISEVEN': case 'ISODD': {
+      const value = numberValue(args[0]);
+      if (!Number.isFinite(value)) return '#VALUE!';
+      const integer = Math.trunc(value);
+      return name === 'ISEVEN' ? integer % 2 === 0 : Math.abs(integer % 2) === 1;
+    }
     case 'NA': return '#N/A';
     case 'COUNTIF': return flatten([args[0]]).filter((value) => criterionMatches(value, args[1])).length;
     case 'SUMIF': return flatten([args[0]]).reduce((sum, value, index) => criterionMatches(value, args[1]) ? sum + numberValue(flatten([args[2] ?? args[0]])[index]) : sum, 0);
     case 'VLOOKUP': {
-      if (!matrix) return '#VALUE!';
-      const row = matrix.find((entry) => criterionMatches(entry[0], args[1]));
-      const index = Math.max(1, numeric(2, 1)) - 1;
-      return row?.[index] ?? (args[3] === false ? '#N/A' : '');
+      const table = isRange(args[1]) ? args[1].values : Array.isArray(args[1]) ? args[1] : null;
+      const column = numeric(2, NaN);
+      if (!table?.length || !Number.isInteger(column) || column < 1) return '#VALUE!';
+      if (column > Math.max(...table.map((row) => row.length))) return '#REF!';
+      const approximate = args[3] == null || !(args[3] === false || args[3] === 0);
+      let rowIndex = -1;
+      for (let index = 0; index < table.length; index += 1) {
+        const order = lookupCompare(table[index]?.[0], args[0]);
+        const matches = typeof args[0] === 'string' && /[*?~]/.test(args[0])
+          ? wildcardMatch(table[index]?.[0], args[0])
+          : order === 0;
+        if (matches) { rowIndex = index; break; }
+        if (approximate && order < 0 && (rowIndex < 0 || lookupCompare(table[index]?.[0], table[rowIndex]?.[0]) > 0)) rowIndex = index;
+      }
+      return rowIndex < 0 ? '#N/A' : table[rowIndex]?.[column - 1] ?? '#N/A';
     }
     case 'HLOOKUP': {
-      if (!matrix) return '#VALUE!';
-      const col = matrix[0]?.findIndex((value) => criterionMatches(value, args[1])) ?? -1;
-      const index = Math.max(1, numeric(2, 1)) - 1;
-      return col < 0 ? (args[3] === false ? '#N/A' : '') : matrix[index]?.[col] ?? '#REF!';
+      const table = isRange(args[1]) ? args[1].values : Array.isArray(args[1]) ? args[1] : null;
+      const row = numeric(2, NaN);
+      if (!table?.length || !Number.isInteger(row) || row < 1) return '#VALUE!';
+      if (row > table.length) return '#REF!';
+      const header = table[0] || [];
+      const approximate = args[3] == null || !(args[3] === false || args[3] === 0);
+      let column = -1;
+      for (let index = 0; index < header.length; index += 1) {
+        const order = lookupCompare(header[index], args[0]);
+        const matches = typeof args[0] === 'string' && /[*?~]/.test(args[0])
+          ? wildcardMatch(header[index], args[0])
+          : order === 0;
+        if (matches) { column = index; break; }
+        if (approximate && order < 0 && (column < 0 || lookupCompare(header[index], header[column]) > 0)) column = index;
+      }
+      return column < 0 ? '#N/A' : table[row - 1]?.[column] ?? '#N/A';
     }
     case 'XLOOKUP': {
       const lookup = lookupValues(args[1]), returned = lookupValues(args[2]);
@@ -375,24 +613,113 @@ function callFunction(name, args) {
     }
     case 'INDEX': {
       if (!matrix) return '#VALUE!';
-      return matrix[Math.max(1, numeric(1, 1)) - 1]?.[Math.max(1, numeric(2, 1)) - 1] ?? '#REF!';
+      const row = numeric(1, 1), column = numeric(2, 1);
+      // Zero selects an entire row or column in Excel; this scalar evaluator
+      // cannot spill arrays, so it reports an error instead of returning a false scalar.
+      if (!Number.isInteger(row) || !Number.isInteger(column) || row < 1 || column < 1) return '#VALUE!';
+      if (row > matrix.length || column > (matrix[row - 1]?.length || 0)) return '#REF!';
+      return matrix[row - 1][column - 1] ?? 0;
     }
-    case 'MATCH': return flatten([args[1]]).findIndex((value) => criterionMatches(value, args[0])) + 1 || '#N/A';
-    case 'LEN': return String(args[0] ?? '').length;
-    case 'LEFT': return String(args[0] ?? '').slice(0, Math.max(0, numeric(1, 1)));
-    case 'RIGHT': return String(args[0] ?? '').slice(-Math.max(0, numeric(1, 1)));
-    case 'MID': return String(args[0] ?? '').slice(Math.max(0, numeric(1, 1) - 1), Math.max(0, numeric(1, 1) - 1) + Math.max(0, numeric(2)));
+    case 'MATCH': {
+      const lookup = lookupValues(args[1]);
+      if (!lookup.length) return '#N/A';
+      const matchType = numeric(2, 1);
+      if (![0, 1, -1].includes(matchType)) return '#VALUE!';
+      let index = -1;
+      if (matchType === 0) {
+        index = lookup.findIndex((value) => typeof args[0] === 'string' && /[*?~]/.test(args[0])
+          ? wildcardMatch(value, args[0])
+          : lookupCompare(value, args[0]) === 0);
+      } else {
+        for (let current = 0; current < lookup.length; current += 1) {
+          const order = lookupCompare(lookup[current], args[0]);
+          const qualifies = matchType === 1 ? order <= 0 : order >= 0;
+          if (!qualifies) continue;
+          if (index < 0 || (matchType === 1
+            ? lookupCompare(lookup[current], lookup[index]) > 0
+            : lookupCompare(lookup[current], lookup[index]) < 0)) index = current;
+        }
+      }
+      return index < 0 ? '#N/A' : index + 1;
+    }
+    case 'LOOKUP': {
+      const sourceRange = args[1];
+      const resultRange = args[2];
+      if (isRange(sourceRange) && sourceRange.rows > 1 && sourceRange.cols > 1) return '#VALUE!';
+      if (isRange(resultRange) && resultRange.rows > 1 && resultRange.cols > 1) return '#VALUE!';
+      const lookup = lookupValues(sourceRange);
+      const result = resultRange == null ? lookup : lookupValues(resultRange);
+      if (!lookup.length || result.length !== lookup.length) return '#N/A';
+      let index = -1;
+      for (let current = 0; current < lookup.length; current += 1) {
+        if (lookupCompare(lookup[current], args[0]) <= 0) index = current;
+      }
+      return index < 0 ? '#N/A' : result[index] ?? '#N/A';
+    }
+    case 'LEN': return Array.from(String(args[0] ?? '')).length;
+    case 'LEFT': {
+      const count = numeric(1, 1);
+      if (!Number.isFinite(count) || count < 0) return '#VALUE!';
+      return Array.from(String(args[0] ?? '')).slice(0, Math.trunc(count)).join('');
+    }
+    case 'RIGHT': {
+      const count = numeric(1, 1);
+      if (!Number.isFinite(count) || count < 0) return '#VALUE!';
+      const text = Array.from(String(args[0] ?? ''));
+      const length = Math.trunc(count);
+      return text.slice(length === 0 ? text.length : -length).join('');
+    }
+    case 'MID': {
+      const text = Array.from(String(args[0] ?? ''));
+      const start = numeric(1, NaN), count = numeric(2, NaN);
+      if (!Number.isFinite(start) || !Number.isFinite(count) || start < 1 || count < 0) return '#VALUE!';
+      return text.slice(Math.trunc(start) - 1, Math.trunc(start) - 1 + Math.trunc(count)).join('');
+    }
     case 'LOWER': return String(args[0] ?? '').toLocaleLowerCase();
     case 'UPPER': return String(args[0] ?? '').toLocaleUpperCase();
     case 'PROPER': return String(args[0] ?? '').toLocaleLowerCase().replace(/(^|\s)(\p{L})/gu, (_all, space, letter) => space + letter.toLocaleUpperCase());
-    case 'TRIM': return String(args[0] ?? '').trim().replace(/\s+/g, ' ');
-    case 'CONCATENATE': return flatten(args).join('');
-    case 'SUBSTITUTE': return String(args[0] ?? '').split(String(args[1] ?? '')).join(String(args[2] ?? ''));
-    case 'REPLACE': { const text = String(args[0] ?? ''); const start = Math.max(0, numeric(1, 1) - 1); return text.slice(0, start) + String(args[3] ?? '').slice(0, Math.max(0, numeric(2))) + text.slice(start + Math.max(0, numeric(2))); }
-    case 'FIND': case 'SEARCH': { const haystack = String(args[1] ?? ''), needle = String(args[0] ?? ''); const source = name === 'SEARCH' ? haystack.toLocaleLowerCase() : haystack; const query = name === 'SEARCH' ? needle.toLocaleLowerCase() : needle; const index = source.indexOf(query, Math.max(0, numeric(2, 1) - 1)); return index < 0 ? '#VALUE!' : index + 1; }
+    case 'TRIM': return String(args[0] ?? '').replace(/ +/g, ' ').replace(/^ | $/g, '');
+    case 'SUBSTITUTE': {
+      const text = String(args[0] ?? ''), oldText = String(args[1] ?? ''), newText = String(args[2] ?? '');
+      if (!oldText) return text;
+      if (args[3] == null) return text.split(oldText).join(newText);
+      const occurrence = numeric(3, NaN);
+      if (!Number.isFinite(occurrence) || occurrence < 1) return '#VALUE!';
+      const targetOccurrence = Math.trunc(occurrence);
+      if (targetOccurrence < 1) return '#VALUE!';
+      let from = 0;
+      for (let current = 1; current <= targetOccurrence; current++) {
+        const index = text.indexOf(oldText, from);
+        if (index < 0) return text;
+        if (current === targetOccurrence) return text.slice(0, index) + newText + text.slice(index + oldText.length);
+        from = index + oldText.length;
+      }
+      return text;
+    }
+    case 'REPLACE': {
+      const text = Array.from(String(args[0] ?? ''));
+      const start = numeric(1, NaN), count = numeric(2, NaN);
+      if (!Number.isFinite(start) || !Number.isFinite(count) || start < 1 || count < 0) return '#VALUE!';
+      const position = Math.trunc(start) - 1;
+      return text.slice(0, position).join('') + Array.from(String(args[3] ?? '')).join('') + text.slice(position + Math.trunc(count)).join('');
+    }
+    case 'FIND': case 'SEARCH': {
+      const haystack = String(args[1] ?? ''), needle = String(args[0] ?? ''), start = numeric(2, 1);
+      if (!Number.isFinite(start) || start < 1) return '#VALUE!';
+      const source = name === 'SEARCH' ? haystack.toLocaleLowerCase() : haystack;
+      const query = name === 'SEARCH' ? needle.toLocaleLowerCase() : needle;
+      const index = source.indexOf(query, Math.trunc(start) - 1);
+      return index < 0 ? '#VALUE!' : index + 1;
+    }
     case 'EXACT': return String(args[0] ?? '') === String(args[1] ?? '');
     case 'VALUE': { const parsed = Number(String(args[0] ?? '').replace(',', '.')); return Number.isFinite(parsed) ? parsed : '#VALUE!'; }
-    case 'TEXTJOIN': { const delimiter = String(args[0] ?? ''); const ignoreEmpty = Boolean(args[1]); const joined = flatten(args.slice(2)).filter((value) => !ignoreEmpty || value !== '').map((value) => String(value ?? '')); return joined.join(delimiter); }
+    case 'TEXTJOIN': {
+      if (args.length < 3) return '#VALUE!';
+      const delimiter = String(args[0] ?? ''), ignoreEmpty = Boolean(args[1]);
+      const joined = flatten(args.slice(2)).filter((value) => !ignoreEmpty || value !== '' && value != null && !isFormulaEmptyText(value)).map((value) => String(value ?? ''));
+      const result = joined.join(delimiter);
+      return Array.from(result).length > 32767 ? '#VALUE!' : result;
+    }
     case 'TODAY': return Math.floor(dateSerial(new Date()));
     case 'NOW': return dateSerial(new Date());
     case 'DATE': return dateSerial(new Date(Date.UTC(numeric(0), numeric(1) - 1, numeric(2))));
@@ -404,7 +731,10 @@ function callFunction(name, args) {
     case 'TIME': return (numeric(0) * 3600 + numeric(1) * 60 + numeric(2)) / 86400;
     case 'TIMEVALUE': { const match = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(args[0] ?? '')); return match ? (Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3] || 0)) / 86400 : '#VALUE!'; }
     case 'IF': return args[0] ? args[1] ?? true : args[2] ?? false;
-    case 'CONCAT': return values.join('');
+    case 'CONCAT': case 'CONCATENATE': {
+      const result = values.map((value) => String(value ?? '')).join('');
+      return Array.from(result).length > 32767 ? '#VALUE!' : result;
+    }
     default: return '#NAME?';
   }
 }

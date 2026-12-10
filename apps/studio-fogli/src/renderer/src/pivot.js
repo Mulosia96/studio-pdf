@@ -9,12 +9,13 @@ function columnName(number) {
 const aggregationLabels = {
   sum: 'Somma',
   count: 'Conteggio',
+  countUnique: 'Valori univoci',
   average: 'Media',
   min: 'Minimo',
   max: 'Massimo'
 };
 
-export function buildPivotCells({ range, rowColumn, columnColumn = 0, valueColumn, aggregation = 'sum', readValue }) {
+export function buildPivotCells({ range, rowColumn, columnColumn = 0, valueColumn, filterColumn = 0, filterValue, aggregation = 'sum', readValue }) {
   if (!range || typeof readValue !== 'function' || !rowColumn || !valueColumn) {
     return { cells: {}, rows: 0, cols: 0, hasData: false };
   }
@@ -22,10 +23,12 @@ export function buildPivotCells({ range, rowColumn, columnColumn = 0, valueColum
   const rowHeader = header(rowColumn), valueHeader = header(valueColumn);
   const columnHeader = columnColumn ? header(columnColumn) : '';
   const groups = new Map(), columnKeys = new Set();
+  const filterActive = Boolean(filterColumn) && filterValue !== undefined && filterValue !== null;
   for (let row = range.top + 1; row <= range.bottom; row += 1) {
     const rowValue = readValue(rowColumn, row);
     const colValue = columnColumn ? readValue(columnColumn, row) : '';
     const value = readValue(valueColumn, row);
+    if (filterActive && String(readValue(filterColumn, row) ?? '').trim() !== String(filterValue).trim()) continue;
     const rowKey = String(rowValue ?? '').trim() || '(vuoto)';
     const colKey = String(colValue ?? '').trim() || '(vuoto)';
     if ([rowValue, colValue, value].every((item) => item == null || String(item).trim() === '')) continue;
@@ -39,6 +42,7 @@ export function buildPivotCells({ range, rowColumn, columnColumn = 0, valueColum
   const aggregate = (values) => {
     const items = (values || []).filter((value) => value != null && String(value).trim() !== '');
     if (aggregation === 'count') return items.length;
+    if (aggregation === 'countUnique') return new Set(items.map((value) => String(value).trim())).size;
     const numbers = items.map((value) => typeof value === 'number' ? value : Number(String(value).replace(',', '.'))).filter(Number.isFinite);
     if (!numbers.length) return '';
     if (aggregation === 'average') return numbers.reduce((sum, value) => sum + value, 0) / numbers.length;

@@ -1,15 +1,7 @@
 # Studio Suite
 
-Dashboard privata per aprire le demo browser della suite Studio.
+Dashboard web privata per accedere ai dodici prodotti della suite dalla stessa origine. Le app si aprono nelle pagine `/pdf/`, `/immagini/`, `/video/`, `/documenti/`, `/fogli/`, `/presentazioni/`, `/social/`, `/spazio/`, `/quick-tools/`, `/design/`, `/audio/` e `/meeting/`.
 
-## Strumenti collegati
+Preferiti e strumenti aperti di recente sono salvati nel browser locale. La dashboard e le app possono essere usate da browser desktop senza scaricare installer per Windows o macOS.
 
-- Studio PDF: lettura, organizzazione e annotazioni; alcune funzioni restano in beta.
-- Studio Immagini: livelli, testo, forme, ritocco e esportazione.
-- Studio Video: timeline, tagli, titoli e formati MP4/WebM.
-- Studio Documenti: scrittura e modifica di file DOCX.
-- Studio Fogli e Studio Presentazioni sono mostrati come prossimi strumenti in sviluppo.
-
-Le app disponibili si aprono in una nuova scheda. Preferiti e aperture recenti sono salvati nel browser locale.
-
-La dashboard è una pagina HTML statica senza dipendenze. Il sito usa index.html come entry point e viene pubblicato con Sites.
+Il codice sorgente della dashboard è in `index.html`; `pnpm run build:web` assembla qui intorno i renderer statici dei prodotti. Il sito online resta privato e viene pubblicato con Sites.

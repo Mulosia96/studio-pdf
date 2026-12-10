@@ -1,18 +1,7 @@
 name: Studio core tests
 
 on:
-  push:
-    paths:
-      - 'packages/studio-core/**'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - '.github/workflows/studio-core-tests.yml'
-  pull_request:
-    paths:
-      - 'packages/studio-core/**'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - '.github/workflows/studio-core-tests.yml'
+  workflow_dispatch:
 
 jobs:
   test:

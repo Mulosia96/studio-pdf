@@ -1,80 +1,41 @@
 # Suite Studio
 
-Il repository contiene Studio PDF e gli altri prodotti desktop della suite Studio.
+Suite Studio è una raccolta di dodici strumenti web local-first. Si apre dal browser, senza installer Windows o macOS; i file importati vengono elaborati nel browser e le esportazioni vengono scaricate sul dispositivo. I dati di lavoro restano nel profilo del browser, salvo quando si attiva esplicitamente la sincronizzazione.
 
-## Suite Studio
+## Dashboard
 
-- Studio Suite: dashboard privata con accesso agli otto prodotti; demo su [Studio Suite](https://studio-suite-dashboard.smokyaloes9.chatgpt.site/) e sorgente in apps/studio-dashboard.
-- Studio Spazio: appunti, calendario, attività, registrazioni e trascrizioni; sorgenti desktop in apps/studio-spazio.
-- Studio PDF: editor PDF desktop locale, progetto principale nella radice del repository.
-- Studio Immagini: editor raster in [`apps/studio-immagini`](apps/studio-immagini/) e demo browser privata su [studio-immagini-demo](https://studio-immagini-demo.smokyaloes9.chatgpt.site/).
-- Studio Video 0.2: progetti portabili, MP4/WebM, formati social e controlli audio; sorgenti desktop in [`apps/studio-video`](apps/studio-video/) e demo browser privata su [studio-video-demo](https://studio-video-demo.smokyaloes9.chatgpt.site/).
-- Studio Documenti 0.2: apertura DOCX con rendering di pagina, ricerca/sostituzione, interlinea, indice, intestazioni/piè di pagina, numeri di pagina, tabelle, immagini, stampa PDF e salvataggio DOCX; sorgenti desktop in [`apps/studio-documenti`](apps/studio-documenti/).
-- Studio Fogli: editor locale con formule, stili, filtri, ricerca, formattazione condizionale, grafici e import/export CSV/XLSX; sorgenti desktop in [`apps/studio-fogli`](apps/studio-fogli/) e demo nella dashboard.
-- Studio Presentazioni: editor locale per slide con oggetti, temi, transizioni, presentazione e import/export PPTX di base; sorgenti desktop in [`apps/studio-presentazioni`](apps/studio-presentazioni/) e demo nella dashboard.
-- Studio Social: pianificazione locale per contenuti, calendari editoriali, campagne, profili, media e risultati; sorgenti desktop in [`apps/studio-social`](apps/studio-social/) e demo browser privata su [Studio Suite](https://studio-suite-dashboard.smokyaloes9.chatgpt.site/social/).
-- Proposte di nomi per i prodotti della suite: [`docs/idee-naming-suite.md`](docs/idee-naming-suite.md).
-- Architettura local-first e fasi della sincronizzazione: [`docs/architettura-suite-local-first.md`](docs/architettura-suite-local-first.md).
+Apri la [dashboard privata Studio Suite](https://studio-suite-dashboard.smokyaloes9.chatgpt.site/). I dodici prodotti sono pubblicati sotto la stessa origine e si aprono nelle rispettive pagine. L’accesso del sito è riservato all’account autorizzato.
 
-Le app della suite sono sviluppate come prodotti separati. Le funzioni non ancora disponibili e i limiti di compatibilità sono indicati nel README di ciascun progetto.
+## Prodotti
 
-Prototipo desktop locale, in italiano, per Windows e macOS. La prima release valida il nucleo del prodotto PDF: lettura, organizzazione e revisione di documenti senza account e senza invio dei file a un servizio cloud.
+- **Studio PDF**: lettura, organizzazione, ricerca, OCR, annotazioni e livelli per testo e immagini. Il testo preesistente non diventa un oggetto PDF nativo modificabile.
+- **Studio Immagini**: livelli, testo, forme, ritocco, scontorno e export in più formati.
+- **Studio Video**: montaggio con video, immagini e audio in timeline, titoli, transizioni e export MP4/WebM.
+- **Studio Documenti**: scrittura, impaginazione, DOCX, stampa PDF e bozze locali.
+- **Studio Fogli**: formule italiane, formattazione, filtri, grafici, pivot, CSV e XLSX.
+- **Studio Presentazioni**: slide, oggetti, temi, transizioni, presentazione e import/export PPTX di base.
+- **Studio Social**: calendario editoriale, bozze, profili, campagne, media e risultati manuali.
+- **Spazio**: note, attività, calendario, promemoria, progetti, Kanban, tempo e Gantt semplificato.
+- **Quick Tools**: codici QR e barcode, calcoli, UTM, password, colori, cattura schermo e diagrammi.
+- **Design Studio**: template per social, flyer, copertine, biglietti e infografiche, brand kit ed export PNG/SVG.
+- **Audio Studio**: registrazione, taglio, unione, normalizzazione, WAV, dettatura e sintesi vocale.
+- **Meeting Studio**: registrazioni, note, verbali, azioni, decisioni, follow-up ed export.
 
-## Funzioni incluse
+## Sviluppo web
 
-- Apertura di uno o più PDF e aggiunta di altri documenti alla sessione.
-- Visualizzazione pagina, zoom, navigazione e miniature.
-- Riordino con trascinamento, rotazione e rimozione di pagine nella copia esportata.
-- Ricerca testuale nelle pagine che contengono testo selezionabile.
-- Note e firma digitata: scegli un punto della pagina, inserisci il testo e salva; puoi cliccare l’annotazione per correggerla.
-- Note, firme, righe di testo e immagini inserite sono riposizionabili; le immagini si possono anche ridimensionare o rimuovere.
-- Scansione automatica all’apertura: il testo del PDF viene indicizzato e le pagine immagine vengono riconosciute con OCR locale in italiano e inglese.
-- Modifica del testo già presente: la scansione automatica rende le righe selezionabili anche quando il PDF usa una struttura non comune o contiene pagine scansionate.
-- Inserimento di PNG, JPEG, GIF, WebP, BMP, SVG, AVIF, TIFF e HEIC/HEIF, convertiti localmente in un formato compatibile con PDF.
-- Esportazione con finestra di dialogo del sistema operativo e nome di copia proposto.
-- Elaborazione dei documenti in locale; OCR e modelli italiano/inglese sono inclusi nell’app e non richiedono un servizio cloud.
-
-## Avvio in sviluppo
-
-Prerequisiti: Node.js 22.12 o superiore e pnpm.
+Prerequisiti: Node.js 22.12 o superiore e pnpm 11.25.
 
 ```powershell
 pnpm install
 pnpm dev
 ```
 
-## Creazione dei pacchetti
+`pnpm dev` crea una build statica dei dodici prodotti e della dashboard, poi la serve su `http://127.0.0.1:4173`. Per produrre solo la build web usa `pnpm run build:web`; i file finali sono in `dist/`. Ogni app si può avviare singolarmente, per esempio `pnpm --filter studio-fogli dev`.
 
-```powershell
-pnpm build
-pnpm dist:win
-```
+La suite Node si esegue con `pnpm test:suite`. La pipeline GitHub Actions compila la suite web; non crea installer né pubblica il sito.
 
-Per distribuire la versione macOS, eseguire `pnpm dist:mac` su un Mac. La distribuzione pubblica richiederà inoltre firma del codice e notarizzazione Apple; su Windows servirà un certificato di firma del codice per distribuire un installer attendibile.
+## Dati e limiti
 
-La specifica di prodotto iniziale è disponibile in [`docs/Specifiche_prodotto_Editor_PDF.docx`](docs/Specifiche_prodotto_Editor_PDF.docx).
+La maggior parte delle funzioni lavora localmente. Microfono, schermo, clipboard e installazione PWA dipendono dai permessi e dalle API offerte dal browser; per alcune funzioni serve HTTPS. Le bozze salvate nel browser non sono automaticamente condivise tra dispositivi. Il servizio di sincronizzazione incluso è un riferimento self-hosted opt-in e non è pronto per l’hosting pubblico. Formati Office complessi possono perdere elementi nell’import/export e non viene dichiarata compatibilità completa con Microsoft Office.
 
-## Limiti noti della beta
-
-- Il testo vettoriale viene sostituito nei comandi del PDF quando la struttura lo consente. Negli altri casi, OCR locale ricostruisce solo la riga selezionata usando il colore rilevato attorno al testo; fotografie, sfumature e sfondi complessi possono richiedere una rifinitura. Il testo sostitutivo non riformatta il paragrafo né incorpora il font originale e la funzione non sostituisce una redazione sicura.
-- Le immagini aggiunte sono livelli sovrapposti modificabili; non vengono estratti né modificati automaticamente gli oggetti immagine già incorporati nel PDF. Per TIFF multipagina viene inserita la prima immagine.
-- La scansione OCR si limita a italiano e inglese e può richiedere alcuni secondi per pagina. La qualità varia con risoluzione, inclinazione e contrasto della scansione.
-- La firma è un’annotazione grafica digitata, non una firma elettronica o digitale.
-- PDF protetti da password, PDF malformati e alcuni documenti molto grandi possono non aprirsi.
-- L’esportazione ricostruisce le pagine. Moduli compilabili, firme digitali, segnalibri, link e annotazioni preesistenti potrebbero non essere preservati; l’app mostra una conferma prima di esportare.
-- Se si sceglie manualmente il percorso di un file esistente, il sistema operativo può chiedere conferma prima di sostituirlo; i PDF aperti dal selettore file vengono inoltre bloccati come destinazione di esportazione.
-- Il motore di annotazione usa i font PDF standard: caratteri fuori dal set Latin occidentale possono non essere esportabili.
-- I pacchetti per Windows e macOS devono ancora essere provati su macchine native e firmati prima di una distribuzione agli utenti.
-
-## Prossime tappe raccomandate
-
-1. Verificare apertura, rendering, riordino, rotazione, annotazioni, testo, immagini ed esportazione con una raccolta di PDF reali, inclusi moduli e PDF con pagine ruotate.
-2. Aggiungere test automatici per trasformazioni pagina e round-trip PDF, oltre a una pipeline di build Windows/macOS.
-3. Aggiungere una redazione verificabile prima di presentarla come funzione di produzione.
-4. Definire aggiornamenti, crash reporting opt-in, licenze delle dipendenze, firma/notarizzazione e modello di licenza commerciale.
-
-## Struttura
-
-- `src/main`: dialoghi file, scrittura della copia e finestra Electron.
-- `src/preload`: API IPC ristretta esposta al renderer.
-- `src/renderer`: interfaccia e motore PDF.js/pdf-lib.
+Per la roadmap e lo stato dei prodotti consulta [`PRODUCT_SUITE.md`](PRODUCT_SUITE.md); per l’architettura local-first consulta [`docs/architettura-suite-local-first.md`](docs/architettura-suite-local-first.md).

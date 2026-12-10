@@ -8,6 +8,9 @@
   },
   "exports": {
     "./local-drafts": "./src/local-draft-store.js",
+    "./draft-sync": "./src/draft-sync.js",
+    "./draft-sync-ui": "./src/draft-sync-ui.js",
+    "./electron-sync-credentials": "./src/electron-sync-credentials.js",
     "./proofreading": "./src/proofreading.js",
     "./tutorial": "./src/tutorial.js",
     "./electron-spellchecker": "./src/electron-spellchecker.js"

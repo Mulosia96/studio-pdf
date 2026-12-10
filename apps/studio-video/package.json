@@ -3,19 +3,17 @@
   "version": "0.2.0",
   "private": true,
   "packageManager": "pnpm@11.25.0",
-  "description": "Editor video desktop locale per Windows e macOS",
+  "description": "Editor video web local-first",
   "engines": {
     "node": ">=22.12.0"
   },
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "node ../../scripts/prepare-offline-shell.mjs video && electron-vite dev",
     "prepare:ffmpeg": "node scripts/prepare-ffmpeg-assets.mjs",
-    "build": "node ../../scripts/prepare-offline-shell.mjs video && pnpm run prepare:ffmpeg && electron-vite build",
+    "build": "node ../../scripts/prepare-offline-shell.mjs video && electron-vite build",
     "test": "node --test",
-    "dist:win": "pnpm run build && electron-builder --win nsis --publish never",
-    "dist:mac": "pnpm run build && electron-builder --mac dmg zip --publish never"
+    "dev": "node ../../scripts/serve-product-web.mjs video"
   },
   "dependencies": {
     "@ffmpeg/core": "0.12.10",
@@ -24,36 +22,6 @@
   },
   "devDependencies": {
     "electron": "45.5.0",
-    "electron-builder": "^26.0.0",
     "electron-vite": "6.0.0"
-  },
-  "build": {
-    "appId": "com.studio.video.desktop",
-    "productName": "Studio Video",
-    "asar": true,
-    "files": [
-      "out/**/*",
-      "package.json",
-      "!node_modules/**/*"
-    ],
-    "directories": {
-      "output": "release"
-    },
-    "win": {
-      "target": [
-        "nsis"
-      ]
-    },
-    "mac": {
-      "target": [
-        "dmg",
-        "zip"
-      ],
-      "category": "public.app-category.video"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
-    }
   }
 }

@@ -1,0 +1,20 @@
+{
+  "name": "studio-design",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "description": "Grafica e identità di marca nel browser, local-first",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "type": "module",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "build": "node ../../scripts/prepare-offline-shell.mjs design && electron-vite build",
+    "dev": "node ../../scripts/serve-product-web.mjs design"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-vite": "6.0.0"
+  }
+}

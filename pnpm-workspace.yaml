@@ -7,9 +7,12 @@ packages:
   - apps/studio-immagini
   - apps/studio-spazio
   - apps/studio-social
+  - apps/studio-quick-tools
+  - apps/studio-design
+  - apps/studio-audio
+  - apps/studio-meeting
 
 allowBuilds:
-  electron-winstaller: false
   tesseract.js: false
 minimumReleaseAgeExclude:
   - electron@45.5.0

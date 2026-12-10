@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -10,7 +11,13 @@ import { fileURLToPath } from 'node:url';
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const appRoot = join(repositoryRoot, 'apps', 'studio-fogli');
 const rendererRoot = resolve(process.env.STUDIO_FOGLI_RENDERER_ROOT || join(appRoot, 'out', 'renderer'));
-const electron = process.env.ELECTRON_BINARY || join(appRoot, 'node_modules', '.bin', 'electron');
+const electronExecutable = process.platform === 'win32' ? 'electron.exe' : 'electron';
+const electronCandidates = [
+  join(appRoot, 'node_modules', 'electron', 'dist', electronExecutable),
+  join(repositoryRoot, 'node_modules', 'electron', 'dist', electronExecutable)
+];
+const electron = process.env.ELECTRON_BINARY || electronCandidates.find(candidate => existsSync(candidate));
+if (!electron) throw new Error(`Electron non trovato. Percorsi controllati: ${electronCandidates.join(', ')}`);
 const smokeTempRoot = resolve(process.env.STUDIO_SMOKE_TMP || tmpdir());
 await mkdir(smokeTempRoot, { recursive: true });
 const userData = await mkdtemp(join(smokeTempRoot, 'studio-offline-shell-smoke-'));
@@ -153,13 +160,15 @@ try {
   })()`);
   assert.equal(registrationReady?.active, true, `Studio Fogli deve registrare il service worker e precache il guscio web: ${JSON.stringify(registrationReady)}`);
 
+  const beforeControlledReload = await evaluate('performance.timeOrigin');
   await send('Page.reload');
-  const controlled = await waitFor(`Boolean(document.querySelector('#gridHost') && navigator.serviceWorker.controller)`);
+  const controlled = await waitFor(`performance.timeOrigin !== ${beforeControlledReload} && Boolean(document.querySelector('#gridHost [data-address="A1"]') && navigator.serviceWorker.controller)`);
   assert.equal(controlled, true, 'Il service worker deve controllare una visita successiva.');
 
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0, connectionType: 'none' });
+  const beforeOfflineReload = await evaluate('performance.timeOrigin');
   await send('Page.reload');
-  const offline = await waitFor(`document.querySelector('#gridHost') && navigator.serviceWorker.controller ? { loaded: true, title: document.title } : null`);
+  const offline = await waitFor(`performance.timeOrigin !== ${beforeOfflineReload} && document.querySelector('#gridHost [data-address="A1"]') && navigator.serviceWorker.controller ? { loaded: true, title: document.title } : null`);
   assert.equal(offline?.loaded, true, 'Foglio deve riaprirsi offline usando pagina e risorse in cache.');
   assert.equal(offline?.title, 'Studio Fogli', 'L’editor deve essere interattivo dopo il caricamento offline.');
 
@@ -196,5 +205,5 @@ try {
     }
   }
   await new Promise(resolveClose => server.close(resolveClose));
-  await rm(userData, { recursive: true, force: true });
+  await rm(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
 }

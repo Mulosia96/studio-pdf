@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f6f6f2">
-  <meta name="description" content="Il tuo spazio personale per appunti, attività, calendario e trascrizioni.">
+  <meta name="description" content="Il tuo spazio personale per progetti, attività, calendario, appunti e tempo tracciato.">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   
@@ -19,6 +19,8 @@
         <button class="nav-link active" data-view="oggi"><span class="nav-icon">◷</span> Oggi</button>
         <button class="nav-link" data-view="calendario"><span class="nav-icon">▦</span> Calendario</button>
         <button class="nav-link" data-view="attivita"><span class="nav-icon">☑</span> Attività <span class="nav-count" id="task-count">0</span></button>
+        <button class="nav-link" data-view="bacheca"><span class="nav-icon">▤</span> Bacheca Kanban</button>
+        <button class="nav-link" data-view="progetti"><span class="nav-icon">▧</span> Progetti</button>
         <button class="nav-link" data-view="note"><span class="nav-icon">▤</span> Appunti</button>
         <button class="nav-link" data-view="registrazioni"><span class="nav-icon">◉</span> Registrazioni</button>
       </nav>
@@ -27,7 +29,7 @@
         <button class="text-button" id="export-button">⇧ &nbsp;Esporta i miei dati</button>
         <button class="text-button" data-action="share-app">↗ &nbsp;Condividi l’app</button>
         <label class="text-button import-button">⇩ &nbsp;Importa dati<input type="file" id="import-file" accept="application/json" hidden></label>
-        <div class="privacy-note">I tuoi dati sono salvati su questo dispositivo. Usa Esporta i miei dati per trasferirli su un altro dispositivo.</div>
+        <div class="privacy-note">I tuoi dati restano su questo dispositivo. Puoi trasferirli con un backup oppure attivare la sync da un server personale.</div>
       </div>
     </aside>
 
@@ -44,6 +46,8 @@
     <button class="active" data-view="oggi"><span>◷</span>Oggi</button>
     <button data-view="calendario"><span>▦</span>Agenda</button>
     <button data-view="attivita"><span>☑</span>Attività</button>
+    <button data-view="bacheca"><span>▤</span>Bacheca</button>
+    <button data-view="progetti"><span>▧</span>Progetti</button>
     <button data-view="note"><span>▤</span>Appunti</button>
     <button data-view="registrazioni"><span>◉</span>Audio</button>
   </nav>

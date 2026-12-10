@@ -1,14 +1,16 @@
 import './style.css';
+import '../../../../../packages/studio-core/src/draft-sync-ui.css';
 import '../../../../../packages/studio-core/src/studio-ui.css';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js';
 import mammoth from 'mammoth';
 import { renderAsync as renderDocxPreview } from 'docx-preview';
-import { docxExportWarning, inspectDocxRoundTrip } from './docx-roundtrip.js';
-import { AlignmentType, Bookmark, Document, ExternalHyperlink, Footer, Header, HeadingLevel, ImageRun, InternalHyperlink, PageBreak, PageNumber, PageOrientation, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
+import { createDocxPageProperties, docxExportWarning, inspectDocxRoundTrip, readDocxPageSettings } from './docx-roundtrip.js';
+import { AlignmentType, Bookmark, Document, ExternalHyperlink, Footer, Header, HeadingLevel, ImageRun, InternalHyperlink, PageBreak, PageNumber, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js';
+import { installDraftSyncUI } from '../../../../../packages/studio-core/src/draft-sync-ui.js';
 
 const $ = (selector) => document.querySelector(selector);
 installProofreading();
@@ -29,6 +31,7 @@ let docxImportWarnings = [];
 let savedRange = null;
 let saveTimer = null;
 let toastTimer = null;
+let draftSyncUI = null;
 
 function notify(message, tone = 'normal') {
   ui.toast.textContent = message;
@@ -164,6 +167,8 @@ async function persistDraft() {
     const record = await draftStore.save(draft, { title: draft.title });
     ui.savedState.textContent = `Salvato sul dispositivo · salvataggio ${record.revision}`;
     ui.savedDot.classList.remove('dirty');
+    draftSyncUI?.notifyLocalSave(record);
+    return record;
   } catch (error) {
     ui.savedState.textContent = error.message || 'Salvataggio locale non riuscito. Esporta una copia.';
   }
@@ -235,6 +240,109 @@ function safePreviewStyles(styleRoot) {
     .join('\n');
 }
 
+function normalizeDocxInlineFlow(parent) {
+  const containers = new Set(['DIV', 'SECTION', 'ARTICLE', 'MAIN', 'ASIDE']);
+  const blocks = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD', 'BLOCKQUOTE', 'HEADER', 'FOOTER', 'HR', 'IMG', 'DIV', 'SECTION', 'ARTICLE', 'MAIN', 'ASIDE']);
+  for (const child of [...parent.children]) {
+    if (containers.has(child.tagName)) normalizeDocxInlineFlow(child);
+  }
+
+  const output = [];
+  let inlineRun = [];
+  const flushInlineRun = () => {
+    if (!inlineRun.length) return;
+    const paragraph = document.createElement('p');
+    paragraph.append(...inlineRun);
+    output.push(paragraph);
+    inlineRun = [];
+  };
+
+  for (const node of [...parent.childNodes]) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (node.textContent.trim() || inlineRun.length) inlineRun.push(node);
+      continue;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) continue;
+    if (!blocks.has(node.tagName)) {
+      inlineRun.push(node);
+      continue;
+    }
+    flushInlineRun();
+    output.push(node);
+  }
+  flushInlineRun();
+  if (output.length) parent.replaceChildren(...output);
+}
+
+function applyDocxSemanticStructure(renderedBody, semanticHtml) {
+  normalizeDocxInlineFlow(renderedBody);
+  const parsed = new DOMParser().parseFromString(`<div>${semanticHtml}</div>`, 'text/html');
+  const semanticRoot = parsed.body.firstElementChild;
+  const records = [];
+  let nextListId = 0;
+  const collect = (parent) => {
+    for (const node of parent.children) {
+      if (/^H[1-6]$/.test(node.tagName)) records.push({ text: normalizeDocxText(node), tag: node.tagName });
+      else if (node.tagName === 'UL' || node.tagName === 'OL') {
+        const listId = ++nextListId;
+        for (const item of node.children) {
+          if (item.tagName !== 'LI') continue;
+          records.push({ text: normalizeDocxText(item), tag: node.tagName, listId });
+        }
+        collect(node);
+      } else {
+        collect(node);
+      }
+    }
+  };
+  collect(semanticRoot);
+  const recordsByText = new Map();
+  for (const record of records) {
+    if (!record.text) continue;
+    const matches = recordsByText.get(record.text) || [];
+    matches.push(record);
+    recordsByText.set(record.text, matches);
+  }
+
+  let activeList = null;
+  for (const paragraph of renderedBody.querySelectorAll('p')) {
+    if (paragraph.closest('[class*="header"], [class*="footer"]')) continue;
+    const key = normalizeDocxText(paragraph);
+    const record = recordsByText.get(key)?.shift();
+    if (!record) { activeList = null; continue; }
+    if (/^H[1-6]$/.test(record.tag)) {
+      const heading = document.createElement(record.tag.toLowerCase());
+      for (const attribute of paragraph.attributes) heading.setAttribute(attribute.name, attribute.value);
+      heading.innerHTML = paragraph.innerHTML;
+      paragraph.replaceWith(heading);
+      activeList = null;
+      continue;
+    }
+
+    const item = document.createElement('li');
+    for (const attribute of paragraph.attributes) item.setAttribute(attribute.name, attribute.value);
+    item.innerHTML = paragraph.innerHTML;
+    const contiguous = activeList
+      && activeList.tag === record.tag
+      && activeList.listId === record.listId
+      && activeList.parent === paragraph.parentElement
+      && paragraph.previousElementSibling === activeList.element;
+    if (contiguous) {
+      activeList.element.append(item);
+      paragraph.remove();
+    } else {
+      const list = document.createElement(record.tag.toLowerCase());
+      paragraph.replaceWith(list);
+      list.append(item);
+      activeList = { tag: record.tag, listId: record.listId, parent: list.parentElement, element: list };
+    }
+  }
+}
+
+function normalizeDocxText(node) {
+  return (node.innerText || node.textContent || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 function htmlFromText(text) {
   return text.split(/\r?\n/).map((line) => `<p>${line ? line.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') : '<br>'}</p>`).join('');
 }
@@ -249,6 +357,9 @@ async function openBrowserFile(file) {
   ui.headerText.value = '';
   ui.footerText.value = '';
   ui.pageNumbers.checked = false;
+  ui.pageSize.value = 'A4';
+  ui.orientation.value = 'portrait';
+  ui.pageMargins.value = 'normal';
   if (extension === 'docx') {
     const bytes = await file.arrayBuffer();
     try {
@@ -265,11 +376,21 @@ async function openBrowserFile(file) {
       ui.headerText.value = (header?.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 120);
       ui.footerText.value = (footer?.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 120).replace(/\b\d+\b/g, '').trim();
       ui.pageNumbers.checked = false;
+      const pageSettings = await readDocxPageSettings(parsedDocx);
+      if (pageSettings.pageSize) ui.pageSize.value = pageSettings.pageSize;
+      if (pageSettings.orientation) ui.orientation.value = pageSettings.orientation;
+      if (pageSettings.margins) ui.pageMargins.value = pageSettings.margins;
       $('#docxImportStyle').textContent = safePreviewStyles(renderedStyles);
+      const semanticDocx = await mammoth.convertToHtml({ arrayBuffer: bytes }, { externalFileAccess: false, includeEmbeddedStyleMap: false });
+      if (!semanticDocx.value.trim()) throw new Error('Il documento DOCX non contiene testo convertibile.');
       ui.paper.classList.add('docx-imported');
       ui.editor.classList.add('docx-imported');
       ui.editor.innerHTML = sanitizeHTML(renderedBody.innerHTML);
-      docxImportWarnings = await inspectDocxRoundTrip(parsedDocx);
+      applyDocxSemanticStructure(ui.editor, semanticDocx.value);
+      docxImportWarnings = [...new Set([
+        ...(await inspectDocxRoundTrip(parsedDocx)),
+        ...semanticDocx.messages.map((entry) => entry.message).filter(Boolean)
+      ])];
       syncPrintDecorations();
       ui.editor.focus();
       editorChanged();
@@ -293,7 +414,7 @@ async function openBrowserFile(file) {
     const detected = docxImportWarnings.slice(0, 3).join(' ');
     notify('DOCX aperto. Al momento dell’esportazione verrà ricostruito e potrebbero variare struttura o impaginazione.' + (detected ? ' ' + detected : ''), 'warning');
   }
-  persistDraft();
+  updatePage();
 }
 
 async function openDocument() {
@@ -367,7 +488,11 @@ async function imageRun(img) {
   canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   const png = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!png) return null;
-  return new ImageRun({ type: 'png', data: new Uint8Array(await png.arrayBuffer()), transformation: { width: canvas.width, height: canvas.height } });
+  const imageStyle = getComputedStyle(img);
+  const bounds = img.getBoundingClientRect();
+  const displayWidth = Number.parseFloat(imageStyle.width) || bounds.width || canvas.width;
+  const displayHeight = Number.parseFloat(imageStyle.height) || bounds.height || canvas.height;
+  return new ImageRun({ type: 'png', data: new Uint8Array(await png.arrayBuffer()), transformation: { width: Math.max(1, Math.round(displayWidth)), height: Math.max(1, Math.round(displayHeight)) } });
 }
 
 async function inlineChildren(node, inherited = {}) {
@@ -480,14 +605,7 @@ async function blockChildren(container, depth = 0) {
 }
 
 function pageDimensions() {
-  const sizes = { A4: [11906, 16838], Letter: [12240, 15840], Legal: [12240, 20160] };
-  const [portraitWidth, portraitHeight] = sizes[ui.pageSize.value] || sizes.A4;
-  const landscape = ui.orientation.value === 'landscape';
-  const width = landscape ? portraitHeight : portraitWidth;
-  const height = landscape ? portraitWidth : portraitHeight;
-  const marginSet = { normal: 1440, narrow: 720, wide: 2160 };
-  const margin = marginSet[ui.pageMargins.value] || 1440;
-  return { width, height, orientation: landscape ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT, margin: { top: margin, bottom: margin, left: margin, right: margin } };
+  return createDocxPageProperties(ui.pageSize.value, ui.orientation.value, ui.pageMargins.value);
 }
 
 async function createDocxBlob() {
@@ -778,8 +896,12 @@ async function beginDocument(title, html) {
   ui.headerText.value = '';
   ui.footerText.value = '';
   ui.pageNumbers.checked = false;
+  ui.pageSize.value = 'A4';
+  ui.orientation.value = 'portrait';
+  ui.pageMargins.value = 'normal';
   syncPrintDecorations();
   setEditorHTML(html);
+  updatePage();
   ui.editor.focus();
   return true;
 }
@@ -899,6 +1021,14 @@ installDraftHistoryUI({
   onRestore: applyHistoryDocumentDraft,
   setStatus
 });
+draftSyncUI = installDraftSyncUI({
+  store: draftStore,
+  product: 'documenti',
+  getDocumentId: () => activeDocumentId,
+  flushLocalSave: async () => { clearTimeout(saveTimer); return persistDraft(); },
+  onDocumentLoaded: (loaded) => { applyHistoryDocumentDraft(loaded); documentLaunch.close(); },
+  onStatus: (message) => setStatus(message)
+});
 syncPrintDecorations();
 document.execCommand('styleWithCSS', false, true);
 updatePage();
@@ -907,7 +1037,7 @@ countWords();
 window.addEventListener('pagehide', () => { clearTimeout(saveTimer); void persistDraft(); });
 refreshOutline();
 setStatus('I tuoi contenuti restano sul dispositivo.');
-installLaunchScreen({
+const documentLaunch = installLaunchScreen({
   id: 'documents', title: 'Cosa vuoi scrivere?',
   description: 'Apri un DOCX, inizia con una pagina vuota o scegli una struttura già pronta.',
   actions: [

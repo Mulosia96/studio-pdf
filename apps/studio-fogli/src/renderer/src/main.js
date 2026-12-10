@@ -1,9 +1,11 @@
 import './style.css';
+import '../../../../../packages/studio-core/src/draft-sync-ui.css';
 import '../../../../../packages/studio-core/src/studio-ui.css';
 import { canonicalFunctionName, columnName, displayValue, evaluateFormula, FUNCTION_NAMES_IT, normalizeAddress, parseAddress } from './formula.js';
 import { parseCsv, readXlsx, writeCsv, writeXlsx } from './xlsx.js';
 import { installTutorial } from './tutorial.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
+import { installDraftSyncUI } from '../../../../../packages/studio-core/src/draft-sync-ui.js';
 import { buildPivotCells } from './pivot.js';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js';
@@ -13,11 +15,11 @@ installProofreading();
 const ROWS = 40;
 const COLS = 18;
 const FORMULA_FUNCTIONS_EN = [
-  'SUM', 'AVERAGE', 'COUNT', 'COUNTA', 'COUNTBLANK', 'MIN', 'MAX', 'MEDIAN', 'LARGE', 'SMALL', 'COUNTIF', 'COUNTIFS', 'SUMIF', 'SUMIFS', 'AVERAGEIF', 'MAXIFS', 'MINIFS', 'SUMPRODUCT',
-  'IF', 'IFERROR', 'IFNA', 'AND', 'OR', 'NOT', 'TRUE', 'FALSE', 'ISERROR', 'ISERR', 'ISNA', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL', 'ISNONTEXT', 'ISEVEN', 'ISODD', 'NA', 'VLOOKUP', 'HLOOKUP', 'XLOOKUP', 'XMATCH', 'INDEX', 'MATCH',
+  'SUM', 'AVERAGE', 'AVERAGEA', 'COUNT', 'COUNTA', 'COUNTBLANK', 'MIN', 'MAX', 'MEDIAN', 'LARGE', 'SMALL', 'SUMSQ', 'STDEV.S', 'STDEV.P', 'VAR.S', 'VAR.P', 'RANK.EQ', 'PERCENTILE.INC', 'QUARTILE.INC', 'MODE.SNGL', 'COUNTIF', 'COUNTIFS', 'SUMIF', 'SUMIFS', 'AVERAGEIF', 'AVERAGEIFS', 'MAXIFS', 'MINIFS', 'SUMPRODUCT',
+  'IF', 'IFERROR', 'IFNA', 'AND', 'OR', 'NOT', 'TRUE', 'FALSE', 'ISERROR', 'ISERR', 'ISNA', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL', 'ISNONTEXT', 'ISEVEN', 'ISODD', 'NA', 'LOOKUP', 'VLOOKUP', 'HLOOKUP', 'XLOOKUP', 'XMATCH', 'INDEX', 'MATCH',
   'LEN', 'LEFT', 'RIGHT', 'MID', 'LOWER', 'UPPER', 'PROPER', 'TRIM', 'CONCAT', 'CONCATENATE', 'TEXTJOIN', 'SUBSTITUTE', 'REPLACE', 'FIND', 'SEARCH', 'EXACT', 'VALUE',
   'ABS', 'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'TRUNC', 'MOD', 'INT', 'SIGN', 'CEILING', 'FLOOR', 'SQRT', 'POWER', 'EXP', 'LOG', 'LN', 'LOG10', 'PI', 'SIN', 'COS', 'TAN', 'ASIN', 'ACOS', 'ATAN', 'ATAN2', 'RADIANS', 'DEGREES', 'GCD', 'LCM',
-  'TODAY', 'NOW', 'DATE', 'YEAR', 'MONTH', 'DAY', 'WEEKDAY', 'EOMONTH', 'TIME', 'TIMEVALUE'
+  'TODAY', 'NOW', 'DATE', 'YEAR', 'MONTH', 'DAY', 'WEEKDAY', 'EOMONTH', 'TIME', 'TIMEVALUE', 'PMT', 'PV', 'FV', 'NPER'
 ];
 const FORMULA_FUNCTIONS = [...new Set(FORMULA_FUNCTIONS_EN.map((name) => FUNCTION_NAMES_IT[name] || name))];
 const storageKey = 'studio-fogli:workbook:v1';
@@ -43,6 +45,7 @@ let pivotRefreshTimer = null;
 const pendingPivotSources = new Set();
 let pendingDraftSave = null;
 let inFlightDraftSave = Promise.resolve();
+let draftSyncUI = null;
 
 const els = {
   workbookName: $('#workbookName'), sheetList: $('#sheetList'), gridHost: $('#gridHost'),
@@ -130,6 +133,7 @@ function flushDraftSave() {
   const savePromise = draftStore.save(snapshot, { title: snapshot.name }).then((record) => {
     const time = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }).format(new Date(record.savedAt));
     if (state.documentId === snapshot.documentId) setStatus(`Salvato sul dispositivo · salvataggio ${record.revision} · ${time}`);
+    draftSyncUI?.notifyLocalSave(record);
     return record;
   }).catch((error) => { setStatus(error.message || 'Salvataggio non riuscito. Esporta una copia.'); });
   inFlightDraftSave = savePromise;
@@ -470,14 +474,15 @@ function pivotValue(sheet, address) {
 
 function refreshPivotFields() {
   const range = parsePivotRange($('#pivotSourceRange').value);
-  const rowField = $('#pivotRowField'), columnField = $('#pivotColumnField'), valueField = $('#pivotValueField');
-  const previous = { row: rowField.value, column: columnField.value, value: valueField.value };
-  rowField.replaceChildren(); columnField.replaceChildren(); valueField.replaceChildren();
+  const rowField = $('#pivotRowField'), columnField = $('#pivotColumnField'), valueField = $('#pivotValueField'), filterField = $('#pivotFilterField');
+  const previous = { row: rowField.value, column: columnField.value, value: valueField.value, filter: filterField.value };
+  rowField.replaceChildren(); columnField.replaceChildren(); valueField.replaceChildren(); filterField.replaceChildren();
   const none = document.createElement('option'); none.value = ''; none.textContent = 'Nessuno'; columnField.append(none);
+  const noFilter = document.createElement('option'); noFilter.value = ''; noFilter.textContent = 'Nessuno'; filterField.append(noFilter);
   if (!range) { $('#pivotMessage').textContent = 'Intervallo non valido. Usa una forma come A1:D20.'; return; }
   for (let column = range.left; column <= range.right; column++) {
     const header = String(pivotValue(activeSheet(), columnName(column) + range.top) ?? '').trim() || `Colonna ${columnName(column)}`;
-    for (const select of [rowField, columnField, valueField]) {
+    for (const select of [rowField, columnField, valueField, filterField]) {
       const option = document.createElement('option'); option.value = String(column); option.textContent = `${header} (${columnName(column)})`; select.append(option);
     }
   }
@@ -490,7 +495,31 @@ function refreshPivotFields() {
   }));
   valueField.value = [...valueField.options].some((option) => option.value === previous.value)
     ? previous.value : (numericColumn?.value || fields.at(-1)?.value || '');
+  filterField.value = [...filterField.options].some((option) => option.value === previous.filter) ? previous.filter : '';
+  refreshPivotFilterValues();
   $('#pivotMessage').textContent = range.bottom > range.top ? `${range.bottom - range.top} righe di dati · intestazioni alla riga ${range.top}` : 'L’intervallo deve includere intestazioni e almeno una riga di dati.';
+}
+
+function refreshPivotFilterValues() {
+  const range = parsePivotRange($('#pivotSourceRange').value);
+  const filterColumn = Number($('#pivotFilterField').value) || 0;
+  const filterValue = $('#pivotFilterValue');
+  const previous = filterValue.value;
+  const all = document.createElement('option'); all.value = '__all__'; all.textContent = 'Tutti';
+  filterValue.replaceChildren(all);
+  filterValue.disabled = !range || !filterColumn;
+  if (!range || !filterColumn) return;
+  const values = new Set();
+  for (let row = range.top + 1; row <= range.bottom; row++) {
+    values.add(String(pivotValue(activeSheet(), columnName(filterColumn) + row) ?? '').trim());
+  }
+  for (const value of [...values].sort((a, b) => a.localeCompare(b, 'it', { numeric: true }))) {
+    const option = document.createElement('option');
+    option.value = JSON.stringify(value);
+    option.textContent = value || '(vuoto)';
+    filterValue.append(option);
+  }
+  filterValue.value = [...filterValue.options].some((option) => option.value === previous) ? previous : '__all__';
 }
 
 function openPivotDialog() {
@@ -509,6 +538,8 @@ function buildPivotForSource(source, config) {
     rowColumn: Number(config.rowField),
     columnColumn: Number(config.columnField) || 0,
     valueColumn: Number(config.valueField),
+    filterColumn: Number(config.filterColumn) || 0,
+    filterValue: config.filterValue,
     aggregation: config.aggregation,
     readValue: (column, row) => pivotValue(source, columnName(column) + row)
   });
@@ -557,12 +588,20 @@ function createPivotTable() {
   const source = activeSheet();
   const range = parsePivotRange($('#pivotSourceRange').value);
   if (!range || range.bottom <= range.top) return flash('Seleziona un intervallo valido con intestazioni e almeno una riga di dati.');
+  const filterColumn = Number($('#pivotFilterField').value) || 0;
+  let filterValue = null;
+  if (filterColumn && $('#pivotFilterValue').value !== '__all__') {
+    try { filterValue = JSON.parse($('#pivotFilterValue').value); }
+    catch { return flash('Seleziona un valore filtro valido.'); }
+  }
   const config = {
     sheet: source.name,
     range: $('#pivotSourceRange').value,
     rowField: Number($('#pivotRowField').value),
     columnField: Number($('#pivotColumnField').value) || 0,
     valueField: Number($('#pivotValueField').value),
+    filterColumn,
+    filterValue,
     aggregation: $('#pivotAggregation').value
   };
   if (!config.rowField || !config.valueField || config.rowField === config.valueField
@@ -943,7 +982,7 @@ async function exportXlsx() {
   try {
     const warnings = state.conversionWarnings || [];
     if (warnings.length) {
-      const summary = warnings.slice(0, 5).join('; ') + (warnings.length > 5 ? ` e altri ${warnings.length - 5}` : '');
+      const summary = warnings.join('; ');
       const approved = confirm(`Questa cartella contiene elementi che Studio non mantiene nell'export XLSX: ${summary}.\\n\\nLa copia esportata potrebbe perdere questi dati. Conserva l'originale e continua solo se vuoi procedere con la conversione.`);
       if (!approved) return;
     }
@@ -1055,9 +1094,9 @@ function makeChart() {
 function showFormulaCatalog() {
   const groups = {
     'Matematica': ['SUM', 'PRODUCT', 'ABS', 'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'TRUNC', 'MOD', 'INT', 'SIGN', 'CEILING', 'FLOOR', 'SQRT', 'POWER', 'EXP', 'LOG', 'LN', 'LOG10', 'PI', 'SIN', 'COS', 'TAN', 'ASIN', 'ACOS', 'ATAN', 'ATAN2', 'RADIANS', 'DEGREES', 'GCD', 'LCM'],
-    'Statistiche': ['AVERAGE', 'COUNT', 'COUNTA', 'COUNTBLANK', 'MIN', 'MAX', 'MEDIAN', 'LARGE', 'SMALL', 'COUNTIF', 'COUNTIFS', 'SUMIF', 'SUMIFS', 'AVERAGEIF', 'MAXIFS', 'MINIFS', 'SUMPRODUCT'],
+    'Statistiche': ['AVERAGE', 'COUNT', 'COUNTA', 'COUNTBLANK', 'MIN', 'MAX', 'MEDIAN', 'LARGE', 'SMALL', 'COUNTIF', 'COUNTIFS', 'SUMIF', 'SUMIFS', 'AVERAGEIF', 'AVERAGEIFS', 'MAXIFS', 'MINIFS', 'SUMPRODUCT'],
     'Logica': ['IF', 'IFERROR', 'IFNA', 'AND', 'OR', 'NOT', 'TRUE', 'FALSE', 'ISERROR', 'ISERR', 'ISNA', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL', 'ISNONTEXT', 'ISEVEN', 'ISODD', 'NA'],
-    'Ricerca': ['VLOOKUP', 'HLOOKUP', 'XLOOKUP', 'XMATCH', 'INDEX', 'MATCH'],
+    'Ricerca': ['LOOKUP', 'VLOOKUP', 'HLOOKUP', 'XLOOKUP', 'XMATCH', 'INDEX', 'MATCH'],
     'Testo': ['LEN', 'LEFT', 'RIGHT', 'MID', 'LOWER', 'UPPER', 'PROPER', 'TRIM', 'CONCAT', 'CONCATENATE', 'TEXTJOIN', 'SUBSTITUTE', 'REPLACE', 'FIND', 'SEARCH', 'EXACT', 'VALUE'],
     'Date e orari': ['TODAY', 'NOW', 'DATE', 'YEAR', 'MONTH', 'DAY', 'WEEKDAY', 'EOMONTH', 'TIME', 'TIMEVALUE']
   };
@@ -1124,6 +1163,7 @@ $('#imageInput').addEventListener('change', () => {
 $('#pivotButton').addEventListener('click', openPivotDialog);
 $('#pivotSourceRange').addEventListener('change', refreshPivotFields);
 $('#pivotSourceRange').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); refreshPivotFields(); } });
+$('#pivotFilterField').addEventListener('change', refreshPivotFilterValues);
 $('#pivotCreateButton').addEventListener('click', createPivotTable);
 $('#sumButton').addEventListener('click', () => addFunction('SUM'));
 $('#averageButton').addEventListener('click', () => addFunction('AVERAGE'));
@@ -1180,7 +1220,7 @@ document.addEventListener('keydown', (event) => {
 });
 window.addEventListener('pagehide', () => { flushPivotRefresh(); void flushDraftSave(); });
 render();
-installLaunchScreen({
+const sheetLaunch = installLaunchScreen({
   id: 'sheets', title: 'Che cosa vuoi organizzare?',
   description: 'Apri un file, prova un foglio di esempio o crea una cartella di lavoro da zero.',
   actions: [
@@ -1200,12 +1240,21 @@ installLaunchScreen({
     { title: 'Inventario', description: 'Quantità e scorte minime', icon: '▦', run: () => applyWorkbook(tableWorkbook('Inventario', ['Articolo', 'Categoria', 'Quantità', 'Scorta minima'], [['Prodotto A', 'Materiali', 24, 5], ['Prodotto B', 'Confezioni', 12, 4], ['Prodotto C', 'Accessori', 8, 3]])) }
   ]
 });
+draftSyncUI = installDraftSyncUI({
+  store: draftStore,
+  product: 'fogli',
+  getDocumentId: () => state.documentId,
+  flushLocalSave: flushDraftSave,
+  onDocumentLoaded: (loaded) => { applyWorkbook(loaded, { persistChanges: false }); sheetLaunch.close(); },
+  onStatus: setStatus,
+  beforeSelector: '#xlsxButton'
+});
 installTutorial('Studio Fogli', [
   'Inserisci i dati nella griglia; usa il campo fx per formule e riferimenti come =SOMMA(B2:B8).',
   'Seleziona le celle con un clic o trascinando. Usa le frecce per spostarti; Maiusc + freccia estende la selezione e Ctrl/Cmd + Maiusc + freccia la estende fino al bordo del foglio.',
   'Inizia una formula con = o + e digita il nome: scegli un suggerimento con il mouse, Tab o le frecce su/giù.',
   'Seleziona una cella per formattare carattere, colore, allineamento e formato numero. Copia formato applica lo stile a una cella successiva.',
   'Filtra la colonna scelta, cerca nel foglio, aggiungi note, collegamenti, immagini o forme e rimuovi righe duplicate.',
-  'Tabella pivot crea un riepilogo configurabile: scegli intervallo, campo riga, campo colonna, campo valore e aggregazione.',
+  'Tabella pivot crea un riepilogo configurabile: scegli intervallo, campo riga, campo colonna, campo valore, filtro e aggregazione.',
   'Esporta in XLSX o CSV. Le formule supportate sono incrementali e la compatibilità XLSX dipende dalle funzioni del file.'
 ]);

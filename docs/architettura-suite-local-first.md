@@ -1,56 +1,24 @@
-# Architettura della suite local-first
+# Architettura local-first di Suite Studio
 
-## Obiettivo
+## Distribuzione
 
-Studio deve offrire strumenti desktop per Windows e macOS e una modalità web per l'uso online, con elaborazione e salvataggio locale come impostazione iniziale. I dati restano sul dispositivo finché la persona non sceglie una funzione online. Le app web dispongono ora di un guscio PWA con cache locale di interfaccia e risorse statiche; la sincronizzazione, la condivisione e la collaborazione richiedono un servizio autenticato e non sono incluse nella base attuale.
+Suite Studio viene distribuita come applicazione web statica: la dashboard e i dodici prodotti condividono la stessa origine e si aprono nel browser. Non vengono creati installer Windows o macOS. Il sorgente conserva alcuni processi Electron usati in precedenza per sviluppo e smoke automatizzati, ma questi file non entrano nella cartella web pubblicata.
 
-## Base implementata
+`pnpm run build:web` prepara i renderer delle app, copia soltanto file web in `dist/` e include le pagine `/pdf/`, `/documenti/`, `/fogli/`, `/immagini/`, `/video/`, `/presentazioni/`, `/social/`, `/spazio/`, `/quick-tools/`, `/design/`, `/audio/` e `/meeting/`. `pnpm dev` serve la build a `http://127.0.0.1:4173`; ogni prodotto può essere avviato singolarmente dal proprio workspace.
 
-`packages/studio-core` contiene il servizio condiviso per le bozze locali e il guscio web offline:
+## Dati locali e PWA
 
-- archivio IndexedDB per browser e renderer Electron;
-- migrazione delle bozze esistenti da localStorage;
-- identificativo stabile, schema, revisione, data di salvataggio e stato di sincronizzazione locale;
-- ripiego su localStorage quando IndexedDB non è disponibile;
-- API per riprendere la bozza attiva ed elencare quelle recenti.
-- registrazione del service worker nel browser web e cache locale della shell, manifest e risorse statiche della singola app; l'helper evita Electron e contesti non sicuri.
-- correzione ortografica per i campi di scrittura tramite il dizionario italiano del browser o del sistema operativo;
-- nei renderer Electron abilita il correttore locale, configura i dizionari italiani disponibili su Windows/Linux e fornisce i suggerimenti dal menu contestuale;
-- componente condiviso per tutorial accessibili, con passaggi inseriti come testo semplice.
+La suite usa IndexedDB per bozze e dati locali quando il prodotto lo supporta; Spazio mantiene un archivio distinto. Le esportazioni vengono scaricate dal browser e non vengono incluse nella cache offline. I service worker memorizzano interfaccia e risorse statiche; la PWA richiede HTTPS o localhost. Microfono, schermo, clipboard e correzione ortografica dipendono dalle API e dai permessi del browser.
 
-Il servizio condiviso è integrato in Studio Documenti, Fogli, Immagini, Presentazioni, Social e Video. Studio Spazio mantiene un archivio IndexedDB proprio, con struttura specifica per note, attività e calendario. Studio PDF non è stato modificato in questa fase, come richiesto. I file sorgente continuano a essere aperti e esportati dagli adattatori dei singoli prodotti.
+`packages/studio-core` contiene il draft store e il client di sincronizzazione opzionale. Le bozze restano locali finché l’utente non collega un endpoint e abilita esplicitamente la copia online. Il token rimane in memoria nel browser. Il server `services/studio-sync-server` è un riferimento self-hosted: non offre ancora identità, login, cifratura applicativa o hosting gestito, quindi non va esposto a utenti pubblici né usato per dati riservati.
 
-Il controllo ortografico condiviso copre Documenti, Fogli, Immagini, Presentazioni, Social, Video e Spazio; la barra delle formule di Fogli è esclusa. Le app hanno tutorial specifici e Spazio ha ora una guida rapida dedicata. Il dizionario e i suggerimenti dipendono dalle impostazioni locali del browser o del sistema operativo e non correggono il testo automaticamente. macOS usa il correttore nativo; su Windows/Linux Electron può scaricare un dizionario Hunspell dal CDN Chromium se non è già presente. I dati digitati restano locali.
+## Formati e interoperabilità
 
-Per file binari di grandi dimensioni, IndexedDB è la strada preferita. Il ripiego localStorage ha limiti di capacità: il prodotto deve mostrare un errore di salvataggio e mantenere disponibile l'esportazione manuale del progetto. Ogni prodotto conserva le proprie bozze: non c'è ancora un elenco unico di file tra le applicazioni o tra dispositivi.
+PDF, DOCX, XLSX, PPTX, immagini, audio e video vengono gestiti dal renderer web e dalle librerie incluse. I formati di Office sono interoperabili ma non pienamente compatibili con Microsoft 365: elementi non implementati possono essere semplificati durante conversione o export. Studio PDF non converte il testo preesistente in oggetti PDF nativi modificabili e i livelli di testo non costituiscono redazione sicura.
 
-Il servizio condiviso conserva fino a 20 versioni locali recuperabili per bozza entro limiti configurati; i pannelli sono presenti in Documenti, Fogli, Immagini, Presentazioni, Social e Video. Spazio usa un archivio IndexedDB separato e conserva snapshot recuperabili di note, attività, eventi, registrazioni e allegati, con limite di 20 versioni e 20 MB complessivi; una singola versione oltre 5 MB viene saltata. Il ripristino chiede conferma e salva prima lo stato corrente, se rientra nei limiti. I contenuti contrassegnati come `local-only` non vengono caricati in rete.
+## Roadmap tecnica
 
-## Strati previsti
-
-1. **Interfaccia per piattaforma:** renderer condivisi dove applicabile, finestre e dialoghi nativi per le app desktop, accesso via browser per i prodotti web.
-2. **Archivio locale:** bozze e metadati in IndexedDB; l'app desktop può aggiungere un archivio di file con dialoghi nativi. La web app usa una cache installabile per riaprire interfaccia e risorse statiche già caricate; le funzioni che dipendono da servizi esterni richiedono ancora la rete.
-3. **Adattatori di formato:** DOCX, XLSX e PPTX vengono tradotti nei modelli Studio e viceversa. Matrice e avvisi di conversione sono presenti; la copertura di compatibilità va estesa con fixture di file e verifiche round-trip.
-4. **Sincronizzazione remota facoltativa:** servizio autenticato, coda delle modifiche offline, versioni remote e rilevamento dei conflitti. La modalità aziendale potrà usare un archivio privato o self-hosted.
-5. **Collaborazione:** condivisione e modifica simultanea dopo aver introdotto revisioni recuperabili e un protocollo di merge affidabile.
-
-## Criteri di interoperabilità
-
-Per ogni formato servono file campione sintetici o autorizzati con tabelle, stili, font, immagini, formule, grafici, note, collegamenti e layout. Ogni campione va importato, modificato, esportato e riaperto; dati e rendering vanno confrontati nei prodotti Studio e, quando disponibile, in Office o LibreOffice. Un file che si apre non è prova sufficiente di compatibilità. Le funzioni non gestite devono essere comunicate prima dell'esportazione.
-
-## Roadmap e stato
-
-1. **Salvataggio locale:** integrato in Documenti, Fogli, Immagini, Presentazioni, Social e Video; Spazio usa il proprio archivio locale. PDF resta fuori da questo intervento su richiesta.
-2. **Contratti per DOCX/XLSX/PPTX:** matrice, rilevamento delle funzioni non conservate e conferme di esportazione presenti. Smoke test sintetici coprono DOCX con testo, grassetto, hyperlink e tabella tramite le librerie usate dall'app, XLSX con valori/formule/stili e PPTX con testo/forme/PNG e link esterni; restano da aggiungere campioni Office autorizzati, flussi UI completi e confronti di rendering.
-3. **Installer desktop:** workflow Windows e macOS configurati per PDF, Documenti, Fogli, Immagini, Presentazioni, Social, Spazio e Video. Le build Windows/macOS generano i pacchetti, ma lo storage degli artifact Actions è esaurito. Il workflow manuale crea una release bozza se manca e carica lì gli installer senza passare dagli artifact e senza cancellare o sovrascrivere asset; il tag deve esistere prima del dispatch. Il workflow non è ancora stato eseguito. La verifica dei file su dispositivi Windows/macOS resta aperta.
-4. **Qualità condivisa:** i test del draft store coprono fallback localStorage, migrazione legacy, IndexedDB simulato, revisioni, salvataggi ravvicinati e catalogo delle bozze. Uno smoke manuale nel browser Chromium dell’ambiente desktop ha verificato IndexedDB reale con scrittura, cronologia, ripristino e riapertura. Sono presenti anche smoke automatici per IndexedDB e per la PWA offline in Chromium tramite Electron; `studio-office-tests.yml` li esegue in Linux con Xvfb insieme a flussi UI limitati per importazione, modifica, esportazione e riapertura di DOCX, XLSX e PPTX e ai controlli degli errori di salvataggio. Gli smoke automatici non sono stati avviati con successo nel sandbox Windows corrente: `pnpm` non riesce a creare il collegamento richiesto nella cache AppContainer e Electron non parte. I test unitari eseguiti direttamente con Node in questo clone passano tutti (72 test). Per la revisione GitHub verificata non risultano status CI associati; la CI resta quindi configurata ma non confermata da un’esecuzione riuscita. La cronologia locale è implementata nel servizio condiviso e il pannello di ripristino è disponibile in Documenti, Fogli, Immagini, Presentazioni, Social e Video; Spazio usa il proprio archivio IndexedDB e dispone di un pannello di cronologia dedicato. Il controllo ortografico e il componente tutorial hanno copertura condivisa; test nativi verificano campi dinamici e contenuti sicuri. Un test nativo di Spazio copre stima delle dimensioni, limite per versione, retention e deduplicazione degli snapshot. Restano da verificare la suite browser su installazioni CI operative, altri browser e sistemi macOS/Windows, oltre ai flussi accessibili e a test d’uso più ampi.
-5. **Servizi online:** definire account, archiviazione e sincronizzazione solo dopo aver verificato il flusso locale e la gestione dei conflitti.
-6. **Aziende e collaborazione:** permessi, condivisione e modifica simultanea dopo una sincronizzazione affidabile per un solo utente.
-
-## Stato PWA e verifica
-
-Il generatore `scripts/prepare-offline-shell.mjs` prepara manifest, icona e worker per PDF, Documenti, Fogli, Immagini, Social, Presentazioni, Video e dashboard. Il worker usa cache separate per ambito, così gli aggiornamenti di un prodotto non cancellano i dati offline di un altro. Spazio mantiene il proprio worker e cancella solo le cache con il suo prefisso. I test automatizzati simulano installazione, aggiornamento, cache delle risorse e navigazione senza rete; uno smoke in Electron controlla anche la PWA reale di Fogli offline e una modifica salvata. Nel browser Chromium dell’ambiente desktop è stato verificato manualmente il flusso IndexedDB reale. La prova del service worker non è riuscita nel sandbox Windows, dove CacheStorage restituisce un errore interno; anche l’esecuzione degli smoke Electron e di `pnpm` è impedita dal runtime AppContainer. Per la revisione GitHub controllata non sono disponibili status CI, quindi gli smoke automatici sono configurati ma non si possono considerare confermati da una build remota. Restano da aggiungere verifiche in browser standard e su macOS/Windows e da ripetere la CI quando Actions potrà eseguire i workflow.
-
-PDF resta deliberatamente invariato durante questa sequenza. Non dichiarare una compatibilità completa con Office o Adobe: i limiti sono specifici per formato e sono descritti in `docs/compatibilita-office.md`.
-
-
+1. Consolidare la build web statica e la dashboard privata per tutti i prodotti.
+2. Verificare i flussi di file, IndexedDB, PWA, accessibilità e permessi nei browser supportati.
+3. Migliorare i round-trip DOCX/XLSX/PPTX e la gestione dei file media più grandi.
+4. Riprogettare eventuali funzioni cloud solo dopo aver definito identità, cifratura, backup e gestione dei dati aziendali.

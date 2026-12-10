@@ -10,7 +10,7 @@ Studio Social è uno strumento local-first per organizzare la presenza social di
 - Campagne con obiettivi, budget e intervallo temporale.
 - Profili, suggerimenti locali per caption, hashtag e orari, e registrazione manuale dei risultati.
 - Esportazione JSON, CSV e iCalendar, oltre a importazione dei backup.
-- Tutorial incluso, salvataggio locale e app desktop Electron per Windows e macOS.
+- Tutorial incluso e salvataggio locale nel browser.
 
 La pianificazione e i suggerimenti funzionano senza collegare account social. La pubblicazione automatica e la raccolta automatica delle metriche richiedono integrazioni autorizzate con le API ufficiali delle singole piattaforme.
 
@@ -19,6 +19,4 @@ La pianificazione e i suggerimenti funzionano senza collegare account social. La
 ```powershell
 pnpm --filter studio-social dev
 pnpm --filter studio-social build
-pnpm --filter studio-social dist:win
-pnpm --filter studio-social dist:mac
 ```

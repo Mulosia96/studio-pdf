@@ -4,6 +4,7 @@ const DRAFTS_STORE = 'drafts';
 const HISTORY_LIMIT = 20;
 const HISTORY_VERSION_BYTES = 5 * 1024 * 1024;
 const HISTORY_TOTAL_BYTES = 20 * 1024 * 1024;
+const SUITE_PRODUCTS = ['pdf', 'immagini', 'video', 'documenti', 'fogli', 'presentazioni', 'social', 'spazio'];
 const activeKey = (product) => `studio-suite:active:${product}`;
 const localDraftKey = (product, id) => `studio-suite:draft:${product}:${id}`;
 const historyKey = (product, id) => `studio-suite:history:${product}:${id}`;
@@ -63,6 +64,17 @@ async function encodeFallback(value) {
       data: bytesToBase64(bytes)
     };
   }
+  if (value instanceof ArrayBuffer) return { __studioDraftArrayBuffer: true, data: bytesToBase64(new Uint8Array(value)) };
+  if (ArrayBuffer.isView(value)) {
+    return {
+      __studioDraftTypedArray: true,
+      type: value.constructor.name,
+      data: bytesToBase64(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
+    };
+  }
+  if (value instanceof Date) return { __studioDraftDate: true, value: value.toISOString() };
+  if (value instanceof Map) return { __studioDraftMap: true, entries: await Promise.all([...value.entries()].map(async ([key, child]) => [await encodeFallback(key), await encodeFallback(child)])) };
+  if (value instanceof Set) return { __studioDraftSet: true, values: await Promise.all([...value].map(encodeFallback)) };
   if (Array.isArray(value)) return Promise.all(value.map(encodeFallback));
   if (!value || typeof value !== 'object') return value;
   const encoded = {};
@@ -77,6 +89,17 @@ async function decodeFallback(value) {
     if (value.name && typeof File !== 'undefined') return new File([bytes], value.name, { type: value.type || '', lastModified: Number(value.lastModified) || Date.now() });
     return new Blob([bytes], { type: value.type || '' });
   }
+  if (value.__studioDraftArrayBuffer === true && typeof value.data === 'string') return base64ToBytes(value.data).buffer;
+  if (value.__studioDraftTypedArray === true && typeof value.data === 'string') {
+    const bytes = base64ToBytes(value.data);
+    if (value.type === 'DataView') return new DataView(bytes.buffer);
+    const Constructor = globalThis[value.type];
+    if (typeof Constructor !== 'function' || !Constructor.BYTES_PER_ELEMENT || bytes.byteLength % Constructor.BYTES_PER_ELEMENT) return bytes;
+    return new Constructor(bytes.buffer);
+  }
+  if (value.__studioDraftDate === true && typeof value.value === 'string') return new Date(value.value);
+  if (value.__studioDraftMap === true && Array.isArray(value.entries)) return new Map(await Promise.all(value.entries.map(async ([key, child]) => [await decodeFallback(key), await decodeFallback(child)])));
+  if (value.__studioDraftSet === true && Array.isArray(value.values)) return new Set(await Promise.all(value.values.map(decodeFallback)));
   if (Array.isArray(value)) return Promise.all(value.map(decodeFallback));
   const decoded = {};
   for (const [key, child] of Object.entries(value)) decoded[key] = await decodeFallback(child);
@@ -85,6 +108,15 @@ async function decodeFallback(value) {
 
 function createId() {
   return globalThis.crypto?.randomUUID?.() || `studio-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function nextSyncState(previous) {
+  const sync = previous?.sync || { status: 'local-only', remoteId: null, remoteVersion: null, lastSyncedAt: null, syncedLocalRevision: null };
+  return {
+    ...sync,
+    status: ['synced', 'error'].includes(sync.status) ? 'pending' : sync.status,
+    lastError: null
+  };
 }
 
 function requestValue(request) {
@@ -164,7 +196,7 @@ export function createLocalDraftStore({ product, legacyKey }) {
         revision: (previous?.revision || 0) + 1,
         title: String(title || snapshot.title || snapshot.name || 'Senza titolo').slice(0, 180),
         savedAt: new Date().toISOString(),
-        sync: { status: 'local-only', remoteId: previous?.sync?.remoteId || null, lastSyncedAt: previous?.sync?.lastSyncedAt || null },
+        sync: nextSyncState(previous),
         content: snapshot
       };
       store.put(savedRecord);
@@ -206,7 +238,7 @@ export function createLocalDraftStore({ product, legacyKey }) {
       revision: (Number(previous?.revision) || 0) + 1,
       title: String(title || snapshot.title || snapshot.name || 'Senza titolo').slice(0, 180),
       savedAt: new Date().toISOString(),
-      sync: { status: 'local-only', remoteId: previous?.sync?.remoteId || null, lastSyncedAt: previous?.sync?.lastSyncedAt || null },
+      sync: nextSyncState(previous),
       content: await encodeFallback(snapshot)
     };
     storage.setItem(key, JSON.stringify(record));
@@ -248,6 +280,76 @@ export function createLocalDraftStore({ product, legacyKey }) {
       const record = raw ? JSON.parse(raw) : null;
       return record?.content ? clone(await decodeFallback(record.content)) : null;
     } catch { return null; }
+  }
+
+  async function getDraftRecord(id) {
+    if (!id) return null;
+    let indexedRecord = null;
+    let fallbackRecord = null;
+    try { indexedRecord = await getRecord(id); } catch { /* Prova il ripiego localStorage. */ }
+    try {
+      const raw = browserStorage()?.getItem(localDraftKey(product, id));
+      const record = raw ? JSON.parse(raw) : null;
+      if (record?.content) fallbackRecord = { ...record, content: await decodeFallback(record.content) };
+    } catch { /* Una copia di ripiego danneggiata non rende irraggiungibile IndexedDB. */ }
+    const records = [indexedRecord, fallbackRecord].filter((record) => record?.content);
+    const newest = records.reduce((current, candidate) => {
+      if (!current) return candidate;
+      if (String(candidate.savedAt || '') > String(current.savedAt || '')) return candidate;
+      if (candidate.savedAt === current.savedAt && Number(candidate.revision) > Number(current.revision)) return candidate;
+      return current;
+    }, null);
+    return newest ? clone(newest) : null;
+  }
+
+  async function updateSyncState(id, patch = {}) {
+    if (!id || !patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('Identificativo e stato di sincronizzazione non validi.');
+    const allowed = new Set(['status', 'remoteId', 'remoteVersion', 'lastSyncedAt', 'syncedLocalRevision', 'lastError', 'conflict']);
+    const entries = Object.entries(patch);
+    if (entries.some(([key]) => !allowed.has(key))) throw new Error('Il campo di sincronizzazione non è supportato.');
+    if (patch.status && !['local-only', 'pending', 'synced', 'conflict', 'error'].includes(patch.status)) throw new Error('Stato di sincronizzazione non valido.');
+
+    const current = await getDraftRecord(id);
+    if (!current) return null;
+    const sync = { ...(current.sync || { status: 'local-only' }), ...patch };
+    let updated = false;
+    const failures = [];
+
+    try {
+      const db = await database();
+      if (db) {
+        let found = false;
+        const tx = db.transaction(DRAFTS_STORE, 'readwrite');
+        const done = transactionDone(tx);
+        const store = tx.objectStore(DRAFTS_STORE);
+        const request = store.get(`${product}:${id}`);
+        request.onsuccess = () => {
+          if (!request.result) return;
+          found = true;
+          store.put({ ...request.result, sync: { ...(request.result.sync || { status: 'local-only' }), ...patch } });
+        };
+        await done;
+        updated ||= found;
+      }
+    } catch (error) { failures.push(error); }
+
+    try {
+      const storage = browserStorage();
+      const key = localDraftKey(product, id);
+      const raw = storage?.getItem(key);
+      const record = raw ? JSON.parse(raw) : null;
+      if (record?.content) {
+        storage.setItem(key, JSON.stringify({ ...record, sync: { ...(record.sync || { status: 'local-only' }), ...patch } }));
+        updated = true;
+      }
+    } catch (error) { failures.push(error); }
+
+    if (!updated) {
+      const error = new Error('Lo stato di sincronizzazione locale non è stato salvato.');
+      error.cause = failures.at(-1) || null;
+      throw error;
+    }
+    return { ...current, sync };
   }
 
   async function loadActive(fallback = null) {
@@ -310,6 +412,59 @@ export function createLocalDraftStore({ product, legacyKey }) {
     return [...uniqueRecords.values()].sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt))).slice(0, Math.max(0, Number(limit) || 0));
   }
 
+  async function listSuiteRecent(limit = 50) {
+    const records = [];
+    try {
+      const db = await database();
+      if (db) {
+        const tx = db.transaction(DRAFTS_STORE, 'readonly');
+        const done = transactionDone(tx);
+        const index = tx.objectStore(DRAFTS_STORE).index('byProduct');
+        const requests = SUITE_PRODUCTS.map((productId) => requestValue(index.getAll(productId)));
+        const groups = await Promise.all([...requests, done]);
+        records.push(...groups.slice(0, SUITE_PRODUCTS.length).flat().filter((record) => record.kind !== 'history'));
+      }
+    } catch { /* Integra le copie locali di ripiego. */ }
+
+    try {
+      const storage = browserStorage();
+      if (storage) {
+        for (const productId of SUITE_PRODUCTS) {
+          const prefix = `studio-suite:draft:${productId}:`;
+          for (let index = 0; index < storage.length; index += 1) {
+            const key = storage.key(index);
+            if (!key?.startsWith(prefix)) continue;
+            try {
+              const record = JSON.parse(storage.getItem(key) || 'null');
+              if (record?.content && record.product === productId) records.push(record);
+            } catch { /* Salta solo la bozza danneggiata. */ }
+          }
+        }
+      }
+    } catch { /* Le bozze IndexedDB restano comunque consultabili. */ }
+
+    const uniqueRecords = new Map();
+    records.forEach((record) => {
+      if (!SUITE_PRODUCTS.includes(record.product) || !record.documentId || !record.content) return;
+      const key = `${record.product}:${record.documentId}`;
+      const current = uniqueRecords.get(key);
+      if (!current || String(record.savedAt || '') > String(current.savedAt || '') || (record.savedAt === current.savedAt && Number(record.revision) > Number(current.revision))) {
+        uniqueRecords.set(key, record);
+      }
+    });
+    return [...uniqueRecords.values()]
+      .sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || '')))
+      .slice(0, Math.max(0, Number(limit) || 0))
+      .map((record) => ({
+        product: record.product,
+        documentId: record.documentId,
+        title: String(record.title || 'Senza titolo').slice(0, 180),
+        savedAt: record.savedAt || '',
+        revision: Number(record.revision) || 0,
+        syncStatus: record.sync?.status || 'local-only'
+      }));
+  }
+
   async function listHistory(id, limit = HISTORY_LIMIT) {
     if (!id) return [];
     const records = [];
@@ -350,5 +505,5 @@ export function createLocalDraftStore({ product, legacyKey }) {
     return content;
   }
 
-  return { load, loadActive, save, listRecent, listHistory, restoreHistory };
+  return { load, loadActive, save, listRecent, listSuiteRecent, listHistory, restoreHistory, getDraftRecord, updateSyncState };
 }

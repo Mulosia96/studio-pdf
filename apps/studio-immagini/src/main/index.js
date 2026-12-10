@@ -1,11 +1,13 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, MenuItem, session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, MenuItem, safeStorage, session } from 'electron'
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { attachItalianSpellcheckerMenu, configureItalianSpellchecker } from '../../../../packages/studio-core/src/electron-spellchecker.js'
+import { registerSecureSyncCredentialHandlers } from '../../../../packages/studio-core/src/electron-sync-credentials.js'
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url))
 let mainWindow
+registerSecureSyncCredentialHandlers({ app, safeStorage, ipcMain, BrowserWindow, product: 'immagini' })
 
 function isTrustedFrame(frame) {
   return Boolean(mainWindow && frame && frame === mainWindow.webContents.mainFrame)

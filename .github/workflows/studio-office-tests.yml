@@ -4,6 +4,13 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - "src/**"
+      - "test/**"
+      - "examples/**"
+      - "package.json"
+      - "electron.vite.config.mjs"
+      - "scripts/prepare-ocr-assets.mjs"
+      - "scripts/prepare-offline-shell.mjs"
       - "apps/studio-documenti/**"
       - "apps/studio-documenti/scripts/docx-ui-roundtrip-smoke.mjs"
       - "apps/studio-fogli/**"
@@ -13,13 +20,22 @@ on:
       - "apps/studio-video/**"
       - "apps/studio-immagini/**"
       - "apps/studio-social/**"
+      - "services/studio-sync-server/**"
       - "packages/studio-core/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
+      - ".github/workflows/**"
       - ".github/workflows/studio-office-tests.yml"
   push:
     branches: [main]
     paths:
+      - "src/**"
+      - "test/**"
+      - "examples/**"
+      - "package.json"
+      - "electron.vite.config.mjs"
+      - "scripts/prepare-ocr-assets.mjs"
+      - "scripts/prepare-offline-shell.mjs"
       - "apps/studio-documenti/**"
       - "apps/studio-documenti/scripts/docx-ui-roundtrip-smoke.mjs"
       - "apps/studio-fogli/**"
@@ -29,9 +45,11 @@ on:
       - "apps/studio-video/**"
       - "apps/studio-immagini/**"
       - "apps/studio-social/**"
+      - "services/studio-sync-server/**"
       - "packages/studio-core/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
+      - ".github/workflows/**"
       - ".github/workflows/studio-office-tests.yml"
 
 permissions:
@@ -50,14 +68,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @studio/core test
+      - run: node scripts/run-suite-tests.mjs
       - run: xvfb-run -a node packages/studio-core/scripts/indexeddb-real-browser-smoke.mjs
-      - run: pnpm --filter studio-documenti test
-      - run: pnpm --filter studio-fogli test
-      - run: pnpm --filter studio-presentazioni test
-      - run: pnpm --filter studio-video test
-      - run: pnpm --filter studio-immagini test
-      - run: pnpm --filter studio-social test
+      - run: pnpm --filter studio-pdf build
       - run: pnpm --filter studio-documenti build
       - run: xvfb-run -a node apps/studio-documenti/scripts/docx-ui-roundtrip-smoke.mjs
       - run: xvfb-run -a node apps/studio-documenti/scripts/storage-error-ui-smoke.mjs
@@ -69,5 +82,8 @@ jobs:
       - run: xvfb-run -a node apps/studio-presentazioni/scripts/pptx-ui-roundtrip-smoke.mjs
       - run: xvfb-run -a node apps/studio-presentazioni/scripts/storage-error-ui-smoke.mjs
       - run: pnpm --filter studio-video build
+      - run: xvfb-run -a node apps/studio-video/scripts/video-audio-ui-smoke.mjs
       - run: pnpm --filter studio-immagini build
+      - run: xvfb-run -a node apps/studio-immagini/scripts/image-ui-smoke.mjs
       - run: pnpm --filter studio-social build
+      - run: xvfb-run -a node apps/studio-social/scripts/social-post-ui-smoke.mjs

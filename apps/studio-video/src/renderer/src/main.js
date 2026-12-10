@@ -1,20 +1,20 @@
 import './style.css';
+import '../../../../../packages/studio-core/src/draft-sync-ui.css';
 import '../../../../../packages/studio-core/src/studio-ui.css';
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { toBlobURL } from '@ffmpeg/util';
 import { createTimelineModel, formatTime } from './timeline-model.js';
-import ffmpegCoreURL from './vendor/ffmpeg-core.js?url';
-import ffmpegWasmURL from './vendor/ffmpeg-core.wasm?url';
 import { installTutorial } from './tutorial.js';
 import { installLaunchScreen } from '../../../../../packages/studio-core/src/launch-screen.js';
 import { createLocalDraftStore } from '../../../../../packages/studio-core/src/local-draft-store.js';
 import { installDraftHistoryUI } from '../../../../../packages/studio-core/src/draft-history-ui.js';
+import { installDraftSyncUI } from '../../../../../packages/studio-core/src/draft-sync-ui.js';
 import { installProofreading } from '../../../../../packages/studio-core/src/proofreading.js';
 
 const $ = (selector) => document.querySelector(selector);
 installProofreading();
 const ui = {
-  projectLabel: $('#projectLabel'), mediaCount: $('#mediaCount'), mediaList: $('#mediaList'), dropZone: $('#dropZone'),
+  projectLabel: $('#projectLabel'), mediaCount: $('#mediaCount'), mediaList: $('#mediaList'), dropZone: $('#dropZone'), importButton: $('#importButton'),
   videoInput: $('#videoInput'), imageInput: $('#imageInput'), audioInput: $('#audioInput'), canvas: $('#previewCanvas'), stage: $('#previewStage'), emptyPreview: $('#emptyPreview'),
   previewTimecode: $('#previewTimecode'), currentTime: $('#currentTime'), durationTime: $('#durationTime'),
   playButton: $('#playButton'), exportButton: $('#exportButton'), splitButton: $('#splitButton'), deleteButton: $('#deleteButton'),
@@ -27,6 +27,7 @@ const ui = {
 };
 const ctx = ui.canvas.getContext('2d');
 const draftStore = createLocalDraftStore({ product: 'video' });
+let draftSyncUI = null;
 
 const state = {
   assets: [],
@@ -867,11 +868,10 @@ async function convertToMp4(webmBlob) {
   if (!state.ffmpeg) {
     state.ffmpeg = new FFmpeg();
     state.ffmpeg.on('progress', ({ progress }) => exportProgress(82 + clamp(progress, 0, 1) * 17, 'Conversione MP4 in corso…'));
-    const desktopBuild = Boolean(window.studioVideo?.saveExport);
     const coreBase = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd';
     await state.ffmpeg.load({
-      coreURL: await toBlobURL(desktopBuild ? ffmpegCoreURL : `${coreBase}/ffmpeg-core.js`, 'text/javascript'),
-      wasmURL: await toBlobURL(desktopBuild ? ffmpegWasmURL : `${coreBase}/ffmpeg-core.wasm`, 'application/wasm')
+      coreURL: await toBlobURL(`${coreBase}/ffmpeg-core.js`, 'text/javascript'),
+      wasmURL: await toBlobURL(`${coreBase}/ffmpeg-core.wasm`, 'application/wasm')
     });
   }
   if (state.exportCancelled) throw new DOMException('Esportazione annullata', 'AbortError');
@@ -952,6 +952,8 @@ async function saveLocalDraft() {
   try {
     const record = await operation;
     if (state.documentId === record.documentId) setStatus('Bozza video salvata in locale');
+    draftSyncUI?.notifyLocalSave(record);
+    return record;
   } catch (error) {
     console.error(error);
     setStatus('Bozza video non salvata');
@@ -1226,6 +1228,18 @@ installDraftHistoryUI({
   getTitle: () => state.projectName,
   onRestore: async (snapshot) => (await restoreProject(snapshot.manifest, snapshot.manifest?.name || 'Versione precedente', { confirmReplace: false })) === true,
   setStatus
+});
+draftSyncUI = installDraftSyncUI({
+  store: draftStore,
+  product: 'video',
+  getDocumentId: () => state.documentId,
+  flushLocalSave: async () => { state.draftEnabled = true; return saveLocalDraft(); },
+  onDocumentLoaded: async (loaded) => {
+    const restored = await restoreProject(loaded.manifest, loaded.manifest?.name || 'Bozza online', { confirmReplace: false });
+    if (restored) { state.documentId = loaded.documentId || loaded.manifest.documentId; videoLaunch.close(); }
+  },
+  onStatus: setStatus,
+  beforeSelector: '#exportButton'
 });
 installTutorial('Studio Video', [
   'Importa video, immagini e audio con i pulsanti in alto o trascina i file nel progetto. Le immagini diventano clip statiche di cinque secondi.',

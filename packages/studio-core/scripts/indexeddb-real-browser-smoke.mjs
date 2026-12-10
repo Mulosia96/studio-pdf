@@ -29,13 +29,15 @@ const page = [
   "import { createLocalDraftStore } from './local-draft-store.js';",
   "window.__idbSmoke = { state: 'started' };",
   "const url = new URL(location.href);",
-  "const product = url.searchParams.get('product') || 'core-smoke-' + Date.now();",
+  "const product = url.searchParams.get('product') || 'documenti';",
   "const documentId = url.searchParams.get('document') || 'draft-' + Date.now();",
   "const store = createLocalDraftStore({ product });",
   "(async () => {",
   "  if (url.searchParams.get('verify') !== '1') {",
   "    const first = await store.save({ documentId, body: 'version-one' }, { title: 'Bozza IndexedDB' });",
   "    const second = await store.save({ documentId, body: 'version-two' }, { title: 'Bozza IndexedDB' });",
+  "    const peerDocumentId = documentId + '-fogli';",
+  "    await createLocalDraftStore({ product: 'fogli' }).save({ documentId: peerDocumentId, cells: [['dato']] }, { title: 'Foglio IndexedDB' });",
   "    url.searchParams.set('product', product);",
   "    url.searchParams.set('document', documentId);",
   "    url.searchParams.set('verify', '1');",
@@ -50,6 +52,8 @@ const page = [
   "  const recent = await store.listRecent();",
   "  const restored = await store.restoreHistory(documentId, 1);",
   "  const afterRestore = await store.load(documentId);",
+  "  const suiteRecent = await store.listSuiteRecent();",
+  "  const peerDocumentId = documentId + '-fogli';",
   "  window.__idbSmoke = {",
   "    ok: true,",
   "    firstBackend: url.searchParams.get('firstBackend'),",
@@ -58,6 +62,10 @@ const page = [
   "    currentBody: current?.body,",
   "    historyRevisions: history.map(record => Number(record.revision)),",
   "    recentCount: recent.length,",
+  "    suiteRecentCount: suiteRecent.length,",
+  "    suiteHasDocumenti: suiteRecent.some(record => record.product === product && record.documentId === documentId),",
+  "    suiteHasFogli: suiteRecent.some(record => record.product === 'fogli' && record.documentId === peerDocumentId),",
+  "    suiteMetadataOnly: suiteRecent.every(record => !Object.hasOwn(record, 'content')),",
   "    restoredBody: restored?.body,",
   "    afterRestoreBody: afterRestore?.body",
   "  };",
@@ -162,6 +170,10 @@ try {
   assert.equal(result.currentBody, "version-two", "Il contenuto corrente deve sopravvivere al ricaricamento.");
   assert.ok(result.historyRevisions.includes(1), "La cronologia deve conservare la prima revisione.");
   assert.equal(result.recentCount, 1, "Il catalogo deve ritrovare la bozza dopo il ricaricamento.");
+  assert.equal(result.suiteRecentCount, 2, "Il catalogo multi-prodotto deve riunire le due bozze recenti.");
+  assert.equal(result.suiteHasDocumenti, true, "Il catalogo deve includere la bozza Documenti.");
+  assert.equal(result.suiteHasFogli, true, "Il catalogo deve includere la bozza Fogli.");
+  assert.equal(result.suiteMetadataOnly, true, "Il catalogo condiviso non deve esporre i contenuti.");
   assert.equal(result.restoredBody, "version-one", "Il ripristino deve restituire la prima revisione.");
   assert.equal(result.afterRestoreBody, "version-one", "La revisione ripristinata deve diventare la bozza attiva.");
   console.log("Studio Core IndexedDB browser smoke: passed");
